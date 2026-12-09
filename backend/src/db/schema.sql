@@ -1118,7 +1118,7 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_action ON admin_audit_logs(action, created_at DESC);
 
--- Private Super-Admin-only Cédula Photo Vault (never publicly exposed, Law 172-13 compliant)
+-- Private Super-Admin-only Cédula Photo & Biometric Vault (never publicly exposed, Law 172-13 compliant)
 CREATE TABLE IF NOT EXISTS cedula_photos (
   id SERIAL PRIMARY KEY,
   cedula_hash TEXT NOT NULL,
@@ -1130,13 +1130,31 @@ CREATE TABLE IF NOT EXISTS cedula_photos (
 );
 CREATE INDEX IF NOT EXISTS idx_cedula_photos_hash ON cedula_photos(cedula_hash, created_at DESC);
 
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS country_code TEXT NOT NULL DEFAULT 'DO';
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS document_type TEXT NOT NULL DEFAULT 'national_id';
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS extracted_json JSONB;
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS face_embedding_enc TEXT NOT NULL DEFAULT '';
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS selfie_mime_type TEXT NOT NULL DEFAULT '';
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS selfie_data BYTEA;
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS face_similarity REAL;
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS face_confidence_pct INTEGER;
+ALTER TABLE cedula_photos ADD COLUMN IF NOT EXISTS face_verified BOOLEAN NOT NULL DEFAULT FALSE;
+
 ALTER TABLE users ADD COLUMN IF NOT EXISTS cedula_photo_id INTEGER REFERENCES cedula_photos(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS cedula_ocr_text TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS cedula_verified_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_document_country TEXT NOT NULL DEFAULT 'DO';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_document_type TEXT NOT NULL DEFAULT 'national_id';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS face_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS face_match_pct INTEGER;
 
 ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS cedula_photo_id INTEGER REFERENCES cedula_photos(id) ON DELETE SET NULL;
 ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS cedula_ocr_text TEXT NOT NULL DEFAULT '';
 ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS cedula_verified_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS id_document_country TEXT NOT NULL DEFAULT 'DO';
+ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS id_document_type TEXT NOT NULL DEFAULT 'national_id';
+ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS face_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS face_match_pct INTEGER;
 
 -- Single-use cryptographic Super-Admin registration links for Credo Core OS (/diosesmiguia?invite=...)
 CREATE TABLE IF NOT EXISTS admin_invite_tokens (

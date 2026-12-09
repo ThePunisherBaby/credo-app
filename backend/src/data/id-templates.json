@@ -1,0 +1,1042 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "Moldes JSON oficiales por país para reconocimiento, extracción depurada y verificación local de documentos de identidad (sin bases de datos externas).",
+  "defaultCountry": "DO",
+  "globalStopWords": [
+    "REPUBLICA", "REPUBLIC", "REPUBLIQUE", "REPUBBLICA", "ESTADO", "ESTADOS", "UNIDOS",
+    "JUNTA", "CENTRAL", "ELECTORAL", "TRIBUNAL", "SUPREMO", "ELECCIONES", "CONSEJO",
+    "CEDULA", "IDENTIDAD", "CIUDADANIA", "DOCUMENTO", "NACIONAL", "PERSONAL", "UNICO",
+    "TARJETA", "CREDENCIAL", "VOTAR", "LICENCIA", "CONDUCIR", "PASAPORTE", "PASSPORT",
+    "CARTEIRA", "CARTE", "CARTA", "CARTAO", "CIDADAO", "HABILITACAO", "DRIVER", "LICENSE",
+    "NOMBRES", "NOMBRE", "APELLIDOS", "APELLIDO", "PRIMER", "SEGUNDO", "COMPLETO",
+    "SURNAME", "SURNAMES", "GIVEN", "NAMES", "NAME", "PRENOM", "PRENOMS", "COGNOME", "NOME",
+    "LUGAR", "NACIMIENTO", "FECHA", "EXPIRACION", "VENCIMIENTO", "EMISION", "EXPEDICION",
+    "VALIDEZ", "VALID", "EXPIRES", "ISSUED", "BIRTH", "DATE", "BORN", "NASCIMENTO",
+    "NACIONALIDAD", "NATIONALITY", "NATIONALITE", "SEXO", "SEX", "SANGRE", "BLOOD",
+    "CIVIL", "SOLTERO", "SOLTERA", "CASADO", "CASADA", "DIVORCIADO", "VIUDO",
+    "OCUPACION", "PROFESION", "ESTUDIANTE", "EMPLEADO", "EMPLEADA", "COMERCIANTE",
+    "MASCULINO", "FEMENINO", "MALE", "FEMALE", "FIRMA", "SIGNATURE", "TITULAR",
+    "DIRECTOR", "PRESIDENTE", "REGISTRO", "MUNICIPIO", "PROVINCIA", "DISTRITO",
+    "DEPARTAMENTO", "DOMICILIO", "DIRECCION", "SECCION", "LOCALIDAD", "VIGENCIA",
+    "FOLIO", "CLAVE", "ELECTOR", "CURP", "NUIP", "RUN", "RUT", "DNI", "NIE", "DUI", "DPI", "CUI", "CPF", "RG",
+    "ESTATURA", "ALTURA", "HEIGHT", "OJOS", "EYES", "DONANTE", "ORGANOS", "SERIE", "NUMERO", "NO", "NUM"
+  ],
+  "countries": [
+    {
+      "code": "DO",
+      "flag": "🇩🇴",
+      "name": "República Dominicana",
+      "documentName": "Cédula de Identidad y Electoral",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "REPÚBLICA DOMINICANA · CÉDULA JCE",
+        "instruction": "Coloca el frente de tu cédula dentro del molde, con el rostro a la izquierda y el número arriba.",
+        "photoBox": { "x": 0.03, "y": 0.20, "w": 0.30, "h": 0.56 },
+        "idNumberBox": { "x": 0.30, "y": 0.12, "w": 0.62, "h": 0.20 },
+        "nameBox": { "x": 0.03, "y": 0.68, "w": 0.82, "h": 0.29 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Cédula",
+        "placeholder": "000-0000000-0",
+        "format": "###-#######-#",
+        "cleanup": "digits_only",
+        "minLength": 11,
+        "maxLength": 11,
+        "checksum": "do_mod10",
+        "regexes": [
+          "(?:^|[^0-9])(\\d{3}[\\s\\-\\.·_]?\\d{7}[\\s\\-\\.·_]?\\d)(?:[^0-9]|$)",
+          "(?:^|[^0-9])(\\d{11})(?:[^0-9]|$)"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": [
+          "REPUBLICA DOMINICANA",
+          "JUNTA CENTRAL ELECTORAL",
+          "CEDULA DE IDENTIDAD",
+          "IDENTIDAD Y ELECTORAL",
+          "DOMINICANA",
+          "ELECTORAL",
+          "JCE"
+        ],
+        "bonusKeywords": [
+          "LUGAR DE NACIMIENTO",
+          "FECHA DE NACIMIENTO",
+          "NACIONALIDAD",
+          "SEXO",
+          "SANGRE",
+          "ESTADO CIVIL",
+          "OCUPACION",
+          "FECHA DE EXPIRACION",
+          "DOMINICANO",
+          "SANTO DOMINGO",
+          "SANTIAGO",
+          "FIRMA"
+        ],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "do_jce_layout",
+        "givenNameLabels": ["NOMBRES", "NOMBRE"],
+        "surnameLabels": ["APELLIDOS", "APELLIDO"],
+        "fullNameLabels": ["NOMBRE COMPLETO"],
+        "stopWords": [
+          "DOMINICANO", "DOMINICANA", "JCE", "SANTO", "DOMINGO", "DISTRITO", "NACIONAL",
+          "SANTIAGO", "VEGA", "ROMANA", "CRISTOBAL", "PEDRO", "MACORIS", "FRANCISCO",
+          "PUERTO", "PLATA", "HIGUEY", "BANI", "AZUA", "BARAHONA", "MOCA", "BONAO",
+          "COTUI", "MAO", "DAJABON", "MONTECRISTI", "SAMANA", "NAGUA", "NEYBA", "JIMANI",
+          "COMENDADOR", "PEDERNALES", "HATO", "MAYOR", "SEIBO", "MONTE", "PLATA", "OCOA",
+          "ESTUDIANTE", "EMPLEADO", "PRIVADO", "PUBLICO", "INGENIERO", "DOCTOR", "ABOGADO",
+          "CONTADOR", "ARQUITECTO", "TECNICO", "CHOFER", "AMA", "CASA", "NINGUNA", "OTRA",
+          "POS", "NEG", "POSITIVO", "NEGATIVO"
+        ]
+      }
+    },
+    {
+      "code": "ES",
+      "flag": "🇪🇸",
+      "name": "España",
+      "documentName": "DNI / NIE",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "ESPAÑA · DOCUMENTO NACIONAL DE IDENTIDAD",
+        "instruction": "Alinea el frente de tu DNI o NIE dentro del marco con tu foto a la izquierda.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.04, "y": 0.72, "w": 0.42, "h": 0.22 },
+        "nameBox": { "x": 0.32, "y": 0.16, "w": 0.64, "h": 0.42 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "DNI / NIE",
+        "placeholder": "12345678-Z",
+        "format": "########-X",
+        "cleanup": "alnum_upper",
+        "minLength": 9,
+        "maxLength": 9,
+        "checksum": "es_dni_nie",
+        "regexes": [
+          "\\b([XYZ]\\d{7}[\\s\\-]?[A-HJ-NP-TV-Z])\\b",
+          "\\b(\\d{8}[\\s\\-]?[A-HJ-NP-TV-Z])\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": [
+          "ESPANA",
+          "DOCUMENTO NACIONAL DE IDENTIDAD",
+          "DNI",
+          "NIE",
+          "REINO DE ESPANA",
+          "ESP"
+        ],
+        "bonusKeywords": ["APELLIDOS", "NOMBRE", "SEXO", "NACIONALIDAD", "NACIMIENTO", "VALIDEZ", "NUM SOPORTE", "IDES"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRE"],
+        "surnameLabels": ["APELLIDOS", "PRIMER APELLIDO", "SEGUNDO APELLIDO"],
+        "fullNameLabels": [],
+        "stopWords": ["ESPANA", "ESP", "SOPORTE", "NUM", "REINO"]
+      }
+    },
+    {
+      "code": "MX",
+      "flag": "🇲🇽",
+      "name": "México",
+      "documentName": "INE / Credencial para Votar",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "MÉXICO · INSTITUTO NACIONAL ELECTORAL (INE)",
+        "instruction": "Alinea el frente de tu INE con la fotografía a la izquierda y el nombre en el centro.",
+        "photoBox": { "x": 0.03, "y": 0.23, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.30, "y": 0.56, "w": 0.66, "h": 0.26 },
+        "nameBox": { "x": 0.30, "y": 0.20, "w": 0.62, "h": 0.32 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "CURP o Clave de Elector",
+        "placeholder": "AAAA000000HXXXXX00",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 18,
+        "maxLength": 18,
+        "checksum": "mx_curp_or_clave",
+        "regexes": [
+          "\\b([A-Z]{4}\\d{6}[HM][A-Z]{5}[A-Z0-9]\\d)\\b",
+          "\\b([A-Z]{6}\\d{8}[HM]\\d{3})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": [
+          "MEXICO",
+          "INSTITUTO NACIONAL ELECTORAL",
+          "CREDENCIAL PARA VOTAR",
+          "INE",
+          "IFE",
+          "CLAVE DE ELECTOR",
+          "CURP"
+        ],
+        "bonusKeywords": ["DOMICILIO", "SECCION", "VIGENCIA", "ESTADO", "MUNICIPIO", "REGISTRO", "SEXO"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRE", "NOMBRES"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": ["NOMBRE"],
+        "stopWords": ["MEXICO", "INSTITUTO", "ELECTORAL", "INE", "IFE", "CREDENCIAL", "VOTAR", "CLAVE", "ELECTOR", "CURP", "SECCION", "VIGENCIA"]
+      }
+    },
+    {
+      "code": "CO",
+      "flag": "🇨🇴",
+      "name": "Colombia",
+      "documentName": "Cédula de Ciudadanía",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "COLOMBIA · CÉDULA DE CIUDADANÍA",
+        "instruction": "Alinea el frente de tu Cédula de Ciudadanía (digital o amarilla) dentro del marco.",
+        "photoBox": { "x": 0.04, "y": 0.20, "w": 0.32, "h": 0.56 },
+        "idNumberBox": { "x": 0.24, "y": 0.18, "w": 0.58, "h": 0.20 },
+        "nameBox": { "x": 0.05, "y": 0.34, "w": 0.72, "h": 0.42 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Cédula (NUIP)",
+        "placeholder": "1.023.456.789",
+        "format": "grouped_dots",
+        "cleanup": "digits_only",
+        "minLength": 6,
+        "maxLength": 10,
+        "checksum": "digits_range",
+        "regexes": [
+          "(?:NUIP|NUMERO|NO\\.?)[:\\s]*([0-9\\.\\s]{7,14})",
+          "\\b(\\d{1,2}\\.\\d{3}\\.\\d{3}(?:\\.\\d{3})?)\\b",
+          "\\b(\\d{8,10})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": [
+          "COLOMBIA",
+          "CEDULA DE CIUDADANIA",
+          "IDENTIFICACION PERSONAL",
+          "REGISTRADURIA",
+          "NUIP"
+        ],
+        "bonusKeywords": ["APELLIDOS", "NOMBRES", "FIRMA", "LUGAR DE NACIMIENTO", "ESTATURA", "RH", "SEXO"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRES"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["COLOMBIA", "IDENTIFICACION", "PERSONAL", "CIUDADANIA", "NUIP", "REGISTRADURIA", "COLOMBIANA", "COLOMBIANO"]
+      }
+    },
+    {
+      "code": "US",
+      "flag": "🇺🇸",
+      "name": "Estados Unidos",
+      "documentName": "Driver License / State ID",
+      "documentType": "driver_license",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "eng",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "UNITED STATES · DRIVER LICENSE / STATE ID",
+        "instruction": "Place the front of your Driver License or State ID inside the frame.",
+        "photoBox": { "x": 0.03, "y": 0.20, "w": 0.30, "h": 0.56 },
+        "idNumberBox": { "x": 0.32, "y": 0.14, "w": 0.58, "h": 0.22 },
+        "nameBox": { "x": 0.32, "y": 0.28, "w": 0.62, "h": 0.30 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "ID / License Number",
+        "placeholder": "DL12345678",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 6,
+        "maxLength": 16,
+        "checksum": "alnum_range",
+        "regexes": [
+          "(?:DLN|DL|ID|LIC|NO\\.?|4D)[:\\s#]*([A-Z0-9][A-Z0-9\\-\\s]{5,16})",
+          "\\b([A-Z]\\d{3}[\\s\\-]?\\d{3}[\\s\\-]?\\d{2}[\\s\\-]?\\d{3}[\\s\\-]?\\d)\\b",
+          "\\b([A-Z]{1,2}\\d{6,12})\\b",
+          "\\b(\\d{3}[\\s\\-]\\d{3}[\\s\\-]\\d{3})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": [
+          "DRIVER LICENSE",
+          "DRIVERS LICENSE",
+          "IDENTIFICATION CARD",
+          "USA",
+          "UNITED STATES",
+          "REAL ID",
+          "STATE OF",
+          "COMMONWEALTH",
+          "DOB",
+          "EXP"
+        ],
+        "bonusKeywords": ["CLASS", "SEX", "HGT", "EYES", "ISS", "END", "RESTR", "DONOR", "LN", "FN"],
+        "minScore": 50
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["FN", "FIRST", "GIVEN NAME", "GIVEN NAMES"],
+        "surnameLabels": ["LN", "LAST", "SURNAME"],
+        "fullNameLabels": ["NAME"],
+        "stopWords": ["DRIVER", "DRIVERS", "LICENSE", "IDENTIFICATION", "CARD", "USA", "UNITED", "STATES", "STATE", "CLASS", "END", "RESTR", "DONOR", "REAL"]
+      }
+    },
+    {
+      "code": "VE",
+      "flag": "🇻🇪",
+      "name": "Venezuela",
+      "documentName": "Cédula de Identidad",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": false,
+      "mold": {
+        "headerText": "VENEZUELA · CÉDULA DE IDENTIDAD",
+        "instruction": "Coloca tu Cédula de Identidad venezolana dentro del molde con la foto a la derecha o izquierda.",
+        "photoBox": { "x": 0.62, "y": 0.24, "w": 0.34, "h": 0.56 },
+        "idNumberBox": { "x": 0.20, "y": 0.18, "w": 0.55, "h": 0.16 },
+        "nameBox": { "x": 0.04, "y": 0.30, "w": 0.60, "h": 0.44 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Cédula de Identidad",
+        "placeholder": "V-12.345.678",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 7,
+        "maxLength": 11,
+        "checksum": "ve_cedula",
+        "regexes": [
+          "\\b([VE][\\s\\-]?\\d{1,2}\\.?\\d{3}\\.?\\d{3})\\b",
+          "\\b([VE][\\s\\-]?\\d{6,9})\\b",
+          "\\b(\\d{1,2}\\.\\d{3}\\.\\d{3})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": [
+          "VENEZUELA",
+          "BOLIVARIANA",
+          "CEDULA DE IDENTIDAD",
+          "VENEZOLANO",
+          "VENEZOLANA",
+          "SAIME"
+        ],
+        "bonusKeywords": ["APELLIDOS", "NOMBRES", "NACIMIENTO", "EXPEDICION", "VENCIMIENTO", "EDO CIVIL", "DIRECTOR"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRES"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["BOLIVARIANA", "VENEZUELA", "VENEZOLANO", "VENEZOLANA", "SAIME", "DIRECTOR"]
+      }
+    },
+    {
+      "code": "PE",
+      "flag": "🇵🇪",
+      "name": "Perú",
+      "documentName": "DNI (RENIEC)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "PERÚ · DOCUMENTO NACIONAL DE IDENTIDAD (DNI)",
+        "instruction": "Coloca el frente de tu DNI peruano dentro del molde.",
+        "photoBox": { "x": 0.64, "y": 0.22, "w": 0.32, "h": 0.56 },
+        "idNumberBox": { "x": 0.58, "y": 0.08, "w": 0.38, "h": 0.16 },
+        "nameBox": { "x": 0.05, "y": 0.20, "w": 0.60, "h": 0.50 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de DNI",
+        "placeholder": "12345678",
+        "format": "########",
+        "cleanup": "digits_only",
+        "minLength": 8,
+        "maxLength": 8,
+        "checksum": "digits_exact_8",
+        "regexes": [
+          "(?:CUI|DNI)[:\\s]*(\\d{8})(?:[\\s\\-]\\d)?",
+          "\\b(\\d{8})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["PERU", "RENIEC", "DOCUMENTO NACIONAL DE IDENTIDAD", "PRIMER APELLIDO", "PRE NOMBRES"],
+        "bonusKeywords": ["SEGUNDO APELLIDO", "NACIMIENTO", "SEXO", "ESTADO CIVIL", "EMISION", "CADUCIDAD"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["PRE NOMBRES", "PRENOMBRES", "NOMBRES"],
+        "surnameLabels": ["PRIMER APELLIDO", "SEGUNDO APELLIDO", "APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["PERU", "PERUANA", "PERUANO", "RENIEC", "CADUCIDAD", "UBIGEO"]
+      }
+    },
+    {
+      "code": "AR",
+      "flag": "🇦🇷",
+      "name": "Argentina",
+      "documentName": "DNI",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "ARGENTINA · DOCUMENTO NACIONAL DE IDENTIDAD",
+        "instruction": "Alinea el frente de tu DNI argentino con la foto a la izquierda.",
+        "photoBox": { "x": 0.03, "y": 0.22, "w": 0.30, "h": 0.55 },
+        "idNumberBox": { "x": 0.04, "y": 0.74, "w": 0.44, "h": 0.22 },
+        "nameBox": { "x": 0.34, "y": 0.16, "w": 0.62, "h": 0.40 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de DNI",
+        "placeholder": "35.123.456",
+        "format": "grouped_dots",
+        "cleanup": "digits_only",
+        "minLength": 7,
+        "maxLength": 8,
+        "checksum": "digits_range",
+        "regexes": [
+          "\\b(\\d{1,2}\\.\\d{3}\\.\\d{3})\\b",
+          "(?:DOCUMENTO|DNI)[:\\s]*(\\d{7,8})"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["ARGENTINA", "DOCUMENTO NACIONAL DE IDENTIDAD", "RENAPER", "MERCOSUR", "TRAMITE"],
+        "bonusKeywords": ["APELLIDO", "NOMBRE", "SEXO", "NACIONALIDAD", "EJEMPLAR", "NACIMIENTO", "EMISION", "VENCIMIENTO"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRE", "NOMBRES"],
+        "surnameLabels": ["APELLIDO", "APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["ARGENTINA", "ARGENTINO", "RENAPER", "MERCOSUR", "EJEMPLAR", "TRAMITE"]
+      }
+    },
+    {
+      "code": "CL",
+      "flag": "🇨🇱",
+      "name": "Chile",
+      "documentName": "Cédula de Identidad (RUN)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "CHILE · CÉDULA DE IDENTIDAD",
+        "instruction": "Coloca el frente de tu Cédula de Identidad chilena dentro del molde.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.04, "y": 0.74, "w": 0.44, "h": 0.20 },
+        "nameBox": { "x": 0.34, "y": 0.18, "w": 0.62, "h": 0.38 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "RUN / RUT",
+        "placeholder": "12.345.678-K",
+        "format": "cl_rut",
+        "cleanup": "alnum_upper",
+        "minLength": 8,
+        "maxLength": 9,
+        "checksum": "cl_rut_mod11",
+        "regexes": [
+          "\\b(\\d{1,2}\\.?\\d{3}\\.?\\d{3}[\\-\\s]?[0-9K])\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["CHILE", "CEDULA DE IDENTIDAD", "REGISTRO CIVIL", "RUN", "CHILENA"],
+        "bonusKeywords": ["APELLIDOS", "NOMBRES", "NACIONALIDAD", "SEXO", "NACIMIENTO", "EMISION", "VENCIMIENTO"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRES"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["CHILE", "CHILENA", "CHILENO", "REGISTRO", "CIVIL", "IDENTIFICACION"]
+      }
+    },
+    {
+      "code": "EC",
+      "flag": "🇪🇨",
+      "name": "Ecuador",
+      "documentName": "Cédula de Ciudadanía",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "ECUADOR · CÉDULA DE CIUDADANÍA",
+        "instruction": "Alinea el frente de tu Cédula ecuatoriana dentro del marco.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.14, "w": 0.50, "h": 0.18 },
+        "nameBox": { "x": 0.32, "y": 0.28, "w": 0.64, "h": 0.36 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Cédula (NUI)",
+        "placeholder": "0912345678",
+        "format": "##########",
+        "cleanup": "digits_only",
+        "minLength": 10,
+        "maxLength": 10,
+        "checksum": "ec_mod10",
+        "regexes": [
+          "(?:NUI|NO\\.?|CEDULA)[:\\s]*(\\d{10})",
+          "\\b(\\d{10})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["ECUADOR", "CEDULA DE CIUDADANIA", "REGISTRO CIVIL", "ECUATORIANA", "NUI"],
+        "bonusKeywords": ["APELLIDOS Y NOMBRES", "NACIONALIDAD", "NACIMIENTO", "SEXO", "CONDICION"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRES"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": ["APELLIDOS Y NOMBRES"],
+        "stopWords": ["ECUADOR", "ECUATORIANA", "ECUATORIANO", "CIUDADANIA", "REGISTRO", "CIVIL"]
+      }
+    },
+    {
+      "code": "PA",
+      "flag": "🇵🇦",
+      "name": "Panamá",
+      "documentName": "Cédula de Identidad Personal",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "PANAMÁ · TRIBUNAL ELECTORAL",
+        "instruction": "Alinea el frente de tu cédula panameña dentro del molde.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.34, "y": 0.16, "w": 0.52, "h": 0.18 },
+        "nameBox": { "x": 0.34, "y": 0.32, "w": 0.62, "h": 0.36 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Cédula Panameña",
+        "placeholder": "8-123-4567",
+        "format": "raw",
+        "cleanup": "pa_keep_dash",
+        "minLength": 6,
+        "maxLength": 15,
+        "checksum": "pa_cedula",
+        "regexes": [
+          "\\b((?:PE|E|N|AV|PI|\\d{1,2})\\-\\d{1,4}\\-\\d{1,6})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["PANAMA", "TRIBUNAL ELECTORAL", "CEDULA", "PANAMENA", "PANAMENO"],
+        "bonusKeywords": ["NOMBRE USUAL", "FECHA DE NACIMIENTO", "SEXO", "TIPO DE SANGRE", "EXPEDIDA", "EXPIRA"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRE", "NOMBRES"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": ["NOMBRE USUAL"],
+        "stopWords": ["PANAMA", "TRIBUNAL", "ELECTORAL", "USUAL"]
+      }
+    },
+    {
+      "code": "CR",
+      "flag": "🇨🇷",
+      "name": "Costa Rica",
+      "documentName": "Cédula de Identidad (TSE)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": false,
+      "mold": {
+        "headerText": "COSTA RICA · TRIBUNAL SUPREMO DE ELECCIONES",
+        "instruction": "Alinea el frente de tu cédula costarricense dentro del marco.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.16, "w": 0.54, "h": 0.18 },
+        "nameBox": { "x": 0.32, "y": 0.34, "w": 0.64, "h": 0.38 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Cédula",
+        "placeholder": "1-1234-5678",
+        "format": "#-####-####",
+        "cleanup": "digits_only",
+        "minLength": 9,
+        "maxLength": 9,
+        "checksum": "digits_exact_9",
+        "regexes": [
+          "\\b(\\d[\\s\\-]?\\d{4}[\\s\\-]?\\d{4})\\b",
+          "\\b(\\d{9})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["COSTA RICA", "TRIBUNAL SUPREMO DE ELECCIONES", "CEDULA DE IDENTIDAD", "TSE"],
+        "bonusKeywords": ["CONOCIDO COMO", "NOMBRE", "PRIMER APELLIDO", "SEGUNDO APELLIDO"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRE"],
+        "surnameLabels": ["PRIMER APELLIDO", "SEGUNDO APELLIDO", "APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["COSTA", "RICA", "TSE", "CONOCIDO", "COMO"]
+      }
+    },
+    {
+      "code": "GT",
+      "flag": "🇬🇹",
+      "name": "Guatemala",
+      "documentName": "DPI (RENAP)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "GUATEMALA · DOCUMENTO PERSONAL DE IDENTIFICACIÓN (DPI)",
+        "instruction": "Coloca el frente de tu DPI guatemalteco dentro del molde.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.16, "w": 0.60, "h": 0.18 },
+        "nameBox": { "x": 0.32, "y": 0.34, "w": 0.64, "h": 0.38 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "CUI (DPI)",
+        "placeholder": "1234 56789 0101",
+        "format": "#### ##### ####",
+        "cleanup": "digits_only",
+        "minLength": 13,
+        "maxLength": 13,
+        "checksum": "digits_exact_13",
+        "regexes": [
+          "\\b(\\d{4}[\\s\\-]?\\d{5}[\\s\\-]?\\d{4})\\b",
+          "\\b(\\d{13})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["GUATEMALA", "RENAP", "DOCUMENTO PERSONAL DE IDENTIFICACION", "DPI", "CUI"],
+        "bonusKeywords": ["NOMBRES", "APELLIDOS", "NACIONALIDAD", "SEXO", "NACIMIENTO", "VENCIMIENTO"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRES", "NOMBRE"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["GUATEMALA", "GUATEMALTECA", "GUATEMALTECO", "RENAP", "DPI", "CUI"]
+      }
+    },
+    {
+      "code": "HN",
+      "flag": "🇭🇳",
+      "name": "Honduras",
+      "documentName": "DNI (RNP)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "HONDURAS · DOCUMENTO NACIONAL DE IDENTIFICACIÓN",
+        "instruction": "Coloca el frente de tu DNI hondureño dentro del molde.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.16, "w": 0.60, "h": 0.18 },
+        "nameBox": { "x": 0.32, "y": 0.34, "w": 0.64, "h": 0.38 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Identidad (DNI)",
+        "placeholder": "0801-1990-12345",
+        "format": "####-####-#####",
+        "cleanup": "digits_only",
+        "minLength": 13,
+        "maxLength": 13,
+        "checksum": "digits_exact_13",
+        "regexes": [
+          "\\b(\\d{4}[\\s\\-]?\\d{4}[\\s\\-]?\\d{5})\\b",
+          "\\b(\\d{13})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["HONDURAS", "REGISTRO NACIONAL DE LAS PERSONAS", "DOCUMENTO NACIONAL DE IDENTIFICACION", "RNP", "HONDURENA"],
+        "bonusKeywords": ["NOMBRE", "APELLIDO", "NACIONALIDAD", "NACIMIENTO", "EXPIRACION"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRE", "NOMBRES"],
+        "surnameLabels": ["APELLIDO", "APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["HONDURAS", "HONDURENA", "HONDURENO", "RNP", "PERSONAS"]
+      }
+    },
+    {
+      "code": "SV",
+      "flag": "🇸🇻",
+      "name": "El Salvador",
+      "documentName": "DUI",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "EL SALVADOR · DOCUMENTO ÚNICO DE IDENTIDAD (DUI)",
+        "instruction": "Coloca el frente de tu DUI salvadoreño dentro del marco.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.16, "w": 0.56, "h": 0.18 },
+        "nameBox": { "x": 0.32, "y": 0.34, "w": 0.64, "h": 0.38 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de DUI",
+        "placeholder": "01234567-8",
+        "format": "########-#",
+        "cleanup": "digits_only",
+        "minLength": 9,
+        "maxLength": 9,
+        "checksum": "sv_dui_mod10",
+        "regexes": [
+          "\\b(\\d{8}[\\s\\-]\\d)\\b",
+          "(?:DUI|UNICO)[:\\s]*(\\d{8}[\\s\\-]?\\d)"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["EL SALVADOR", "DOCUMENTO UNICO DE IDENTIDAD", "DUI", "RNPN", "SALVADORENA", "SALVADORENO"],
+        "bonusKeywords": ["APELLIDOS", "NOMBRES", "GENERO", "NACIONALIDAD", "EXPEDICION", "EXPIRACION"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRES", "NOMBRE"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["SALVADOR", "SALVADORENA", "SALVADORENO", "RNPN", "DUI", "GENERO"]
+      }
+    },
+    {
+      "code": "NI",
+      "flag": "🇳🇮",
+      "name": "Nicaragua",
+      "documentName": "Cédula de Identidad",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa",
+      "mrzSupported": false,
+      "mold": {
+        "headerText": "NICARAGUA · CÉDULA DE IDENTIDAD",
+        "instruction": "Coloca el frente de tu cédula nicaragüense dentro del molde.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.16, "w": 0.60, "h": 0.18 },
+        "nameBox": { "x": 0.32, "y": 0.34, "w": 0.64, "h": 0.38 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Cédula",
+        "placeholder": "001-010190-0001A",
+        "format": "###-######-#####",
+        "cleanup": "alnum_upper",
+        "minLength": 14,
+        "maxLength": 14,
+        "checksum": "ni_cedula",
+        "regexes": [
+          "\\b(\\d{3}[\\s\\-]?\\d{6}[\\s\\-]?\\d{4}[A-Z])\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["NICARAGUA", "CONSEJO SUPREMO ELECTORAL", "CEDULA DE IDENTIDAD", "CSE"],
+        "bonusKeywords": ["NOMBRES", "APELLIDOS", "NACIMIENTO", "EXPEDICION", "VENCIMIENTO"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRES"],
+        "surnameLabels": ["APELLIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["NICARAGUA", "NICARAGUENSE", "CSE"]
+      }
+    },
+    {
+      "code": "PR",
+      "flag": "🇵🇷",
+      "name": "Puerto Rico",
+      "documentName": "Licencia / Identificación DTOP",
+      "documentType": "driver_license",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "spa+eng",
+      "mrzSupported": false,
+      "mold": {
+        "headerText": "PUERTO RICO · LICENCIA / ID DTOP",
+        "instruction": "Alinea el frente de tu identificación o licencia de Puerto Rico dentro del marco.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.16, "w": 0.56, "h": 0.18 },
+        "nameBox": { "x": 0.32, "y": 0.30, "w": 0.64, "h": 0.34 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Licencia / ID",
+        "placeholder": "1234567",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 6,
+        "maxLength": 14,
+        "checksum": "alnum_range",
+        "regexes": [
+          "(?:LIC|ID|NO\\.?|NUM)[:\\s#]*([A-Z0-9]{6,14})",
+          "\\b(\\d{7,10})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["PUERTO RICO", "DTOP", "LICENCIA DE CONDUCIR", "IDENTIFICACION", "ESTADO LIBRE ASOCIADO", "CESCO"],
+        "bonusKeywords": ["REAL ID", "NACIMIENTO", "EXPIRACION", "SEXO", "ESTATURA", "PESO"],
+        "minScore": 50
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOMBRE", "NOMBRES", "FN"],
+        "surnameLabels": ["APELLIDOS", "LN"],
+        "fullNameLabels": ["NOMBRE"],
+        "stopWords": ["PUERTO", "RICO", "DTOP", "CESCO", "LIBRE", "ASOCIADO", "REAL"]
+      }
+    },
+    {
+      "code": "BR",
+      "flag": "🇧🇷",
+      "name": "Brasil",
+      "documentName": "CIN / RG / CNH (CPF)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "por",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "BRASIL · CARTEIRA DE IDENTIDADE / CNH",
+        "instruction": "Posicione a frente do seu RG, CIN ou CNH dentro do molde.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.32, "y": 0.52, "w": 0.56, "h": 0.22 },
+        "nameBox": { "x": 0.32, "y": 0.20, "w": 0.64, "h": 0.32 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "CPF",
+        "placeholder": "000.000.000-00",
+        "format": "###.###.###-##",
+        "cleanup": "digits_only",
+        "minLength": 11,
+        "maxLength": 11,
+        "checksum": "br_cpf_mod11",
+        "regexes": [
+          "\\b(\\d{3}\\.\\d{3}\\.\\d{3}[\\-\\s]?\\d{2})\\b",
+          "(?:CPF)[:\\s]*(\\d{3}\\.?\\d{3}\\.?\\d{3}[\\-\\s]?\\d{2})"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["BRASIL", "REPUBLICA FEDERATIVA", "CARTEIRA DE IDENTIDADE", "HABILITACAO", "CPF", "REGISTRO GERAL"],
+        "bonusKeywords": ["NOME", "FILIACAO", "NATURALIDADE", "DATA DE NASCIMENTO", "EXPEDICAO", "VALIDADE"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOME"],
+        "surnameLabels": [],
+        "fullNameLabels": ["NOME"],
+        "stopWords": ["BRASIL", "FEDERATIVA", "BRASILEIRA", "BRASILEIRO", "FILIACAO", "NATURALIDADE", "DETRAN", "SENATRAN"]
+      }
+    },
+    {
+      "code": "IT",
+      "flag": "🇮🇹",
+      "name": "Italia",
+      "documentName": "Carta d'Identità Elettronica (CIE)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "ita",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "ITALIA · CARTA D'IDENTITÀ ELETTRONICA",
+        "instruction": "Allinea il fronte della tua Carta d'Identità Elettronica nel riquadro.",
+        "photoBox": { "x": 0.04, "y": 0.24, "w": 0.28, "h": 0.52 },
+        "idNumberBox": { "x": 0.62, "y": 0.12, "w": 0.34, "h": 0.16 },
+        "nameBox": { "x": 0.34, "y": 0.22, "w": 0.62, "h": 0.34 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Numero CIE / Codice Fiscale",
+        "placeholder": "CA00000AA",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 9,
+        "maxLength": 16,
+        "checksum": "alnum_range",
+        "regexes": [
+          "\\b([A-Z]{2}\\d{5}[A-Z]{2})\\b",
+          "\\b([A-Z]{6}\\d{2}[A-Z]\\d{2}[A-Z]\\d{3}[A-Z])\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["REPUBBLICA ITALIANA", "CARTA DI IDENTITA", "CARTA D'IDENTITA", "MINISTERO DELL", "COMUNE DI", "ITALIA"],
+        "bonusKeywords": ["COGNOME", "NOME", "LUOGO E DATA DI NASCITA", "SESSO", "STATURA", "CITTADINANZA", "SCADENZA"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOME"],
+        "surnameLabels": ["COGNOME"],
+        "fullNameLabels": [],
+        "stopWords": ["ITALIANA", "ITALIA", "MINISTERO", "INTERNO", "COMUNE", "SCADENZA", "CITTADINANZA"]
+      }
+    },
+    {
+      "code": "FR",
+      "flag": "🇫🇷",
+      "name": "Francia",
+      "documentName": "Carte Nationale d'Identité (CNI)",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "fra",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "FRANCE · CARTE NATIONALE D'IDENTITÉ",
+        "instruction": "Placez le recto de votre Carte Nationale d'Identité dans le cadre.",
+        "photoBox": { "x": 0.04, "y": 0.24, "w": 0.28, "h": 0.52 },
+        "idNumberBox": { "x": 0.34, "y": 0.66, "w": 0.56, "h": 0.20 },
+        "nameBox": { "x": 0.34, "y": 0.20, "w": 0.62, "h": 0.36 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Numéro de Carte",
+        "placeholder": "X4RTBP8W4",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 9,
+        "maxLength": 14,
+        "checksum": "alnum_range",
+        "regexes": [
+          "(?:DOCUMENT|CARTE|NO\\.?)[:\\s]*([A-Z0-9]{9,14})",
+          "\\b([A-Z0-9]{9,12})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["REPUBLIQUE FRANCAISE", "CARTE NATIONALE", "IDENTITE", "FRANCE", "FRA"],
+        "bonusKeywords": ["NOM", "PRENOMS", "SEXE", "NATIONALITE", "DATE DE NAISS", "LIEU DE NAISSANCE"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["PRENOMS", "PRENOM"],
+        "surnameLabels": ["NOM"],
+        "fullNameLabels": [],
+        "stopWords": ["FRANCAISE", "FRANCE", "FRA", "NATIONALE", "IDENTITE", "LIEU", "NAISSANCE"]
+      }
+    },
+    {
+      "code": "PT",
+      "flag": "🇵🇹",
+      "name": "Portugal",
+      "documentName": "Cartão de Cidadão",
+      "documentType": "national_id",
+      "cardAspectRatio": 1.586,
+      "ocrLangs": "por",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "PORTUGAL · CARTÃO DE CIDADÃO",
+        "instruction": "Alinhe a frente do seu Cartão de Cidadão dentro do molde.",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.28, "h": 0.54 },
+        "idNumberBox": { "x": 0.34, "y": 0.66, "w": 0.56, "h": 0.20 },
+        "nameBox": { "x": 0.34, "y": 0.18, "w": 0.62, "h": 0.36 },
+        "mrzBox": null
+      },
+      "idNumber": {
+        "label": "Número de Identificação Civil",
+        "placeholder": "12345678 9 ZZ4",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 8,
+        "maxLength": 14,
+        "checksum": "alnum_range",
+        "regexes": [
+          "\\b(\\d{8}[\\s]?\\d[\\s]?[A-Z0-9]{2,3})\\b",
+          "\\b(\\d{8,9})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["PORTUGAL", "REPUBLICA PORTUGUESA", "CARTAO DE CIDADAO", "PRT"],
+        "bonusKeywords": ["APELIDO", "NOME", "SEXO", "ALTURA", "NACIONALIDADE", "DATA DE NASCIMENTO", "VALIDADE"],
+        "minScore": 55
+      },
+      "nameExtraction": {
+        "mode": "label_or_lines",
+        "givenNameLabels": ["NOME"],
+        "surnameLabels": ["APELIDO", "APELIDOS"],
+        "fullNameLabels": [],
+        "stopWords": ["PORTUGAL", "PORTUGUESA", "PRT", "CARTAO", "CIDADAO"]
+      }
+    },
+    {
+      "code": "PASSPORT",
+      "flag": "🌍",
+      "name": "Pasaporte Internacional (Cualquier país)",
+      "documentName": "Pasaporte ICAO (MRZ)",
+      "documentType": "passport",
+      "cardAspectRatio": 1.42,
+      "ocrLangs": "eng+spa",
+      "mrzSupported": true,
+      "mold": {
+        "headerText": "PASAPORTE INTERNACIONAL · ZONA DE DATOS Y MRZ",
+        "instruction": "Enfoca la página con tu fotografía y las 2 líneas de código inferior (<<<).",
+        "photoBox": { "x": 0.04, "y": 0.22, "w": 0.29, "h": 0.48 },
+        "idNumberBox": { "x": 0.62, "y": 0.10, "w": 0.34, "h": 0.16 },
+        "nameBox": { "x": 0.34, "y": 0.20, "w": 0.62, "h": 0.30 },
+        "mrzBox": { "x": 0.02, "y": 0.72, "w": 0.96, "h": 0.26 }
+      },
+      "idNumber": {
+        "label": "Número de Pasaporte",
+        "placeholder": "AB1234567",
+        "format": "raw",
+        "cleanup": "alnum_upper",
+        "minLength": 6,
+        "maxLength": 12,
+        "checksum": "icao_mrz",
+        "regexes": [
+          "(?:PASSPORT|PASAPORTE|NO\\.?)[:\\s#]*([A-Z0-9]{6,12})",
+          "\\b([A-Z]{1,2}\\d{6,9})\\b"
+        ]
+      },
+      "authenticityMarkers": {
+        "requiredAny": ["PASSPORT", "PASAPORTE", "PASSEPORT", "PASSAPORTO", "P<"],
+        "bonusKeywords": ["SURNAME", "GIVEN NAMES", "NATIONALITY", "DATE OF BIRTH", "AUTHORITY", "EXPIRY"],
+        "minScore": 50
+      },
+      "nameExtraction": {
+        "mode": "mrz_priority",
+        "givenNameLabels": ["GIVEN NAMES", "NOMBRES", "PRENOMS"],
+        "surnameLabels": ["SURNAME", "APELLIDOS", "NOM"],
+        "fullNameLabels": [],
+        "stopWords": ["PASSPORT", "PASAPORTE", "PASSEPORT", "PASSAPORTO", "TYPE", "CODE", "AUTHORITY"]
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 const TOKEN_KEY = 'credo-core-token';
 const MAIN_TOKEN_KEY = 'credo-token';
 const BASE_PATH = '/diosesmiguia';
+try { sessionStorage.setItem('credo-vault-return', `${BASE_PATH}/users`); } catch {}
 
 const state = {
   token: '',
@@ -204,6 +205,7 @@ function promptHighImpactStepUp(actionLabel) {
       reject(new Error('Operación cancelada: se requiere confirmar contraseña maestra y código 2FA.'));
     };
 
+    const needs2fa = Boolean(state.admin?.totp_enabled);
     dlg.innerHTML = `
       <div class="core-dlg-head">
         <h3 id="coreStepUpTitle">🛡 Autorización Nivel 0 (Alto Impacto)</h3>
@@ -213,17 +215,18 @@ function promptHighImpactStepUp(actionLabel) {
         <form id="coreStepUpForm" class="core-form" method="POST">
           <div class="core-alert" style="border-color:rgba(239,68,68,0.45);color:#FCA5A5;font-size:12.5px">
             <strong>Acción protegida:</strong> ${esc(actionLabel)}<br />
-            <span style="color:var(--c-muted)">Por seguridad Zero-Trust, confirma tu contraseña maestra y tu código 2FA actual.</span>
+            <span style="color:var(--c-muted)">Por seguridad Zero-Trust, confirma tu contraseña maestra${needs2fa ? ' y tu código 2FA actual' : ''}.</span>
           </div>
           <div class="core-field">
             <label for="stepUpPassInput">Contraseña maestra</label>
-            <input id="stepUpPassInput" name="password" type="password" required autocomplete="current-password" enterkeyhint="next" placeholder="••••••••••••" />
+            <input id="stepUpPassInput" name="password" type="password" required autocomplete="current-password" enterkeyhint="${needs2fa ? 'next' : 'done'}" placeholder="••••••••••••" />
           </div>
+          ${needs2fa ? `
           <div class="core-field">
             <label for="stepUpOtpInput">Código 2FA de 6 dígitos</label>
             <span id="stepUpOtpHint" class="core-field-hint">Ingresa los 6 dígitos actuales de tu autenticador (o un código de emergencia XXXX-XXXX).</span>
             <input id="stepUpOtpInput" name="otp" type="text" class="core-otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required aria-describedby="stepUpOtpHint" placeholder="000000" />
-          </div>
+          </div>` : ''}
           <div id="coreStepUpErr" class="core-alert core-alert--err" hidden role="alert"></div>
           <div class="core-actions-row" style="justify-content:flex-end">
             <button type="button" class="btn-ghost" id="coreStepUpCancelBtn">Cancelar</button>
@@ -2078,13 +2081,13 @@ async function renderUsersView(vp) {
                       <div class="mono" style="font-size:11px;color:var(--c-muted)">${esc(r.email)} · ${esc(r.phone || 'Sin tel')}</div>
                     </th>
                     <td data-label="Cédula">
-                      <div class="mono"><strong>${esc(r.cedula || '—')}</strong> ${r.cedula_verified_source ? `<span class="led-badge">${esc(r.cedula_verified_source)}</span>` : ''}</div>
-                      <div style="font-size:11px;color:${r.cedula_name_matched ? 'var(--c-green)' : 'var(--c-amber)'}">
-                        ${r.cedula_official_name ? `Padrón: ${esc(r.cedula_official_name)}` : 'Sin coincidencia automática — Revisión manual'}
+                      <div class="mono"><strong>${esc(r.cedula || '—')}</strong> ${r.id_document_country ? `<span class="led-badge">${esc(r.id_document_country)}</span>` : ''} ${r.cedula_verified_source ? `<span class="led-badge">${esc(r.cedula_verified_source)}</span>` : ''}</div>
+                      <div style="font-size:11px;color:${r.face_verified ? 'var(--c-green)' : r.cedula_name_matched ? 'var(--c-green)' : 'var(--c-amber)'}">
+                        ${r.face_verified ? `✓ Biometría facial (${r.face_match_pct || 0}%)` : r.cedula_official_name ? `Depurado: ${esc(r.cedula_official_name)}` : 'Revisión manual'}
                       </div>
                       ${
                         r.cedula_photo_id
-                          ? `<button type="button" class="action-pill action-pill--gold" style="margin-top:4px" data-view-ced-photo="${r.cedula_photo_id}" data-view-ced-name="${esc(r.full_name)}" data-view-ced-ocr="${esc(r.cedula_ocr_text || '')}">Ver Foto Cédula</button>`
+                          ? `<button type="button" class="action-pill action-pill--gold" style="margin-top:4px" data-view-ced-photo="${r.cedula_photo_id}" data-view-ced-selfie="${r.has_selfie ? '1' : '0'}" data-view-ced-face-pct="${r.face_match_pct || ''}" data-view-ced-name="${esc(r.full_name)}" data-view-ced-ocr="${esc(r.cedula_ocr_text || '')}">Ver Foto ID ${r.has_selfie ? '+ Selfie' : ''}</button>`
                           : ''
                       }
                     </td>
@@ -2119,14 +2122,27 @@ async function renderUsersView(vp) {
   vp.querySelectorAll('[data-view-ced-photo]').forEach((b) =>
     b.addEventListener('click', () => {
       const pid = b.dataset.viewCedPhoto;
+      const hasSelfie = b.dataset.viewCedSelfie === '1';
+      const facePct = b.dataset.viewCedFacePct || '';
       const nm = b.dataset.viewCedName || 'Solicitante';
       const ocr = b.dataset.viewCedOcr || '';
       openModal(
-        `Foto Privada de Cédula · ${nm}`,
+        `Verificación Privada de Identidad · ${nm}`,
         `
         <div style="display:flex;flex-direction:column;gap:12px">
-          <img src="/api/admin/cedula-photo/${encodeURIComponent(pid)}" alt="Cédula de ${esc(nm)}" style="width:100%;max-height:420px;object-fit:contain;border-radius:8px;border:1px solid var(--c-border);background:#000" />
-          ${ocr ? `<div><div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">TEXTO DETECTADO POR OCR</div><pre class="core-pre">${esc(ocr)}</pre></div>` : ''}
+          ${facePct ? `<div class="led-badge led-badge--green" style="align-self:flex-start"><i class="led led--green"></i>Coincidencia biométrica facial: ${esc(facePct)}%</div>` : ''}
+          <div style="display:grid;grid-template-columns:${hasSelfie ? '1fr 1fr' : '1fr'};gap:10px">
+            <div>
+              <div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">DOCUMENTO DE IDENTIDAD</div>
+              <img src="/api/admin/cedula-photo/${encodeURIComponent(pid)}" alt="Documento de ${esc(nm)}" style="width:100%;max-height:360px;object-fit:contain;border-radius:8px;border:1px solid var(--c-border);background:#000" />
+            </div>
+            ${hasSelfie ? `
+            <div>
+              <div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">SELFIE DE COMPROBACIÓN</div>
+              <img src="/api/admin/cedula-selfie/${encodeURIComponent(pid)}" alt="Selfie de ${esc(nm)}" style="width:100%;max-height:360px;object-fit:contain;border-radius:8px;border:1px solid var(--c-border);background:#000" />
+            </div>` : ''}
+          </div>
+          ${ocr ? `<div><div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">TEXTO DETECTADO POR OCR LOCAL</div><pre class="core-pre">${esc(ocr)}</pre></div>` : ''}
         </div>
       `
       );
@@ -2356,11 +2372,21 @@ async function renderUserDossierView(vp, userId) {
 
   $('dosCedPhotoBtn')?.addEventListener('click', () => {
     openModal(
-      `Foto Privada de Cédula · ${u.full_name}`,
+      `Identidad Biométrica Privada · ${u.full_name}`,
       `
       <div style="display:flex;flex-direction:column;gap:12px">
-        <img src="/api/admin/cedula-photo/${encodeURIComponent(u.cedula_photo_id)}" alt="Cédula de ${esc(u.full_name)}" style="width:100%;max-height:420px;object-fit:contain;border-radius:8px;border:1px solid var(--c-border);background:#000" />
-        ${u.cedula_ocr_text ? `<div><div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">TEXTO OCR (${esc(u.cedula_verified_source || 'photo_ocr')})</div><pre class="core-pre">${esc(u.cedula_ocr_text)}</pre></div>` : ''}
+        ${u.face_verified ? `<div class="led-badge led-badge--green" style="align-self:flex-start"><i class="led led--green"></i>Biometría verificada (${esc(String(u.face_match_pct || 0))}% similitud · ${esc(u.id_document_country || u.country_code || 'DO')})</div>` : ''}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div>
+            <div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">DOCUMENTO</div>
+            <img src="/api/admin/cedula-photo/${encodeURIComponent(u.cedula_photo_id)}" alt="Documento de ${esc(u.full_name)}" style="width:100%;max-height:360px;object-fit:contain;border-radius:8px;border:1px solid var(--c-border);background:#000" />
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">SELFIE</div>
+            <img src="/api/admin/cedula-selfie/${encodeURIComponent(u.cedula_photo_id)}" onerror="this.parentElement.style.display='none'" alt="Selfie de ${esc(u.full_name)}" style="width:100%;max-height:360px;object-fit:contain;border-radius:8px;border:1px solid var(--c-border);background:#000" />
+          </div>
+        </div>
+        ${u.cedula_ocr_text ? `<div><div style="font-size:11px;font-weight:700;color:var(--c-muted);margin-bottom:4px">TEXTO OCR (${esc(u.cedula_verified_source || 'id_mold_biometric')})</div><pre class="core-pre">${esc(u.cedula_ocr_text)}</pre></div>` : ''}
       </div>
     `
     );
@@ -3336,39 +3362,18 @@ async function renderSettingsView(vp) {
     <div class="core-panel">
       <div class="core-panel-head">
         <div>
-          <h3 class="core-panel-title">Verificación de Cédula · Cascada de 3 Capas</h3>
-          <p class="core-panel-sub">Capa 1: API Oficial JCE/Verifik (100% padrón incl. 402-...) → Capa 2: DGII gratis → Capa 3: Foto de Cédula + OCR Tesseract en servidor → Cola Manual.</p>
+          <h3 class="core-panel-title">Motor de Identidad Autónomo (Moldes JSON + Biometría Facial)</h3>
+          <p class="core-panel-sub">100% local en servidor, sin bases de datos externas (Verifik/DGII desactivadas). Lee el molde JSON del país, valida dígitos verificadores/MRZ con OpenCV + Tesseract y compara biométricamente la selfie con YuNet + SFace ONNX.</p>
         </div>
-        <span class="led-badge ${cp.has_verifik_token ? 'led-badge--green' : 'led-badge--amber'}">
-          <i class="led ${cp.has_verifik_token ? 'led--green' : 'led--amber'}"></i>
-          ${cp.has_verifik_token ? 'JCE / Verifik ACTIVO' : 'DGII + Foto OCR ACTIVOS'}
+        <span class="led-badge led-badge--green">
+          <i class="led led--green"></i>
+          100% LOCAL · SIN APIS EXTERNAS
         </span>
       </div>
-      <form id="cedulaProvForm" class="core-form">
-        <div class="core-form-grid">
-          <div class="core-field">
-            <label>Verifik API Token (Padrón JCE 100%) ${cp.has_verifik_token ? '· [CONFIGURADO]' : ''}</label>
-            <input name="verifik_token" type="password" placeholder="${cp.has_verifik_token ? 'Token guardado · Deja vacío para mantener' : 'Pega aquí tu Bearer Token de Verifik…'}" class="mono" />
-          </div>
-          <div class="core-field">
-            <label>API JCE / OGTIC Personalizada (URL con {cedula})</label>
-            <input name="custom_api_url" value="${esc(cp.custom_api_url || '')}" placeholder="https://tu-proveedor.do/api/cedula/{cedula}" class="mono" />
-          </div>
-          <div class="core-field">
-            <label>API Key Personalizada ${cp.has_custom_api_key ? '· [CONFIGURADA]' : ''}</label>
-            <input name="custom_api_key" type="password" placeholder="${cp.has_custom_api_key ? 'Key guardada · Deja vacío para mantener' : 'Opcional'}" class="mono" />
-          </div>
-        </div>
-        <div class="core-form-grid">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" name="enable_dgii" ${cp.enable_dgii !== false ? 'checked' : ''} /> Activar Capa 2: Padrón Público DGII
-          </label>
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" name="enable_photo_ocr" ${cp.enable_photo_ocr !== false ? 'checked' : ''} /> Activar Capa 3: Verificación Instantánea con Foto + OCR
-          </label>
-        </div>
-        <div><button type="submit" class="btn-gold">Guardar Motor de Cédula</button></div>
-      </form>
+      <div class="core-form-grid" style="margin-top:8px">
+        <div class="core-field"><label>Catálogo de Moldes JSON</label><input readonly value="21 países + Pasaporte ICAO MRZ (id-templates.json)" class="mono" /></div>
+        <div class="core-field"><label>Motor Facial Biométrico</label><input readonly value="OpenCV YuNet + SFace 128-D ONNX (Local)" class="mono" /></div>
+      </div>
     </div>
   `;
 

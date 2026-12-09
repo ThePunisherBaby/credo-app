@@ -45,20 +45,28 @@ async function enrichUser(userRow) {
 }
 
 const {
+  getPublicTemplates,
+  getCountryTemplate,
+  validateIdByTemplate,
   normalizeDigits,
+  formatCedula,
   maskCedula,
-  hashCedula,
+  hashDocumentId,
   encryptCedula,
-  validateDominicanCedulaChecksum,
+  encryptJson,
+  decryptJson,
   normalizeExactFullName,
-  verifyNameMatchesCedula,
-  lookupOfficialCedulaOwner,
-  verifyCedulaPhotoWithOcr,
-  signOcrProof,
-  verifyOcrProof,
+  scanDocumentPhoto,
+  verifySelfieAgainstEmbedding,
+  signScanToken,
+  verifyScanToken,
+  signIdentityProof,
+  verifyIdentityProof,
+  parseAndValidateImageDataUrl,
 } = require('../services/cedulaVerifier');
+const { cleanupDocumentNumber } = require('../services/idTemplateEngine');
 
-// Ranks that MUST go through administrative approval in voxon.cloud/diosesmiguia (never auto-activated!)
+// Ranks that MUST go through administrative approval in Credo Core OS (never auto-activated!)
 const APPROVAL_REQUIRED_RANKS = new Set([
   'pope',
   'cardinal',
@@ -73,130 +81,158 @@ const APPROVAL_REQUIRED_RANKS = new Set([
   'parish',
 ]);
 
-// Lightweight per-IP rate limiter for real-time Cédula checks
+// Lightweight per-IP rate limiter for document & selfie verification scans
 const cedulaCheckWindow = new Map();
 function allowCedulaProbe(ip) {
   const now = Date.now();
   const key = String(ip || 'anon');
   const prev = (cedulaCheckWindow.get(key) || []).filter((t) => now - t < 5 * 60 * 1000);
-  if (prev.length >= 25) return false;
+  if (prev.length >= 30) return false;
   prev.push(now);
   cedulaCheckWindow.set(key, prev);
   return true;
 }
 
-// POST /api/v1/auth/verify-cedula — Real-time Cédula & Name match verification (never exposes official name)
-router.post('/verify-cedula', async (req, res) => {
+// GET /api/v1/auth/id-templates — Public JSON country ID molds (for camera guide overlay & selector)
+router.get('/id-templates', (_req, res) => {
+  try {
+    return res.status(200).json(getPublicTemplates());
+  } catch (err) {
+    console.error('[auth/id-templates]', err);
+    return res.status(500).json({ error: 'No se pudieron cargar los moldes de documentos.' });
+  }
+});
+
+// POST /api/v1/auth/scan-document — Step 1: Photo-only ID scan against Country JSON Mold + local OCR + YuNet/SFace
+router.post('/scan-document', async (req, res) => {
   try {
     if (!allowCedulaProbe(req.ip)) {
       return res.status(429).json({
-        valid_cedula: false,
-        error_field: 'cedula',
-        message: 'Demasiadas consultas seguidas. Espera un minuto e inténtalo de nuevo.',
+        verified: false,
+        message: 'Demasiados escaneos seguidos. Espera un minuto e inténtalo de nuevo.',
       });
     }
 
-    const { cedula = '', full_name = '', ecclesiastical_rank = 'lay' } = req.body || {};
-    const digits = normalizeDigits(cedula);
-
-    if (digits.length !== 11 || !validateDominicanCedulaChecksum(digits)) {
-      return res.status(200).json({
-        valid_cedula: false,
-        duplicate: false,
-        name_matches: false,
-        error_field: 'cedula',
-        message: 'Ingresa una cédula válida de 11 dígitos (000-0000000-0).',
+    const { country_code = 'DO', image_data_url = '' } = req.body || {};
+    const imgCheck = parseAndValidateImageDataUrl(image_data_url, 12 * 1024 * 1024);
+    if (!imgCheck.ok) {
+      return res.status(400).json({
+        verified: false,
+        error_code: 'INVALID_IMAGE',
+        message: imgCheck.error,
       });
     }
 
-    const cHash = hashCedula(digits);
-    const [dupUser, dupReq] = await Promise.all([
-      pool.query(`SELECT id FROM users WHERE cedula_hash = $1 LIMIT 1`, [cHash]),
-      pool.query(`SELECT id FROM registration_requests WHERE cedula_hash = $1 AND status = 'pending' LIMIT 1`, [cHash]),
-    ]);
-    if (dupUser.rows.length > 0 || dupReq.rows.length > 0) {
+    const requestedCountry = String(country_code || 'DO').trim().toUpperCase();
+    const scan = await scanDocumentPhoto({
+      imageBuffer: imgCheck.buffer,
+      countryCode: requestedCountry,
+    });
+
+    const extracted = scan.extracted || {};
+    const resolvedCountry = extracted.country_code || (requestedCountry === 'AUTO' ? 'DO' : requestedCountry);
+    const docNum = String(extracted.document_number || '').trim();
+    const docType = getCountryTemplate(resolvedCountry)?.documentType || 'national_id';
+    const docHash = docNum
+      ? hashDocumentId(resolvedCountry, docNum)
+      : hashDocumentId(resolvedCountry, `SCAN_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+
+    // Check duplicate document immediately (only when a valid ID number was extracted)
+    let duplicate = false;
+    if (docNum && scan.checks?.id_number_valid) {
+      const [dupUser, dupReq] = await Promise.all([
+        pool.query(`SELECT id FROM users WHERE cedula_hash = $1 LIMIT 1`, [docHash]),
+        pool.query(`SELECT id FROM registration_requests WHERE cedula_hash = $1 AND status = 'pending' LIMIT 1`, [docHash]),
+      ]);
+      duplicate = dupUser.rows.length > 0 || dupReq.rows.length > 0;
+    }
+
+    const encryptedEmbedding =
+      Array.isArray(scan.faceEmbedding) && scan.faceEmbedding.length >= 64
+        ? encryptJson(scan.faceEmbedding)
+        : '';
+
+    const { rows: photoRows } = await pool.query(
+      `INSERT INTO cedula_photos (
+         cedula_hash, mime_type, data, ocr_text, ocr_verified,
+         country_code, document_type, extracted_json, face_embedding_enc
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+       RETURNING id`,
+      [
+        docHash,
+        imgCheck.mime,
+        imgCheck.buffer,
+        String(scan.ocrText || '').slice(0, 3000),
+        Boolean(scan.verified),
+        resolvedCountry,
+        docType,
+        JSON.stringify({
+          extracted,
+          checks: scan.checks,
+          rotation_applied: scan.rotationApplied || 0,
+        }),
+        encryptedEmbedding,
+      ]
+    );
+    const photoId = photoRows[0].id;
+
+    if (duplicate) {
       return res.status(200).json({
-        valid_cedula: true,
+        verified: false,
         duplicate: true,
-        name_matches: false,
-        error_field: 'cedula',
-        message: 'Esta cédula ya tiene una cuenta o solicitud activa en Credo.',
+        error_code: 'DUPLICATE_DOCUMENT',
+        photo_id: photoId,
+        extracted,
+        checks: scan.checks,
+        message: 'Este documento de identidad ya está registrado o tiene una solicitud pendiente en Credo.',
       });
     }
 
-    const isClergyOrConsecrated = APPROVAL_REQUIRED_RANKS.has(String(ecclesiastical_rank || 'lay'));
-    const lookup = await lookupOfficialCedulaOwner(digits);
-
-    if (isClergyOrConsecrated) {
-      return res.status(200).json({
-        valid_cedula: true,
-        duplicate: false,
-        requires_approval: true,
-        name_matches: lookup.found ? verifyNameMatchesCedula(full_name, lookup.officialName).matches : true,
-        lookup_status: lookup.found ? 'verified_padron' : 'manual_review',
-        error_field: '',
-        message: 'Cédula válida · Tu solicitud será confirmada por la administración de Credo.',
+    if (scan.verified && encryptedEmbedding) {
+      const scanToken = signScanToken({
+        photoId,
+        countryCode: resolvedCountry,
+        documentType: docType,
+        docHash,
+        documentNumber: docNum,
+        documentNumberFormatted: extracted.document_number_formatted || docNum,
+        fullName: extracted.full_name || '',
       });
-    }
-
-    // Civil Laico: name MUST match official Cédula owner 100% EXACTLY!
-    if (lookup.found && lookup.officialName) {
-      const cmp = verifyNameMatchesCedula(full_name, lookup.officialName);
-      if (!cmp.matches) {
-        return res.status(200).json({
-          valid_cedula: true,
-          duplicate: false,
-          name_matches: false,
-          lookup_status: 'mismatch',
-          error_field: 'full_name',
-          message:
-            'El nombre escrito NO coincide exactamente con el titular de esta cédula. Escribe tus nombres y apellidos completos exactos tal como figuran en tu cédula.',
-        });
-      }
       return res.status(200).json({
-        valid_cedula: true,
+        verified: true,
         duplicate: false,
-        name_matches: true,
-        lookup_status: 'matched',
-        error_field: '',
-        message: 'Identidad exacta confirmada con tu cédula.',
-      });
-    }
-
-    // Valid JCE checksum, not found in online padrón: NEVER fake green match — route to manual review!
-    const nameWords = String(full_name || '').trim().split(/\s+/).filter((w) => w.length >= 2);
-    if (nameWords.length < 2) {
-      return res.status(200).json({
-        valid_cedula: true,
-        duplicate: false,
-        name_matches: false,
-        lookup_status: 'incomplete_name',
-        error_field: 'full_name',
-        message: 'Escribe tus nombres y apellidos completos exactos tal como figuran en tu cédula.',
+        photo_id: photoId,
+        scan_token: scanToken,
+        extracted,
+        checks: scan.checks,
+        auto_detected_country: scan.autoDetectedCountry || null,
+        message: scan.message,
       });
     }
 
     return res.status(200).json({
-      valid_cedula: true,
+      verified: false,
       duplicate: false,
-      name_matches: false,
-      requires_approval: true,
-      supports_photo_ocr: lookup.photoOcrEnabled !== false,
-      lookup_status: 'manual_review',
-      error_field: '',
-      message:
-        lookup.photoOcrEnabled !== false
-          ? 'No apareció en padrón DGII. Sube una foto del frente de tu cédula para verificar al instante, o envíala a revisión manual.'
-          : 'Cédula no disponible en padrón en línea · Pasará a verificación manual antes de activar acceso.',
+      error_code: scan.errorCode || 'SCAN_INCOMPLETE',
+      photo_id: photoId,
+      extracted,
+      checks: scan.checks,
+      suggested_country: scan.suggestedCountry || null,
+      can_submit_manual: true,
+      message: scan.message,
     });
   } catch (err) {
-    console.error('[auth/verify-cedula]', err);
-    return res.status(500).json({ error: 'No se pudo verificar la cédula en este momento.' });
+    console.error('[auth/scan-document]', err);
+    return res.status(500).json({
+      verified: false,
+      message: 'No se pudo analizar la foto del documento en este momento.',
+    });
   }
 });
 
-// POST /api/v1/auth/verify-cedula-photo — Server-side Tesseract OCR verification + private Super-Admin photo vault
-router.post('/verify-cedula-photo', async (req, res) => {
+// POST /api/v1/auth/verify-selfie — Step 2: Live Selfie vs ID Card Face Biometric Matching (100% local OpenCV SFace)
+router.post('/verify-selfie', async (req, res) => {
   try {
     if (!allowCedulaProbe(req.ip)) {
       return res.status(429).json({
@@ -205,104 +241,135 @@ router.post('/verify-cedula-photo', async (req, res) => {
       });
     }
 
-    const { cedula = '', full_name = '', image_data_url = '' } = req.body || {};
-    const digits = normalizeDigits(cedula);
-    const cleanName = String(full_name || '').trim();
-
-    if (digits.length !== 11 || !validateDominicanCedulaChecksum(digits)) {
+    const { scan_token = '', selfie_data_url = '' } = req.body || {};
+    const scanData = verifyScanToken(scan_token);
+    if (!scanData.valid || !scanData.photoId) {
       return res.status(400).json({
         verified: false,
-        error_field: 'cedula',
-        message: 'Ingresa primero una cédula válida de 11 dígitos.',
-      });
-    }
-    if (cleanName.split(/\s+/).filter((w) => w.length >= 2).length < 2) {
-      return res.status(400).json({
-        verified: false,
-        error_field: 'full_name',
-        message: 'Escribe primero tus nombres y apellidos completos exactos.',
+        error_code: 'EXPIRED_SCAN_TOKEN',
+        message: 'La lectura del documento expiró. Vuelve a tomar la foto de tu documento primero.',
       });
     }
 
-    const m = String(image_data_url || '').match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
-    if (!m) {
+    const imgCheck = parseAndValidateImageDataUrl(selfie_data_url, 10 * 1024 * 1024);
+    if (!imgCheck.ok) {
       return res.status(400).json({
         verified: false,
-        error_field: 'photo',
-        message: 'Formato de imagen no válido. Usa JPG, PNG o WebP.',
-      });
-    }
-    const mime = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
-    const buffer = Buffer.from(m[2], 'base64');
-    if (buffer.length < 4096 || buffer.length > 6 * 1024 * 1024) {
-      return res.status(400).json({
-        verified: false,
-        error_field: 'photo',
-        message: 'La foto debe pesar entre 4 KB y 6 MB.',
+        error_code: 'INVALID_SELFIE',
+        message: imgCheck.error,
       });
     }
 
-    // Validate real binary magic bytes
-    const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    const isPng = buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
-    const isWebp = buffer.slice(0, 4).toString('ascii') === 'RIFF' && buffer.slice(8, 12).toString('ascii') === 'WEBP';
-    if (!isJpeg && !isPng && !isWebp) {
+    const { rows } = await pool.query(
+      `SELECT id, face_embedding_enc, extracted_json FROM cedula_photos WHERE id = $1 LIMIT 1`,
+      [scanData.photoId]
+    );
+    const photoRow = rows[0];
+    if (!photoRow || !photoRow.face_embedding_enc) {
       return res.status(400).json({
         verified: false,
-        error_field: 'photo',
-        message: 'El archivo subido no es una imagen válida.',
+        error_code: 'MISSING_ID_FACE',
+        message: 'No encontramos el rostro del documento escaneado. Vuelve a fotografiar tu documento.',
       });
     }
 
-    const cHash = hashCedula(digits);
-    const ocr = await verifyCedulaPhotoWithOcr({
-      imageBuffer: buffer,
-      enteredCedula: digits,
-      enteredFullName: cleanName,
+    const idEmbedding = decryptJson(photoRow.face_embedding_enc);
+    if (!Array.isArray(idEmbedding) || idEmbedding.length < 64) {
+      return res.status(400).json({
+        verified: false,
+        error_code: 'MISSING_ID_FACE',
+        message: 'El vector facial del documento no está disponible. Vuelve a escanear tu documento.',
+      });
+    }
+
+    const bio = await verifySelfieAgainstEmbedding({
+      selfieBuffer: imgCheck.buffer,
+      idEmbedding,
     });
 
-    // Save privately in PostgreSQL cedula_photos vault (only readable by Super-Admin in Credo Core OS)
-    const { rows: photoRows } = await pool.query(
-      `INSERT INTO cedula_photos (cedula_hash, mime_type, data, ocr_text, ocr_verified)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id`,
-      [cHash, mime, buffer, String(ocr.ocrText || '').slice(0, 1500), Boolean(ocr.verified)]
+    await pool.query(
+      `UPDATE cedula_photos
+          SET selfie_mime_type = $2,
+              selfie_data = $3,
+              face_similarity = $4,
+              face_confidence_pct = $5,
+              face_verified = $6
+        WHERE id = $1`,
+      [
+        scanData.photoId,
+        imgCheck.mime,
+        imgCheck.buffer,
+        bio.similarityCosine,
+        bio.confidencePct,
+        Boolean(bio.matched),
+      ]
     );
-    const photoId = photoRows[0].id;
 
-    if (ocr.verified) {
-      const ocrProofToken = signOcrProof({
-        cedulaDigits: digits,
-        enteredFullName: cleanName,
-        photoId,
+    const extracted = photoRow.extracted_json?.extracted || {
+      country_code: scanData.countryCode,
+      document_number: scanData.documentNumber,
+      document_number_formatted: scanData.documentNumberFormatted,
+      full_name: scanData.fullName,
+    };
+
+    if (bio.matched) {
+      const identityProofToken = signIdentityProof({
+        photoId: scanData.photoId,
+        countryCode: scanData.countryCode,
+        documentType: scanData.documentType,
+        docHash: scanData.docHash,
+        documentNumber: scanData.documentNumber,
+        documentNumberFormatted: scanData.documentNumberFormatted,
+        fullName: scanData.fullName,
+        faceMatchPct: bio.confidencePct,
       });
+
       return res.status(200).json({
         verified: true,
-        name_matches: true,
-        cedula_matched: true,
-        photo_id: photoId,
-        ocr_proof_token: ocrProofToken,
-        message: ocr.message,
+        matched: true,
+        match_pct: bio.confidencePct,
+        reason: bio.reason,
+        photo_id: scanData.photoId,
+        extracted,
+        identity_proof_token: identityProofToken,
+        message: bio.message,
       });
     }
 
     return res.status(200).json({
       verified: false,
-      name_matches: Boolean(ocr.nameMatched),
-      cedula_matched: Boolean(ocr.cedulaMatched),
-      looks_like_card: Boolean(ocr.looksLikeCedulaCard),
-      photo_id: photoId,
+      matched: false,
+      match_pct: bio.confidencePct,
+      reason: bio.reason,
+      photo_id: scanData.photoId,
       can_submit_manual: true,
-      error_field: ocr.errorField || '',
-      message: ocr.message,
+      message: bio.message,
     });
   } catch (err) {
-    console.error('[auth/verify-cedula-photo]', err);
+    console.error('[auth/verify-selfie]', err);
     return res.status(500).json({
       verified: false,
-      message: 'No se pudo procesar la foto de la cédula en este momento.',
+      message: 'No se pudo comparar la selfie en este momento. Inténtalo nuevamente.',
     });
   }
+});
+
+// Legacy compatibility stub (no external Verifik/DGII databases are ever queried)
+router.post('/verify-cedula', async (_req, res) => {
+  return res.status(200).json({
+    valid_cedula: false,
+    requires_photo_scan: true,
+    lookup_status: 'photo_biometric_required',
+    message: 'Ahora la verificación se realiza directamente con foto de tu documento y selfie, sin bases de datos externas.',
+  });
+});
+
+// Legacy compatibility alias pointing to local photo scan
+router.post('/verify-cedula-photo', async (req, res) => {
+  return res.status(410).json({
+    verified: false,
+    message: 'Actualiza la página para usar el nuevo escáner de documento por país y verificación facial.',
+  });
 });
 
 router.post('/register', async (req, res) => {
@@ -318,7 +385,7 @@ router.post('/register', async (req, res) => {
       email,
       password,
       username,
-      full_name,
+      full_name = '',
       phone = '',
       cedula = '',
       ecclesiastical_rank = 'lay',
@@ -328,18 +395,18 @@ router.post('/register', async (req, res) => {
       motto = '',
       country_code = 'DO',
       preferred_locale = 'es',
-      ocr_proof_token = '',
+      identity_proof_token = '',
       cedula_photo_id = null,
+      manual_review = false,
+      selfie_data_url = '',
     } = req.body || {};
 
-    const cleanName = String(full_name || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPhone = String(phone || '').trim().slice(0, 32);
-    const cedulaDigits = normalizeDigits(cedula);
     const clientIp = getClientIp(req);
 
-    if (!cleanEmail || !password || !cleanName) {
-      return res.status(400).json({ error: 'Completa tu nombre completo, correo electrónico y contraseña.' });
+    if (!cleanEmail || !cleanEmail.includes('@') || !password) {
+      return res.status(400).json({ error: 'Completa tu correo electrónico y contraseña.' });
     }
     if (cleanPhone.replace(/\D/g, '').length < 8) {
       return res.status(400).json({ field: 'phone', error: 'Ingresa un número de teléfono válido.' });
@@ -347,15 +414,118 @@ router.post('/register', async (req, res) => {
     if (String(password).length < 6) {
       return res.status(400).json({ field: 'password', error: 'La contraseña debe tener al menos 6 caracteres.' });
     }
-    if (cedulaDigits.length !== 11 || !validateDominicanCedulaChecksum(cedulaDigits)) {
-      return res.status(400).json({
-        error_code: 'INVALID_CEDULA',
-        field: 'cedula',
-        error: 'Ingresa un número de cédula válido de 11 dígitos.',
-      });
-    }
     if (!ALL_RANKS.includes(ecclesiastical_rank) || ecclesiastical_rank === 'pope') {
       return res.status(400).json({ error: 'Estado eclesiástico no válido.' });
+    }
+
+    const proof = verifyIdentityProof(identity_proof_token);
+    const isApprovalRank = APPROVAL_REQUIRED_RANKS.has(ecclesiastical_rank);
+
+    let resolvedCountry = String(country_code || 'DO').trim().toUpperCase();
+    let resolvedDocType = 'national_id';
+    let resolvedDocNumber = '';
+    let resolvedFullName = String(full_name || '').trim();
+    let cHash = '';
+    let verifiedPhotoId = null;
+    let photoOcrText = '';
+    let faceVerified = false;
+    let faceMatchPct = null;
+    let verifiedSource = '';
+
+    if (proof.valid && proof.photoId) {
+      // Authoritative local biometric + JSON mold verification!
+      const pRes = await pool.query(
+        `SELECT id, cedula_hash, ocr_text, face_verified, face_confidence_pct, document_type
+           FROM cedula_photos
+          WHERE id = $1
+          LIMIT 1`,
+        [proof.photoId]
+      );
+      const photoRow = pRes.rows[0];
+      if (!photoRow || !photoRow.face_verified) {
+        return res.status(422).json({
+          field: 'document',
+          error: 'La verificación facial del documento no se completó. Vuelve a tomar la selfie.',
+        });
+      }
+      // Prevent replaying an already-used verification photo
+      const usedRes = await pool.query(`SELECT id FROM users WHERE cedula_photo_id = $1 LIMIT 1`, [proof.photoId]);
+      if (usedRes.rows.length > 0) {
+        return res.status(409).json({
+          field: 'document',
+          error: 'Esta verificación ya fue utilizada en otra cuenta. Escanea nuevamente tu documento.',
+        });
+      }
+
+      resolvedCountry = proof.countryCode || 'DO';
+      resolvedDocType = proof.documentType || photoRow.document_type || 'national_id';
+      resolvedDocNumber = proof.documentNumber;
+      resolvedFullName = proof.fullName || resolvedFullName;
+      cHash = proof.docHash || hashDocumentId(resolvedCountry, resolvedDocNumber);
+      verifiedPhotoId = photoRow.id;
+      photoOcrText = photoRow.ocr_text || '';
+      faceVerified = true;
+      faceMatchPct = Number(photoRow.face_confidence_pct || proof.faceMatchPct || 0);
+      verifiedSource = 'id_mold_biometric';
+    } else if (manual_review && cedula_photo_id && Number.isInteger(Number(cedula_photo_id))) {
+      // Optional manual fallback when physical ID is too damaged/worn for auto OCR/selfie
+      const pRes = await pool.query(
+        `SELECT id, ocr_text, country_code, document_type, selfie_data, face_verified, face_confidence_pct
+           FROM cedula_photos
+          WHERE id = $1
+          LIMIT 1`,
+        [Number(cedula_photo_id)]
+      );
+      if (!pRes.rows[0]) {
+        return res.status(400).json({
+          field: 'document',
+          error: 'Primero toma o sube una foto de tu documento de identidad.',
+        });
+      }
+      if (resolvedFullName.split(/\s+/).filter((w) => w.length >= 2).length < 2) {
+        return res.status(400).json({
+          field: 'full_name',
+          error: 'Escribe tu nombre y apellidos completos tal como figuran en tu documento.',
+        });
+      }
+      const tpl = getCountryTemplate(resolvedCountry) || getCountryTemplate('DO');
+      resolvedCountry = tpl.code;
+      resolvedDocType = tpl.documentType || 'national_id';
+      resolvedDocNumber = cleanupDocumentNumber(cedula, tpl.idNumber.cleanup);
+      const idCheck = validateIdByTemplate(resolvedDocNumber, tpl);
+      if (!resolvedDocNumber || !idCheck.valid) {
+        return res.status(400).json({
+          field: 'cedula',
+          error: `Ingresa un ${tpl.idNumber.label} válido (${tpl.idNumber.placeholder}) para ${tpl.name}.`,
+        });
+      }
+      cHash = hashDocumentId(resolvedCountry, resolvedDocNumber);
+      verifiedPhotoId = pRes.rows[0].id;
+      photoOcrText = pRes.rows[0].ocr_text || '';
+      faceVerified = Boolean(pRes.rows[0].face_verified);
+      faceMatchPct = pRes.rows[0].face_confidence_pct || null;
+      verifiedSource = 'photo_manual_review';
+
+      // Attach optional selfie if sent during manual review submission
+      if (!pRes.rows[0].selfie_data && selfie_data_url) {
+        const sCheck = parseAndValidateImageDataUrl(selfie_data_url, 10 * 1024 * 1024);
+        if (sCheck.ok) {
+          await pool.query(
+            `UPDATE cedula_photos SET selfie_mime_type = $2, selfie_data = $3 WHERE id = $1`,
+            [verifiedPhotoId, sCheck.mime, sCheck.buffer]
+          );
+        }
+      }
+    } else {
+      return res.status(422).json({
+        error_code: 'ID_PHOTO_BIOMETRIC_REQUIRED',
+        field: 'document',
+        error: 'Escanea tu documento con el molde de tu país y completa la selfie de comprobación para registrarte.',
+      });
+    }
+
+    if (!resolvedFullName || resolvedFullName.split(/\s+/).filter(Boolean).length < 2) {
+      return res.status(400).json({ field: 'full_name', error: 'No se pudo obtener un nombre completo válido.' });
     }
 
     const baseUsername = (username || cleanEmail.split('@')[0])
@@ -363,23 +533,9 @@ router.post('/register', async (req, res) => {
       .replace(/[^a-z0-9_]/g, '_')
       .slice(0, 28);
     const finalUsername = baseUsername || `user_${Date.now()}`;
-    const cHash = hashCedula(cedulaDigits);
-    const cEnc = encryptCedula(cedulaDigits);
-    const cMasked = maskCedula(cedulaDigits);
-
-    // Validate attached photo_id belongs to this exact cédula hash (prevents cross-linking another user's photo)
-    let verifiedPhotoId = null;
-    let photoOcrText = '';
-    if (cedula_photo_id && Number.isInteger(Number(cedula_photo_id))) {
-      const pRes = await pool.query(
-        `SELECT id, ocr_text FROM cedula_photos WHERE id = $1 AND cedula_hash = $2 LIMIT 1`,
-        [Number(cedula_photo_id), cHash]
-      );
-      if (pRes.rows[0]) {
-        verifiedPhotoId = pRes.rows[0].id;
-        photoOcrText = pRes.rows[0].ocr_text || '';
-      }
-    }
+    const cEnc = encryptCedula(resolvedDocNumber);
+    const cMasked = maskCedula(resolvedDocNumber, resolvedCountry);
+    const shortCountryCode = resolvedCountry === 'PASSPORT' ? 'INTL' : resolvedCountry.slice(0, 4);
 
     const [existingUser, existingReq] = await Promise.all([
       pool.query(
@@ -403,7 +559,7 @@ router.post('/register', async (req, res) => {
       if (hit.cedula_hash === cHash) {
         return res.status(409).json({
           field: 'cedula',
-          error: 'Esta cédula ya está vinculada a una cuenta en Credo.',
+          error: 'Este documento de identidad ya está vinculado a una cuenta en Credo.',
         });
       }
       return res.status(409).json({
@@ -414,7 +570,7 @@ router.post('/register', async (req, res) => {
     if (existingReq.rows.length > 0) {
       return res.status(409).json({
         pending_approval: true,
-        error: 'Ya existe una solicitud pendiente de revisión con este correo o cédula.',
+        error: 'Ya existe una solicitud pendiente de revisión con este correo o documento.',
       });
     }
 
@@ -423,22 +579,9 @@ router.post('/register', async (req, res) => {
       title_prefix !== undefined
         ? String(title_prefix).trim()
         : DEFAULT_PREFIX_BY_RANK[ecclesiastical_rank] || '';
-    const lookup = await lookupOfficialCedulaOwner(cedulaDigits);
-    const nameMatch = lookup.found ? verifyNameMatchesCedula(cleanName, lookup.officialName).matches : false;
-    const ocrProof = verifyOcrProof(ocr_proof_token, cedulaDigits, cleanName);
-    if (ocrProof.valid && ocrProof.photoId && !verifiedPhotoId) {
-      const pRes = await pool.query(
-        `SELECT id, ocr_text FROM cedula_photos WHERE id = $1 AND cedula_hash = $2 LIMIT 1`,
-        [ocrProof.photoId, cHash]
-      );
-      if (pRes.rows[0]) {
-        verifiedPhotoId = pRes.rows[0].id;
-        photoOcrText = pRes.rows[0].ocr_text || '';
-      }
-    }
-    const isApprovalRank = APPROVAL_REQUIRED_RANKS.has(ecclesiastical_rank);
+    const officialResolvedName = normalizeExactFullName(resolvedFullName);
 
-    // 1. Clergy / Religious / Deacon / Nun / Seminarian / Church -> ALWAYS submit a pending request to Credo Core OS!
+    // 1. Clergy / Religious / Deacon / Nun / Seminarian / Church -> Credo Core OS approval queue (with verified ID + selfie!)
     if (isApprovalRank) {
       const { rows: reqRows } = await pool.query(
         `INSERT INTO registration_requests (
@@ -447,6 +590,7 @@ router.post('/register', async (req, res) => {
            country_code, preferred_locale, cedula_hash, cedula_encrypted,
            cedula_masked, cedula_official_name, cedula_name_matched,
            cedula_photo_id, cedula_ocr_text, cedula_verified_source,
+           id_document_country, id_document_type, face_verified, face_match_pct,
            status, ip_address
          ) VALUES (
            'clergy', $1, $2, $3, $4, $5,
@@ -454,10 +598,11 @@ router.post('/register', async (req, res) => {
            $10, $11, $12, $13,
            $14, $15, $16,
            $17, $18, $19,
-           'pending', $20
+           $20, $21, $22, $23,
+           'pending', $24
          ) RETURNING id, created_at`,
         [
-          cleanName,
+          resolvedFullName.slice(0, 120),
           finalUsername,
           cleanEmail,
           cleanPhone,
@@ -466,16 +611,20 @@ router.post('/register', async (req, res) => {
           prefix,
           String(current_office_title || '').trim().slice(0, 160),
           String(bio || '').trim().slice(0, 500),
-          String(country_code || 'DO').trim().toUpperCase().slice(0, 4),
+          shortCountryCode,
           String(preferred_locale || 'es').slice(0, 5),
           cHash,
           cEnc,
           cMasked,
-          lookup.officialName || (ocrProof.valid ? normalizeExactFullName(cleanName) : ''),
-          Boolean(nameMatch || ocrProof.valid),
+          officialResolvedName,
+          Boolean(proof.valid),
           verifiedPhotoId,
           photoOcrText,
-          lookup.found ? lookup.source : ocrProof.valid ? 'photo_ocr' : 'manual',
+          verifiedSource,
+          resolvedCountry,
+          resolvedDocType,
+          faceVerified,
+          faceMatchPct,
           clientIp.slice(0, 64),
         ]
       );
@@ -484,37 +633,12 @@ router.post('/register', async (req, res) => {
         pending_approval: true,
         request_id: reqRows[0].id,
         message:
-          'Solicitud enviada correctamente. Tu identidad y ministerio serán confirmados por la administración de Credo antes de activar el acceso.',
+          'Solicitud enviada correctamente con tu documento y selfie verificados. Tu ministerio será confirmado pronto por la administración de Credo.',
       });
     }
 
-    // 2. Civil Laico -> Layer 1/2 (Verifik/JCE or DGII exact match) OR Layer 3 (Server-Side Photo OCR proof) OR Manual Queue!
-    let verifiedSource = lookup.source || '';
-    let officialResolvedName = lookup.officialName || '';
-
-    if (lookup.found && lookup.officialName) {
-      if (!nameMatch) {
-        return res.status(422).json({
-          error_code: 'NAME_CEDULA_MISMATCH',
-          field: 'full_name',
-          error:
-            'Los datos de tu nombre no coinciden con los de tu cédula. Corrige tu nombre y apellido exactos para poder entrar.',
-        });
-      }
-    } else if (ocrProof.valid) {
-      // Verified via server-side Tesseract OCR matching Dominican card + exact cédula + exact full name!
-      verifiedSource = 'photo_ocr';
-      officialResolvedName = normalizeExactFullName(cleanName);
-    } else {
-      // Valid JCE checksum Cédula not in Verifik/DGII and without passing OCR -> send to Credo Core OS manual queue (with photo if uploaded!)
-      const nameWords = cleanName.split(/\s+/).filter((w) => w.length >= 2);
-      if (nameWords.length < 2) {
-        return res.status(422).json({
-          error_code: 'NAME_CEDULA_MISMATCH',
-          field: 'full_name',
-          error: 'Escribe tu nombre y apellido reales tal como figuran en tu cédula.',
-        });
-      }
+    // 2. Manual review fallback for damaged/unreadable physical IDs (only if user opted into manual review)
+    if (!proof.valid) {
       const { rows: reqRows } = await pool.query(
         `INSERT INTO registration_requests (
            request_kind, full_name, username, email, phone, password_hash,
@@ -522,41 +646,47 @@ router.post('/register', async (req, res) => {
            country_code, preferred_locale, cedula_hash, cedula_encrypted,
            cedula_masked, cedula_official_name, cedula_name_matched,
            cedula_photo_id, cedula_ocr_text, cedula_verified_source,
+           id_document_country, id_document_type, face_verified, face_match_pct,
            status, ip_address
          ) VALUES (
            'lay_manual', $1, $2, $3, $4, $5,
            $6, '', '', '',
            $7, $8, $9, $10,
            $11, '', FALSE,
-           $12, $13, 'manual',
-           'pending', $14
+           $12, $13, $14,
+           $15, $16, $17, $18,
+           'pending', $19
          ) RETURNING id`,
         [
-          cleanName,
+          resolvedFullName.slice(0, 120),
           finalUsername,
           cleanEmail,
           cleanPhone,
           passwordHash,
           ecclesiastical_rank,
-          String(country_code || 'DO').trim().toUpperCase().slice(0, 4),
+          shortCountryCode,
           String(preferred_locale || 'es').slice(0, 5),
           cHash,
           cEnc,
           cMasked,
           verifiedPhotoId,
           photoOcrText,
+          verifiedSource,
+          resolvedCountry,
+          resolvedDocType,
+          faceVerified,
+          faceMatchPct,
           clientIp.slice(0, 64),
         ]
       );
       return res.status(202).json({
         pending_approval: true,
         request_id: reqRows[0].id,
-        message: verifiedPhotoId
-          ? 'Tu solicitud y foto de cédula fueron enviadas a verificación manual rápida por el equipo de Credo.'
-          : 'Tu solicitud de registro fue enviada a verificación manual por el equipo de Credo.',
+        message: 'Tus fotos fueron enviadas a verificación manual rápida por el equipo de Credo.',
       });
     }
 
+    // 3. Civil Laico with verified Country JSON Mold + Biometric Selfie Match -> INSTANT ACTIVE ACCOUNT!
     const avatarColor = DEFAULT_COLOR_BY_RANK[ecclesiastical_rank] || '#007AFF';
     const { rows } = await pool.query(
       `INSERT INTO users (
@@ -567,20 +697,21 @@ router.post('/register', async (req, res) => {
          verification_status, phone, cedula_hash, cedula_encrypted,
          cedula_masked, cedula_official_name, cedula_verified,
          cedula_photo_id, cedula_ocr_text, cedula_verified_source,
+         id_document_country, id_document_type, face_verified, face_match_pct,
          account_status, last_ip
-       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$15,$16,$17,$18,TRUE,$19,$20,$21,'active',$22)
+       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$15,$16,$17,$18,TRUE,$19,$20,$21,$22,$23,$24,$25,'active',$26)
        RETURNING *`,
       [
         cleanEmail,
         passwordHash,
         finalUsername,
-        cleanName,
+        resolvedFullName.slice(0, 120),
         prefix,
         ecclesiastical_rank,
         String(current_office_title).trim(),
         String(bio).trim(),
         String(motto).trim(),
-        String(country_code).trim().toUpperCase().slice(0, 4),
+        shortCountryCode,
         [String(preferred_locale || 'es').slice(0, 5)],
         String(preferred_locale || 'es').slice(0, 5),
         avatarColor,
@@ -592,6 +723,10 @@ router.post('/register', async (req, res) => {
         verifiedPhotoId,
         photoOcrText,
         verifiedSource,
+        resolvedCountry,
+        resolvedDocType,
+        true,
+        faceMatchPct,
         clientIp.slice(0, 64),
       ]
     );

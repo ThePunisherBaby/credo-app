@@ -30,6 +30,7 @@ const campaignsTelemetryRoutes = require('./routes/campaignsTelemetry');
 const panelAdminRoutes = require('./routes/panelAdmin');
 const adminCoreRoutes = require('./routes/adminCore');
 const platformAdsPublicRoutes = require('./routes/platformAdsPublic');
+const { requirePortalGateMiddleware, mountQuantumVaultRoutes } = require('./services/quantumPortalGate');
 const { ipBanMiddleware, maintenanceMiddleware, refreshSystemState } = require('./services/systemState');
 const { recordRequestTelemetry } = require('./services/liveTelemetry');
 
@@ -185,9 +186,9 @@ app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.setHeader(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), interest-cohort=(), payment=(self "https://www.paypal.com" "https://*.paypal.com")'
+    'camera=(self), microphone=(), geolocation=(), interest-cohort=(), payment=(self "https://www.paypal.com" "https://*.paypal.com")'
   );
-  if (req.path.startsWith('/diosesmiguia') || req.path.startsWith('/api/admin')) {
+  if (req.path.startsWith('/_qvault-') || req.path.startsWith('/api/admin')) {
     res.setHeader('X-Frame-Options', 'DENY');
   }
   next();
@@ -233,7 +234,16 @@ app.use(securityShieldMiddleware);
 
 // Route-scoped 22MB JSON parser ONLY for verified base64 media/OCR upload endpoints; strict 512KB limit everywhere else (Anti-RAM DoS)
 const largeMediaJsonParser = express.json({ limit: '22mb' });
-app.use(['/api/v1/auth/verify-cedula-photo', '/api/v1/media', '/api/v1/rosary'], largeMediaJsonParser);
+app.use(
+  [
+    '/api/v1/auth/scan-document',
+    '/api/v1/auth/verify-selfie',
+    '/api/v1/auth/verify-cedula-photo',
+    '/api/v1/media',
+    '/api/v1/rosary',
+  ],
+  largeMediaJsonParser
+);
 app.use(express.json({ limit: '512kb' }));
 app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 app.use(sanitizeInputMiddleware);
@@ -247,9 +257,9 @@ app.all(['/admin', '/admin/*'], (_req, res) => {
   res.status(404).type('text/plain').send('Not Found');
 });
 
-// Robots.txt strictly disallows indexing of /diosesmiguia
+// Robots.txt leaks zero internal or administrative routes
 app.get('/robots.txt', (_req, res) => {
-  res.type('text/plain').send('User-agent: *\nDisallow: /diosesmiguia\nDisallow: /api/admin\n');
+  res.type('text/plain').send('User-agent: *\nDisallow: /api/\n');
 });
 
 // Health check for Hostinger VPS / Coolify
@@ -309,8 +319,8 @@ app.use('/api/v1/credo-one', credoOneRoutes);
 app.use('/api/v1/studio', studioRoutes);
 app.use('/api/v1/panel-admin', panelAdminRoutes);
 app.use('/api/v1/platform-ads', platformAdsPublicRoutes);
-app.use('/api/admin/auth', adminAuthLimiter);
-app.use('/api/admin', adminCoreRoutes);
+app.use('/api/admin/auth', requirePortalGateMiddleware, adminAuthLimiter);
+app.use('/api/admin', requirePortalGateMiddleware, adminCoreRoutes);
 app.use('/api/campaigns', campaignsTelemetryRoutes);
 app.use('/api/v1/campaigns', campaignsTelemetryRoutes);
 app.post('/api/webhooks/paypal', credoOneRoutes.handlePayPalWebhook);
@@ -397,6 +407,9 @@ app.get('/api/v1/stats', async (_req, res) => {
   }
 });
 
+// Mount Exclusive Quantum-Obfuscated Vault Router (accessible ONLY via single-use encrypted tickets from voxon.cloud/diosesmiguia)
+mountQuantumVaultRoutes(app);
+
 // Serve ultra-fast Apple-grade Credo PWA from ./public
 const publicDir = path.join(__dirname, '..', 'public');
 if (fs.existsSync(publicDir)) {
@@ -405,9 +418,6 @@ if (fs.existsSync(publicDir)) {
       maxAge: '7d',
       etag: true,
       setHeaders: (res, filePath) => {
-        if (filePath.includes('/diosesmiguia/')) {
-          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-        }
         if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
           res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         } else if (
@@ -424,18 +434,6 @@ if (fs.existsSync(publicDir)) {
       },
     })
   );
-
-  // Private Master Admin Console: Credo Core OS exclusively at /diosesmiguia/*
-  app.get(['/diosesmiguia', '/diosesmiguia/*'], (req, res, next) => {
-    if (req.path.startsWith('/api/')) return next();
-    const coreHtml = path.join(publicDir, 'diosesmiguia', 'index.html');
-    if (fs.existsSync(coreHtml)) {
-      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-      res.setHeader('Cache-Control', 'no-store, must-revalidate');
-      return res.sendFile(coreHtml);
-    }
-    return res.status(404).send('Not Found');
-  });
 
   // SPA fallback (strictly return 404 for missing static/config files with extensions so scanners never see 200 OK)
   app.get('*', (req, res, next) => {

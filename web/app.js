@@ -638,7 +638,7 @@ class CredoApp {
         if (backup) localStorage.setItem('credo-token', backup);
         else localStorage.removeItem('credo-token');
       } catch {}
-      location.href = '/diosesmiguia/users';
+      location.href = sessionStorage.getItem('credo-vault-return') || '/';
     });
   }
 
@@ -1925,24 +1925,72 @@ class CredoApp {
     const d = this.dict();
     let mode = initialMode;
     let roleKind = 'lay'; // 'lay' | 'clergy'
-    let probeTimer = 0;
-    let probeSeq = 0;
-    let verifyState = {
-      checkedCedula: '',
-      checkedName: '',
-      validCedula: false,
-      duplicate: false,
-      nameMatches: false,
-      requiresApproval: false,
-      errorField: '',
-      message: '',
+    let activeStream = null;
+
+    // Fallback catalog if /api/v1/auth/id-templates hasn't resolved yet
+    let idCatalog = this._idTemplatesCache || {
+      default_country: 'DO',
+      countries: [
+        {
+          code: 'DO',
+          flag: '🇩🇴',
+          name: 'República Dominicana',
+          document_name: 'Cédula de Identidad y Electoral',
+          card_aspect_ratio: 1.586,
+          mold: {
+            headerText: 'REPÚBLICA DOMINICANA · CÉDULA JCE',
+            instruction: 'Coloca el frente de tu cédula dentro del molde, con el rostro a la izquierda y el número arriba.',
+            photoBox: { x: 0.03, y: 0.20, w: 0.30, h: 0.56 },
+            idNumberBox: { x: 0.30, y: 0.12, w: 0.62, h: 0.20 },
+            nameBox: { x: 0.03, y: 0.68, w: 0.82, h: 0.29 },
+          },
+          id_number: { label: 'Número de Cédula', placeholder: '000-0000000-0' },
+        },
+      ],
     };
 
-    const fmtCedula = (raw) => {
-      const dg = String(raw || '').replace(/\D/g, '').slice(0, 11);
-      if (dg.length <= 3) return dg;
-      if (dg.length <= 10) return `${dg.slice(0, 3)}-${dg.slice(3)}`;
-      return `${dg.slice(0, 3)}-${dg.slice(3, 10)}-${dg.slice(10)}`;
+    let selectedCountry = idCatalog.default_country || 'DO';
+
+    const stopCamera = () => {
+      if (activeStream) {
+        try {
+          activeStream.getTracks().forEach((t) => t.stop());
+        } catch {}
+        activeStream = null;
+      }
+    };
+
+    // Ensure camera stops if dialog closes
+    const parentDialog = container.closest('dialog');
+    if (parentDialog && !parentDialog.dataset.camCleanupBound) {
+      parentDialog.dataset.camCleanupBound = '1';
+      parentDialog.addEventListener('close', () => stopCamera());
+    }
+
+    const getSelectedTemplate = () =>
+      (idCatalog.countries || []).find((c) => c.code === selectedCountry) || idCatalog.countries?.[0] || null;
+
+    const buildMoldOverlayHtml = (tpl) => {
+      const m = tpl?.mold || {};
+      const pb = m.photoBox;
+      const nb = m.idNumberBox;
+      const nm = m.nameBox;
+      const mb = m.mrzBox;
+      const boxStyle = (b) =>
+        b ? `left:${(b.x * 100).toFixed(1)}%;top:${(b.y * 100).toFixed(1)}%;width:${(b.w * 100).toFixed(1)}%;height:${(b.h * 100).toFixed(1)}%` : '';
+      return `
+        <div class="id-mold-stage" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
+          <div class="id-mold-corner tl"></div>
+          <div class="id-mold-corner tr"></div>
+          <div class="id-mold-corner bl"></div>
+          <div class="id-mold-corner br"></div>
+          <div class="id-mold-header">${this.esc(m.headerText || `${tpl?.name || 'DOCUMENTO'} · MOLDE OFICIAL`)}</div>
+          ${pb ? `<div class="id-mold-zone id-mold-zone--photo" style="${boxStyle(pb)}"><span>Foto</span></div>` : ''}
+          ${nb ? `<div class="id-mold-zone id-mold-zone--num" style="${boxStyle(nb)}"><span>Número ID</span></div>` : ''}
+          ${nm ? `<div class="id-mold-zone id-mold-zone--name" style="${boxStyle(nm)}"><span>Nombre completo</span></div>` : ''}
+          ${mb ? `<div class="id-mold-zone id-mold-zone--mrz" style="${boxStyle(mb)}"><span>Zona MRZ &lt;&lt;&lt;</span></div>` : ''}
+        </div>
+      `;
     };
 
     const linkAriaError = (input, errorId, show) => {
@@ -1957,6 +2005,7 @@ class CredoApp {
     };
 
     const renderPendingCard = (msg) => {
+      stopCamera();
       container.innerHTML = `
         <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:12px 4px">
           <div style="width:54px;height:54px;border-radius:50%;background:rgba(48,209,88,0.15);color:#30D158;display:grid;place-items:center;font-size:1.5rem;font-weight:900">✓</div>
@@ -1972,8 +2021,10 @@ class CredoApp {
     };
 
     const render = () => {
+      stopCamera();
       const isReg = mode === 'register';
       const isClergy = roleKind === 'clergy';
+      const tpl = getSelectedTemplate();
 
       container.innerHTML = `
         <div class="segmented" id="${uidPrefix}ModeSeg" style="margin-bottom:12px">
@@ -2002,7 +2053,7 @@ class CredoApp {
             <div class="reg-role-cards" role="group" aria-label="Tipo de registro">
               <button type="button" class="reg-role-btn" data-rkind="lay" aria-pressed="${!isClergy}">
                 <strong>Fiel Laico</strong>
-                <small>Acceso con verificación de cédula</small>
+                <small>Verificación con foto de ID + selfie</small>
               </button>
               <button type="button" class="reg-role-btn" data-rkind="clergy" aria-pressed="${isClergy}">
                 <strong>Clero / Consagrados</strong>
@@ -2032,24 +2083,146 @@ class CredoApp {
               </div>
             ` : '<input type="hidden" name="ecclesiastical_rank" value="lay" />'}
 
-            <div class="field" id="${uidPrefix}NameGroup">
-              <label for="${uidPrefix}RegName">${isClergy ? 'Nombre y apellidos completos' : 'Nombre y apellidos (exactos a tu cédula)'}</label>
-              <input
-                id="${uidPrefix}RegName"
-                name="full_name"
-                type="text"
-                required
-                autocomplete="name"
-                enterkeyhint="next"
-                aria-invalid="false"
-                placeholder="Ej. Juan Carlos Pérez Gómez"
-              />
-              <div id="${uidPrefix}NameErr" class="field-error-msg">
-                <span role="img" aria-label="Error">❌</span>
-                <span id="${uidPrefix}NameErrTxt">Los datos de tu nombre no coinciden con los de tu cédula.</span>
+            <!-- STEP 1: COUNTRY JSON MOLD + ID PHOTO SCAN -->
+            <div class="id-step-card" id="${uidPrefix}IdStepCard">
+              <div class="id-step-head">
+                <span class="id-step-num" id="${uidPrefix}Step1Badge">1</span>
+                <div>
+                  <div class="id-step-title">Foto de tu documento de identidad</div>
+                  <div class="id-step-sub" id="${uidPrefix}MoldInstr">${this.esc(tpl?.mold?.instruction || 'Selecciona tu país y fotografía tu cédula dentro del molde.')}</div>
+                </div>
+              </div>
+
+              <div class="field" style="margin:0">
+                <label for="${uidPrefix}CountrySel">País del documento (molde oficial)</label>
+                <select id="${uidPrefix}CountrySel" name="country_code">
+                  <option value="AUTO"${selectedCountry === 'AUTO' ? ' selected' : ''}>🌐 Detectar país automáticamente</option>
+                  ${(idCatalog.countries || [])
+                    .map(
+                      (c) =>
+                        `<option value="${this.esc(c.code)}"${c.code === selectedCountry ? ' selected' : ''}>${this.esc(c.flag)} ${this.esc(c.name)} — ${this.esc(c.document_name)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+
+              <div id="${uidPrefix}MoldPreviewWrap" class="id-mold-preview-wrap">
+                ${buildMoldOverlayHtml(tpl)}
+              </div>
+
+              <!-- Live Camera Container (ID Card with Country Mold Overlay) -->
+              <div id="${uidPrefix}IdCamBox" class="id-cam-box" hidden>
+                <div class="id-cam-viewport" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
+                  <video id="${uidPrefix}IdVideo" autoplay playsinline muted></video>
+                  <div class="id-cam-overlay" id="${uidPrefix}IdCamOverlay">${buildMoldOverlayHtml(tpl)}</div>
+                </div>
+                <div class="id-cam-actions">
+                  <button type="button" class="btn btn-gold" id="${uidPrefix}IdCamSnapBtn">Capturar documento</button>
+                  <button type="button" class="btn-ghost-sm" id="${uidPrefix}IdCamCloseBtn">Cancelar</button>
+                </div>
+              </div>
+
+              <img id="${uidPrefix}IdPhotoPrev" class="cedula-ocr-preview" alt="Vista previa de documento" hidden />
+
+              <div class="id-btn-row">
+                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}IdCamOpenBtn">📷 Cámara con molde</button>
+                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}IdUploadBtn">🖼 Subir foto</button>
+              </div>
+              <input id="${uidPrefix}IdPhotoFile" type="file" accept="image/*" capture="environment" hidden />
+
+              <div id="${uidPrefix}IdStatus" hidden></div>
+              <div id="${uidPrefix}IdChecks" class="id-checks-grid" hidden></div>
+              <div id="${uidPrefix}SuggestCountryWrap" hidden></div>
+            </div>
+
+            <!-- STEP 2: LIVE SELFIE BIOMETRIC VERIFICATION -->
+            <div class="id-step-card id-step-card--locked" id="${uidPrefix}SelfieStepCard">
+              <div class="id-step-head">
+                <span class="id-step-num" id="${uidPrefix}Step2Badge">2</span>
+                <div>
+                  <div class="id-step-title">Selfie de comprobación facial</div>
+                  <div class="id-step-sub">Tómate una foto de frente para comprobar que eres la persona de la cédula y colocar tus datos automáticamente.</div>
+                </div>
+              </div>
+
+              <!-- Live Front Camera Container (Oval Face Guide) -->
+              <div id="${uidPrefix}SelfieCamBox" class="id-cam-box" hidden>
+                <div class="id-cam-viewport id-cam-viewport--selfie">
+                  <video id="${uidPrefix}SelfieVideo" autoplay playsinline muted class="is-mirrored"></video>
+                  <div class="selfie-oval-guide" aria-hidden="true">
+                    <div class="selfie-oval-ring"></div>
+                    <span>Centra tu rostro aquí</span>
+                  </div>
+                </div>
+                <div class="id-cam-actions">
+                  <button type="button" class="btn btn-gold" id="${uidPrefix}SelfieCamSnapBtn">Tomar selfie y verificar</button>
+                  <button type="button" class="btn-ghost-sm" id="${uidPrefix}SelfieCamCloseBtn">Cancelar</button>
+                </div>
+              </div>
+
+              <img id="${uidPrefix}SelfiePrev" class="selfie-preview-img" alt="Vista previa de selfie" hidden />
+
+              <div class="id-btn-row" id="${uidPrefix}SelfieBtns">
+                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}SelfieCamOpenBtn" disabled>🤳 Tomar selfie en vivo</button>
+                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}SelfieUploadBtn" disabled>🖼 Subir selfie</button>
+              </div>
+              <input id="${uidPrefix}SelfieFile" type="file" accept="image/*" capture="user" hidden />
+
+              <div id="${uidPrefix}SelfieStatus" hidden></div>
+            </div>
+
+            <!-- VERIFIED / DEPURATED IDENTITY FIELDS (AUTO-FILLED ONCE SELFIE MATCHES) -->
+            <div class="id-extracted-card" id="${uidPrefix}VerifiedFieldsCard">
+              <div class="id-extracted-head" id="${uidPrefix}VerifiedFieldsHead">
+                <span>🔒 Datos extraídos del documento (se llenan al confirmar tu selfie)</span>
+              </div>
+
+              <div class="field" id="${uidPrefix}NameGroup">
+                <label for="${uidPrefix}RegName">Nombre y apellidos completos</label>
+                <input
+                  id="${uidPrefix}RegName"
+                  name="full_name"
+                  type="text"
+                  required
+                  readonly
+                  autocomplete="name"
+                  aria-invalid="false"
+                  placeholder="Se completará automáticamente desde tu documento"
+                />
+                <div id="${uidPrefix}NameErr" class="field-error-msg">
+                  <span role="img" aria-label="Error">❌</span>
+                  <span id="${uidPrefix}NameErrTxt">Completa tu nombre y apellidos tal como figuran en tu documento.</span>
+                </div>
+              </div>
+
+              <div class="field" id="${uidPrefix}CedulaGroup">
+                <label for="${uidPrefix}RegCedula" id="${uidPrefix}DocNumLabel">${this.esc(tpl?.id_number?.label || 'Número de documento')}</label>
+                <input
+                  id="${uidPrefix}RegCedula"
+                  name="cedula"
+                  type="text"
+                  required
+                  readonly
+                  autocorrect="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  aria-invalid="false"
+                  placeholder="Se completará automáticamente desde tu documento"
+                />
+                <div id="${uidPrefix}CedulaErr" class="field-error-msg">
+                  <span role="img" aria-label="Error">❌</span>
+                  <span id="${uidPrefix}CedulaErrTxt">Número de documento no válido.</span>
+                </div>
+              </div>
+
+              <div id="${uidPrefix}ManualFallbackBar" class="id-manual-bar" hidden>
+                <button type="button" class="id-manual-link" id="${uidPrefix}EnableManualBtn">
+                  ¿Tu documento físico está dañado o borroso? Completar datos y enviar fotos a revisión manual
+                </button>
               </div>
             </div>
 
+            <!-- STEP 3: ACCOUNT CREDENTIALS -->
             <div class="field" id="${uidPrefix}PhoneGroup">
               <label for="${uidPrefix}RegPhone">Teléfono / WhatsApp</label>
               <input
@@ -2060,7 +2233,7 @@ class CredoApp {
                 autocomplete="tel"
                 enterkeyhint="next"
                 aria-invalid="false"
-                placeholder="809-000-0000"
+                placeholder="+1 809-000-0000"
               />
               <div id="${uidPrefix}PhoneErr" class="field-error-msg">
                 <span role="img" aria-label="Error">❌</span> Ingresa un número de teléfono válido.
@@ -2095,7 +2268,7 @@ class CredoApp {
                   minlength="6"
                   required
                   autocomplete="new-password"
-                  enterkeyhint="next"
+                  enterkeyhint="done"
                   aria-invalid="false"
                   placeholder="Mínimo 6 caracteres"
                 />
@@ -2106,41 +2279,11 @@ class CredoApp {
               </div>
             </div>
 
-            <div class="field" id="${uidPrefix}CedulaGroup">
-              <label for="${uidPrefix}RegCedula">Número de Cédula (11 dígitos)</label>
-              <input
-                id="${uidPrefix}RegCedula"
-                name="cedula"
-                type="text"
-                inputmode="numeric"
-                maxlength="13"
-                required
-                autocorrect="off"
-                autocapitalize="none"
-                spellcheck="false"
-                enterkeyhint="done"
-                aria-invalid="false"
-                placeholder="000-0000000-0"
-              />
-              <div id="${uidPrefix}CedulaErr" class="field-error-msg">
-                <span role="img" aria-label="Error">❌</span>
-                <span id="${uidPrefix}CedulaErrTxt">Ingresa una cédula válida de 11 dígitos.</span>
-              </div>
-              <div id="${uidPrefix}CedulaStatus" hidden></div>
-              <div id="${uidPrefix}CedulaOcrBox" class="cedula-ocr-box" hidden>
-                <div class="cedula-ocr-title">Verificación instantánea con foto de tu cédula</div>
-                <div class="cedula-ocr-sub">Sube una foto nítida del frente de tu cédula. Nuestro sistema verifica automáticamente tu nombre y número al instante (foto privada, solo visible para administración).</div>
-                <input id="${uidPrefix}CedulaPhotoFile" type="file" accept="image/*" capture="environment" hidden />
-                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}CedulaPhotoBtn">Subir o tomar foto de mi cédula (frente)</button>
-                <img id="${uidPrefix}CedulaPhotoPrev" class="cedula-ocr-preview" alt="Vista previa de cédula" hidden />
-              </div>
-            </div>
-
             <div id="${uidPrefix}RegGlobalErr" class="claim-form-err" hidden role="alert"></div>
             <div id="${uidPrefix}LiveAnnouncer" class="visually-hidden" aria-live="polite"></div>
 
             <button type="submit" class="btn btn-gold btn-block" id="${uidPrefix}RegSubmit">
-              ${isClergy ? 'Enviar solicitud de ingreso' : 'Verificar cédula y entrar'}
+              ${isClergy ? 'Enviar solicitud verificada' : 'Crear cuenta verificada'}
             </button>
           </form>
         `}
@@ -2200,62 +2343,456 @@ class CredoApp {
       const regForm = container.querySelector(`#${uidPrefix}RegForm`);
       if (!regForm) return;
 
+      // Hydrate full JSON country templates catalog from server once
+      if (!this._idTemplatesCache) {
+        this.api('/api/v1/auth/id-templates')
+          .then((cat) => {
+            if (cat && Array.isArray(cat.countries) && cat.countries.length > 0) {
+              this._idTemplatesCache = cat;
+              idCatalog = cat;
+              const sel = container.querySelector(`#${uidPrefix}CountrySel`);
+              if (sel) {
+                const cur = sel.value || cat.default_country || 'DO';
+                sel.innerHTML =
+                  `<option value="AUTO"${cur === 'AUTO' ? ' selected' : ''}>🌐 Detectar país automáticamente</option>` +
+                  cat.countries
+                    .map(
+                      (c) =>
+                        `<option value="${this.esc(c.code)}"${c.code === cur ? ' selected' : ''}>${this.esc(c.flag)} ${this.esc(c.name)} — ${this.esc(c.document_name)}</option>`
+                    )
+                    .join('');
+                updateMoldVisuals();
+              }
+            }
+          })
+          .catch(() => {});
+      }
+
+      const countrySel = container.querySelector(`#${uidPrefix}CountrySel`);
+      const moldInstr = container.querySelector(`#${uidPrefix}MoldInstr`);
+      const moldPreviewWrap = container.querySelector(`#${uidPrefix}MoldPreviewWrap`);
+      const idCamBox = container.querySelector(`#${uidPrefix}IdCamBox`);
+      const idVideo = container.querySelector(`#${uidPrefix}IdVideo`);
+      const idCamOverlay = container.querySelector(`#${uidPrefix}IdCamOverlay`);
+      const idCamOpenBtn = container.querySelector(`#${uidPrefix}IdCamOpenBtn`);
+      const idCamSnapBtn = container.querySelector(`#${uidPrefix}IdCamSnapBtn`);
+      const idCamCloseBtn = container.querySelector(`#${uidPrefix}IdCamCloseBtn`);
+      const idUploadBtn = container.querySelector(`#${uidPrefix}IdUploadBtn`);
+      const idPhotoFile = container.querySelector(`#${uidPrefix}IdPhotoFile`);
+      const idPhotoPrev = container.querySelector(`#${uidPrefix}IdPhotoPrev`);
+      const idStatus = container.querySelector(`#${uidPrefix}IdStatus`);
+      const idChecksEl = container.querySelector(`#${uidPrefix}IdChecks`);
+      const suggestWrap = container.querySelector(`#${uidPrefix}SuggestCountryWrap`);
+      const step1Badge = container.querySelector(`#${uidPrefix}Step1Badge`);
+      const idStepCard = container.querySelector(`#${uidPrefix}IdStepCard`);
+
+      const selfieStepCard = container.querySelector(`#${uidPrefix}SelfieStepCard`);
+      const step2Badge = container.querySelector(`#${uidPrefix}Step2Badge`);
+      const selfieCamBox = container.querySelector(`#${uidPrefix}SelfieCamBox`);
+      const selfieVideo = container.querySelector(`#${uidPrefix}SelfieVideo`);
+      const selfieCamOpenBtn = container.querySelector(`#${uidPrefix}SelfieCamOpenBtn`);
+      const selfieCamSnapBtn = container.querySelector(`#${uidPrefix}SelfieCamSnapBtn`);
+      const selfieCamCloseBtn = container.querySelector(`#${uidPrefix}SelfieCamCloseBtn`);
+      const selfieUploadBtn = container.querySelector(`#${uidPrefix}SelfieUploadBtn`);
+      const selfieFile = container.querySelector(`#${uidPrefix}SelfieFile`);
+      const selfiePrev = container.querySelector(`#${uidPrefix}SelfiePrev`);
+      const selfieStatus = container.querySelector(`#${uidPrefix}SelfieStatus`);
+
+      const verifiedFieldsHead = container.querySelector(`#${uidPrefix}VerifiedFieldsHead`);
       const nameGroup = container.querySelector(`#${uidPrefix}NameGroup`);
       const nameInput = container.querySelector(`#${uidPrefix}RegName`);
-      const nameErrTxt = container.querySelector(`#${uidPrefix}NameErrTxt`);
       const cedulaGroup = container.querySelector(`#${uidPrefix}CedulaGroup`);
       const cedulaInput = container.querySelector(`#${uidPrefix}RegCedula`);
-      const cedulaErrTxt = container.querySelector(`#${uidPrefix}CedulaErrTxt`);
-      const cedulaStatus = container.querySelector(`#${uidPrefix}CedulaStatus`);
-      const ocrBox = container.querySelector(`#${uidPrefix}CedulaOcrBox`);
-      const ocrFileInp = container.querySelector(`#${uidPrefix}CedulaPhotoFile`);
-      const ocrPhotoBtn = container.querySelector(`#${uidPrefix}CedulaPhotoBtn`);
-      const ocrPrevImg = container.querySelector(`#${uidPrefix}CedulaPhotoPrev`);
+      const docNumLabel = container.querySelector(`#${uidPrefix}DocNumLabel`);
+      const manualBar = container.querySelector(`#${uidPrefix}ManualFallbackBar`);
+      const enableManualBtn = container.querySelector(`#${uidPrefix}EnableManualBtn`);
       const globalErr = container.querySelector(`#${uidPrefix}RegGlobalErr`);
-      const announcer = container.querySelector(`#${uidPrefix}LiveAnnouncer`);
       const submitBtn = container.querySelector(`#${uidPrefix}RegSubmit`);
-      let announceTimer = 0;
-      let ocrProofToken = '';
+
+      let scanToken = '';
+      let identityProofToken = '';
       let cedulaPhotoId = null;
+      let lastIdDataUrl = '';
+      let lastSelfieDataUrl = '';
+      let lastExtracted = null;
+      let manualMode = false;
 
-      const clearOcrProof = () => {
-        ocrProofToken = '';
-        cedulaPhotoId = null;
-      };
-
-      const compressCedulaPhoto = (file) =>
+      const compressImageFile = (file, maxW = 1800) =>
         new Promise((resolve, reject) => {
           const reader = new FileReader();
-          reader.onerror = () => reject(new Error('No se pudo leer la foto seleccionada.'));
+          reader.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
           reader.onload = () => {
             const img = new Image();
             img.onerror = () => reject(new Error('Formato de imagen no válido.'));
             img.onload = () => {
-              const maxW = 1800;
               const scale = img.width > maxW ? maxW / img.width : 1;
               const w = Math.max(1, Math.round(img.width * scale));
               const h = Math.max(1, Math.round(img.height * scale));
               const canvas = document.createElement('canvas');
               canvas.width = w;
               canvas.height = h;
-              const ctx = canvas.getContext('2d');
-              ctx.drawImage(img, 0, 0, w, h);
-              resolve(canvas.toDataURL('image/jpeg', 0.88));
+              canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', 0.9));
             };
             img.src = String(reader.result || '');
           };
           reader.readAsDataURL(file);
         });
 
-      const announcePolite = (text) => {
-        if (!announcer) return;
-        clearTimeout(announceTimer);
-        announcer.textContent = '';
-        if (!text) return;
-        announceTimer = setTimeout(() => {
-          announcer.textContent = text;
-        }, 500);
+      const snapVideoFrame = (videoEl, maxW = 1600) => {
+        const vw = videoEl.videoWidth || 1280;
+        const vh = videoEl.videoHeight || 720;
+        const scale = vw > maxW ? maxW / vw : 1;
+        const w = Math.max(1, Math.round(vw * scale));
+        const h = Math.max(1, Math.round(vh * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(videoEl, 0, 0, w, h);
+        return canvas.toDataURL('image/jpeg', 0.92);
       };
+
+      const resetBiometricState = () => {
+        scanToken = '';
+        identityProofToken = '';
+        lastExtracted = null;
+        manualMode = false;
+        selfieStepCard.classList.add('id-step-card--locked');
+        selfieStepCard.classList.remove('id-step-card--done');
+        idStepCard.classList.remove('id-step-card--done');
+        step1Badge.textContent = '1';
+        step2Badge.textContent = '2';
+        selfieCamOpenBtn.disabled = true;
+        selfieUploadBtn.disabled = true;
+        selfieStatus.hidden = true;
+        selfiePrev.hidden = true;
+        manualBar.hidden = true;
+        nameInput.value = '';
+        cedulaInput.value = '';
+        nameInput.readOnly = true;
+        cedulaInput.readOnly = true;
+        nameGroup.classList.remove('field--verified', 'field--mismatch');
+        cedulaGroup.classList.remove('field--verified', 'field--mismatch');
+        verifiedFieldsHead.innerHTML = '<span>🔒 Datos extraídos del documento (se llenan al confirmar tu selfie)</span>';
+      };
+
+      const updateMoldVisuals = () => {
+        selectedCountry = countrySel.value || 'DO';
+        const curTpl = getSelectedTemplate();
+        const html = buildMoldOverlayHtml(curTpl);
+        if (moldPreviewWrap) moldPreviewWrap.innerHTML = html;
+        if (idCamOverlay) idCamOverlay.innerHTML = html;
+        if (moldInstr) {
+          moldInstr.textContent =
+            selectedCountry === 'AUTO'
+              ? 'El sistema detectará automáticamente el país y aplicará su molde JSON.'
+              : curTpl?.mold?.instruction || 'Encuadra el frente de tu documento dentro del molde.';
+        }
+        if (docNumLabel) {
+          docNumLabel.textContent = curTpl?.id_number?.label || 'Número de documento';
+        }
+        if (cedulaInput && !manualMode && !identityProofToken) {
+          cedulaInput.placeholder = 'Se completará automáticamente desde tu documento';
+        }
+      };
+
+      countrySel?.addEventListener('change', () => {
+        updateMoldVisuals();
+        if (scanToken || identityProofToken) {
+          resetBiometricState();
+          idStatus.hidden = true;
+          idChecksEl.hidden = true;
+          suggestWrap.hidden = true;
+        }
+      });
+
+      const renderChecksPills = (checks) => {
+        if (!checks) {
+          idChecksEl.hidden = true;
+          return;
+        }
+        const items = [
+          [checks.country_matched, 'Molde del país'],
+          [checks.id_number_valid, checks.checksum_valid ? 'ID y dígito verificador' : 'Número ID'],
+          [checks.name_extracted, 'Nombre depurado'],
+          [checks.face_detected, 'Rostro en documento'],
+        ];
+        idChecksEl.innerHTML = items
+          .map(
+            ([ok, lbl]) =>
+              `<span class="id-check-chip ${ok ? 'is-ok' : 'is-miss'}">${ok ? '✓' : '✗'} ${this.esc(lbl)}</span>`
+          )
+          .join('');
+        idChecksEl.hidden = false;
+      };
+
+      const processIdPhoto = async (dataUrl) => {
+        globalErr.hidden = true;
+        suggestWrap.hidden = true;
+        resetBiometricState();
+        lastIdDataUrl = dataUrl;
+
+        idPhotoPrev.src = dataUrl;
+        idPhotoPrev.hidden = false;
+        moldPreviewWrap.hidden = true;
+
+        idCamOpenBtn.disabled = true;
+        idUploadBtn.disabled = true;
+        idStatus.className = 'cedula-status-pill cedula-status-pill--checking';
+        idStatus.textContent = 'Analizando molde JSON del país, leyendo datos y detectando rostro…';
+        idStatus.hidden = false;
+        idChecksEl.hidden = true;
+
+        try {
+          const res = await this.api('/api/v1/auth/scan-document', {
+            method: 'POST',
+            body: {
+              country_code: countrySel.value || 'DO',
+              image_data_url: dataUrl,
+            },
+          });
+
+          cedulaPhotoId = res.photo_id || null;
+          lastExtracted = res.extracted || null;
+          renderChecksPills(res.checks);
+
+          if (res.auto_detected_country && countrySel) {
+            countrySel.value = res.auto_detected_country;
+            updateMoldVisuals();
+          }
+
+          if (res.duplicate) {
+            idStatus.className = 'cedula-status-pill cedula-status-pill--err';
+            idStatus.textContent = `⚠ ${res.message}`;
+            return;
+          }
+
+          if (res.verified && res.scan_token) {
+            scanToken = res.scan_token;
+            idStepCard.classList.add('id-step-card--done');
+            step1Badge.textContent = '✓';
+            idStatus.className = 'cedula-status-pill cedula-status-pill--ok';
+            idStatus.textContent = `✓ ${res.message}`;
+
+            // Show depurated preview cleanly while waiting for selfie confirmation
+            verifiedFieldsHead.innerHTML = `<span>⏳ Datos leídos del documento (${this.esc(lastExtracted?.country_flag || '')} ${this.esc(lastExtracted?.country_name || '')}) — confirma con tu selfie para aplicarlos</span>`;
+
+            // Unlock Step 2: Live Selfie Verification
+            selfieStepCard.classList.remove('id-step-card--locked');
+            selfieCamOpenBtn.disabled = false;
+            selfieUploadBtn.disabled = false;
+            selfieStepCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          } else {
+            idStatus.className = 'cedula-status-pill cedula-status-pill--warn';
+            idStatus.textContent = `⚠ ${res.message || 'No se pudo completar la lectura del documento.'}`;
+            if (res.suggested_country?.code) {
+              suggestWrap.innerHTML = `<button type="button" class="cedula-ocr-btn" style="margin-top:6px" id="${uidPrefix}SwitchCountryBtn">Cambiar molde a ${this.esc(res.suggested_country.flag)} ${this.esc(res.suggested_country.name)} y re-escanear</button>`;
+              suggestWrap.hidden = false;
+              suggestWrap.querySelector(`#${uidPrefix}SwitchCountryBtn`)?.addEventListener('click', () => {
+                countrySel.value = res.suggested_country.code;
+                updateMoldVisuals();
+                if (lastIdDataUrl) processIdPhoto(lastIdDataUrl);
+              });
+            }
+            if (res.can_submit_manual && cedulaPhotoId) {
+              manualBar.hidden = false;
+            }
+          }
+        } catch (err) {
+          idStatus.className = 'cedula-status-pill cedula-status-pill--err';
+          idStatus.textContent = err.message || 'Error al analizar la foto del documento.';
+        } finally {
+          idCamOpenBtn.disabled = false;
+          idUploadBtn.disabled = false;
+        }
+      };
+
+      const processSelfiePhoto = async (selfieDataUrl) => {
+        if (!scanToken) {
+          selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
+          selfieStatus.textContent = 'Primero escanea y verifica tu documento en el paso 1.';
+          selfieStatus.hidden = false;
+          return;
+        }
+        globalErr.hidden = true;
+        lastSelfieDataUrl = selfieDataUrl;
+        selfiePrev.src = selfieDataUrl;
+        selfiePrev.hidden = false;
+
+        selfieCamOpenBtn.disabled = true;
+        selfieUploadBtn.disabled = true;
+        selfieStatus.className = 'cedula-status-pill cedula-status-pill--checking';
+        selfieStatus.textContent = 'Comparando biométricamente tu rostro con el de la cédula…';
+        selfieStatus.hidden = false;
+
+        try {
+          const res = await this.api('/api/v1/auth/verify-selfie', {
+            method: 'POST',
+            body: {
+              scan_token: scanToken,
+              selfie_data_url: selfieDataUrl,
+            },
+          });
+
+          if (res.verified && res.identity_proof_token) {
+            identityProofToken = res.identity_proof_token;
+            manualMode = false;
+            manualBar.hidden = true;
+            const ext = res.extracted || lastExtracted || {};
+
+            // Automatically place verified, depurated data from the ID into the registration fields!
+            nameInput.value = ext.full_name || '';
+            cedulaInput.value = ext.document_number_formatted || ext.document_number || '';
+            nameInput.readOnly = true;
+            cedulaInput.readOnly = true;
+            nameGroup.classList.remove('field--mismatch');
+            cedulaGroup.classList.remove('field--mismatch');
+            nameGroup.classList.add('field--verified');
+            cedulaGroup.classList.add('field--verified');
+
+            verifiedFieldsHead.innerHTML = `<span style="color:light-dark(#157F3B,#30D158)">✓ Identidad confirmada (${res.match_pct || 0}% similitud) · Datos colocados desde tu documento</span>`;
+            selfieStepCard.classList.add('id-step-card--done');
+            step2Badge.textContent = '✓';
+            selfieStatus.className = 'cedula-status-pill cedula-status-pill--ok';
+            selfieStatus.textContent = `✓ ${res.message}`;
+            selfieCamOpenBtn.textContent = '✓ Selfie verificada · Repetir';
+          } else {
+            identityProofToken = '';
+            selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
+            selfieStatus.textContent = `⚠ ${res.message || 'El rostro no coincide con el documento.'}`;
+            if (res.can_submit_manual && cedulaPhotoId) {
+              manualBar.hidden = false;
+            }
+          }
+        } catch (err) {
+          identityProofToken = '';
+          selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
+          selfieStatus.textContent = err.message || 'No se pudo comparar tu selfie.';
+        } finally {
+          selfieCamOpenBtn.disabled = false;
+          selfieUploadBtn.disabled = false;
+        }
+      };
+
+      // Live Camera: ID Document with Mold Overlay
+      idCamOpenBtn?.addEventListener('click', async () => {
+        globalErr.hidden = true;
+        stopCamera();
+        selfieCamBox.hidden = true;
+        if (!navigator.mediaDevices?.getUserMedia) {
+          idPhotoFile?.click();
+          return;
+        }
+        try {
+          activeStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+            audio: false,
+          });
+          idVideo.srcObject = activeStream;
+          await idVideo.play();
+          moldPreviewWrap.hidden = true;
+          idCamBox.hidden = false;
+        } catch {
+          // Graceful fallback to native mobile camera / file picker
+          idPhotoFile?.click();
+        }
+      });
+
+      idCamCloseBtn?.addEventListener('click', () => {
+        stopCamera();
+        idCamBox.hidden = true;
+        if (idPhotoPrev.hidden) moldPreviewWrap.hidden = false;
+      });
+
+      idCamSnapBtn?.addEventListener('click', async () => {
+        const dataUrl = snapVideoFrame(idVideo, 1800);
+        stopCamera();
+        idCamBox.hidden = true;
+        await processIdPhoto(dataUrl);
+      });
+
+      idUploadBtn?.addEventListener('click', () => idPhotoFile?.click());
+      idPhotoFile?.addEventListener('change', async () => {
+        const file = idPhotoFile.files?.[0];
+        if (!file) return;
+        try {
+          const dataUrl = await compressImageFile(file, 1800);
+          await processIdPhoto(dataUrl);
+        } catch (err) {
+          idStatus.className = 'cedula-status-pill cedula-status-pill--err';
+          idStatus.textContent = err.message;
+          idStatus.hidden = false;
+        } finally {
+          idPhotoFile.value = '';
+        }
+      });
+
+      // Live Camera: Front Selfie with Oval Guide
+      selfieCamOpenBtn?.addEventListener('click', async () => {
+        globalErr.hidden = true;
+        stopCamera();
+        idCamBox.hidden = true;
+        if (!navigator.mediaDevices?.getUserMedia) {
+          selfieFile?.click();
+          return;
+        }
+        try {
+          activeStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+            audio: false,
+          });
+          selfieVideo.srcObject = activeStream;
+          await selfieVideo.play();
+          selfieCamBox.hidden = false;
+        } catch {
+          selfieFile?.click();
+        }
+      });
+
+      selfieCamCloseBtn?.addEventListener('click', () => {
+        stopCamera();
+        selfieCamBox.hidden = true;
+      });
+
+      selfieCamSnapBtn?.addEventListener('click', async () => {
+        const dataUrl = snapVideoFrame(selfieVideo, 1280);
+        stopCamera();
+        selfieCamBox.hidden = true;
+        await processSelfiePhoto(dataUrl);
+      });
+
+      selfieUploadBtn?.addEventListener('click', () => selfieFile?.click());
+      selfieFile?.addEventListener('change', async () => {
+        const file = selfieFile.files?.[0];
+        if (!file) return;
+        try {
+          const dataUrl = await compressImageFile(file, 1280);
+          await processSelfiePhoto(dataUrl);
+        } catch (err) {
+          selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
+          selfieStatus.textContent = err.message;
+          selfieStatus.hidden = false;
+        } finally {
+          selfieFile.value = '';
+        }
+      });
+
+      // Manual Review Fallback (only if physical ID is unreadable/damaged after taking a photo)
+      enableManualBtn?.addEventListener('click', () => {
+        manualMode = true;
+        nameInput.readOnly = false;
+        cedulaInput.readOnly = false;
+        if (lastExtracted?.full_name && !nameInput.value) nameInput.value = lastExtracted.full_name;
+        if ((lastExtracted?.document_number_formatted || lastExtracted?.document_number) && !cedulaInput.value) {
+          cedulaInput.value = lastExtracted.document_number_formatted || lastExtracted.document_number;
+        }
+        const curTpl = getSelectedTemplate();
+        nameInput.placeholder = 'Escribe tu nombre y apellidos exactos del documento';
+        cedulaInput.placeholder = curTpl?.id_number?.placeholder || 'Número de tu documento';
+        verifiedFieldsHead.innerHTML = '<span>⏳ Modo revisión manual: completa tus datos exactos y enviaremos tus fotos al equipo de Credo</span>';
+        manualBar.hidden = true;
+        nameInput.focus();
+      });
 
       [
         [`#${uidPrefix}RegPhone`, `${uidPrefix}PhoneErr`],
@@ -2270,231 +2807,6 @@ class CredoApp {
         });
       });
 
-      const applyVerifyVisuals = (st, { announce = false } = {}) => {
-        nameGroup.classList.remove('field--mismatch', 'field--verified');
-        cedulaGroup.classList.remove('field--mismatch', 'field--verified');
-        linkAriaError(nameInput, `${uidPrefix}NameErr`, false);
-        linkAriaError(cedulaInput, `${uidPrefix}CedulaErr`, false);
-
-        if (!st) {
-          cedulaStatus.hidden = true;
-          if (ocrBox) ocrBox.hidden = true;
-          announcePolite('');
-          return;
-        }
-
-        if (st.errorField === 'cedula') {
-          cedulaGroup.classList.add('field--mismatch');
-          const msg = st.message || 'Cédula no válida.';
-          if (cedulaErrTxt) cedulaErrTxt.textContent = msg;
-          linkAriaError(cedulaInput, `${uidPrefix}CedulaErr`, true);
-          cedulaStatus.hidden = true;
-          if (ocrBox && !st.keepOcrBox) ocrBox.hidden = true;
-          if (announce) announcePolite(`Error en cédula: ${msg}`);
-          return;
-        }
-
-        if (st.errorField === 'full_name') {
-          nameGroup.classList.add('field--mismatch');
-          const msg =
-            st.message ||
-            'Los datos de tu nombre no coinciden con los de tu cédula. Corrige tu nombre y apellido exactos.';
-          if (nameErrTxt) {
-            nameErrTxt.textContent = msg;
-          }
-          linkAriaError(nameInput, `${uidPrefix}NameErr`, true);
-          cedulaStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          cedulaStatus.textContent = '⚠ El nombre escrito arriba no coincide con esta cédula.';
-          cedulaStatus.hidden = false;
-          if (ocrBox && !st.keepOcrBox) ocrBox.hidden = true;
-          if (announce) announcePolite(`Error en nombre: ${msg}`);
-          return;
-        }
-
-        if (st.validCedula && st.lookupStatus === 'manual_review' && !st.nameMatches && !ocrProofToken) {
-          cedulaStatus.className = 'cedula-status-pill cedula-status-pill--warn';
-          cedulaStatus.textContent = `⏳ ${st.message || 'Cédula válida. Sube foto de tu cédula o envíala a revisión manual.'}`;
-          cedulaStatus.hidden = false;
-          if (ocrBox) ocrBox.hidden = st.supportsPhotoOcr === false;
-          if (announce) announcePolite(st.message || 'Sube foto de tu cédula o envía a revisión manual.');
-          return;
-        }
-
-        if (st.validCedula && (st.nameMatches || ocrProofToken || isClergy)) {
-          nameGroup.classList.add('field--verified');
-          cedulaGroup.classList.add('field--verified');
-          cedulaStatus.className = 'cedula-status-pill cedula-status-pill--ok';
-          cedulaStatus.textContent = `✓ ${st.message || 'Identidad verificada con tu cédula.'}`;
-          cedulaStatus.hidden = false;
-          if (ocrBox && !ocrProofToken && !isClergy) ocrBox.hidden = true;
-          announcePolite('');
-        }
-      };
-
-      ocrPhotoBtn?.addEventListener('click', () => ocrFileInp?.click());
-      ocrFileInp?.addEventListener('change', async () => {
-        const file = ocrFileInp.files?.[0];
-        if (!file) return;
-        const digits = String(cedulaInput.value || '').replace(/\D/g, '');
-        const curName = String(nameInput.value || '').trim();
-        if (digits.length !== 11 || curName.split(/\s+/).filter((w) => w.length >= 2).length < 2) {
-          globalErr.textContent = 'Completa primero tu nombre completo y cédula de 11 dígitos antes de escanear la foto.';
-          globalErr.hidden = false;
-          return;
-        }
-
-        ocrPhotoBtn.disabled = true;
-        ocrPhotoBtn.textContent = 'Escaneando cédula con OCR seguro…';
-        cedulaStatus.className = 'cedula-status-pill cedula-status-pill--checking';
-        cedulaStatus.textContent = 'Leyendo número y nombre en tu cédula…';
-        cedulaStatus.hidden = false;
-
-        try {
-          const dataUrl = await compressCedulaPhoto(file);
-          if (ocrPrevImg) {
-            ocrPrevImg.src = dataUrl;
-            ocrPrevImg.hidden = false;
-          }
-          const res = await this.api('/api/v1/auth/verify-cedula-photo', {
-            method: 'POST',
-            body: { cedula: digits, full_name: curName, image_data_url: dataUrl },
-          });
-          cedulaPhotoId = res.photo_id || null;
-
-          if (res.verified && res.ocr_proof_token) {
-            ocrProofToken = res.ocr_proof_token;
-            verifyState = {
-              ...verifyState,
-              checkedCedula: digits,
-              checkedName: curName,
-              validCedula: true,
-              nameMatches: true,
-              errorField: '',
-              message: res.message || 'Foto de cédula verificada por OCR · Ya puedes entrar al instante.',
-            };
-            applyVerifyVisuals(verifyState, { announce: true });
-            ocrPhotoBtn.textContent = '✓ Cédula verificada · Cambiar foto';
-          } else {
-            ocrProofToken = '';
-            if (res.error_field === 'full_name' || res.error_field === 'cedula') {
-              applyVerifyVisuals(
-                {
-                  ...verifyState,
-                  errorField: res.error_field,
-                  keepOcrBox: true,
-                  message: res.message,
-                },
-                { announce: true }
-              );
-            } else {
-              cedulaStatus.className = 'cedula-status-pill cedula-status-pill--warn';
-              cedulaStatus.textContent = `⏳ ${res.message || 'Foto adjuntada · Puedes intentar una más clara o enviar a revisión manual.'}`;
-              cedulaStatus.hidden = false;
-            }
-            ocrPhotoBtn.textContent = 'Tomar otra foto más nítida';
-          }
-        } catch (err) {
-          ocrProofToken = '';
-          cedulaStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          cedulaStatus.textContent = err.message || 'No se pudo leer la foto de la cédula.';
-          cedulaStatus.hidden = false;
-          ocrPhotoBtn.textContent = 'Intentar de nuevo con otra foto';
-        } finally {
-          ocrPhotoBtn.disabled = false;
-        }
-      });
-
-      const runLiveCedulaCheck = async ({ announce = true } = {}) => {
-        const digits = String(cedulaInput.value || '').replace(/\D/g, '');
-        const curName = String(nameInput.value || '').trim();
-        const curRank = isClergy
-          ? container.querySelector(`#${uidPrefix}RegRank`)?.value || 'priest'
-          : 'lay';
-
-        if (digits.length < 11) {
-          verifyState = { checkedCedula: '', checkedName: '', validCedula: false };
-          clearOcrProof();
-          applyVerifyVisuals(null);
-          return null;
-        }
-
-        const seq = ++probeSeq;
-        cedulaStatus.className = 'cedula-status-pill cedula-status-pill--checking';
-        cedulaStatus.textContent = 'Verificando cédula con tus datos…';
-        cedulaStatus.hidden = false;
-
-        try {
-          const res = await this.api('/api/v1/auth/verify-cedula', {
-            method: 'POST',
-            body: { cedula: digits, full_name: curName, ecclesiastical_rank: curRank },
-          });
-          if (seq !== probeSeq) return null;
-          verifyState = {
-            checkedCedula: digits,
-            checkedName: curName,
-            validCedula: Boolean(res.valid_cedula),
-            duplicate: Boolean(res.duplicate),
-            nameMatches: Boolean(res.name_matches),
-            lookupStatus: res.lookup_status || '',
-            requiresApproval: Boolean(res.requires_approval),
-            supportsPhotoOcr: res.supports_photo_ocr !== false,
-            errorField: res.error_field || '',
-            message: res.message || '',
-          };
-          applyVerifyVisuals(verifyState, { announce });
-          return verifyState;
-        } catch (err) {
-          if (seq !== probeSeq) return null;
-          cedulaStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          cedulaStatus.textContent = err.message || 'Error al verificar la cédula.';
-          cedulaStatus.hidden = false;
-          return null;
-        }
-      };
-
-      cedulaInput.addEventListener('input', () => {
-        const formatted = fmtCedula(cedulaInput.value);
-        if (cedulaInput.value !== formatted) cedulaInput.value = formatted;
-        globalErr.hidden = true;
-        clearOcrProof();
-        clearTimeout(probeTimer);
-        const digits = formatted.replace(/\D/g, '');
-        if (digits.length === 11) {
-          probeTimer = setTimeout(() => runLiveCedulaCheck({ announce: true }), 180);
-        } else {
-          applyVerifyVisuals(null);
-        }
-      });
-
-      cedulaInput.addEventListener('blur', () => {
-        const digits = cedulaInput.value.replace(/\D/g, '');
-        if (digits.length > 0 && digits.length < 11) {
-          applyVerifyVisuals(
-            {
-              errorField: 'cedula',
-              message: 'Completa los 11 dígitos de tu cédula (000-0000000-0).',
-            },
-            { announce: true }
-          );
-        } else if (digits.length === 11 && !ocrProofToken) {
-          runLiveCedulaCheck({ announce: true });
-        }
-      });
-
-      nameInput.addEventListener('input', () => {
-        globalErr.hidden = true;
-        clearOcrProof();
-        if (nameGroup.classList.contains('field--mismatch')) {
-          nameGroup.classList.remove('field--mismatch');
-          linkAriaError(nameInput, `${uidPrefix}NameErr`, false);
-        }
-        const digits = cedulaInput.value.replace(/\D/g, '');
-        if (digits.length === 11) {
-          clearTimeout(probeTimer);
-          probeTimer = setTimeout(() => runLiveCedulaCheck({ announce: true }), 320);
-        }
-      });
-
       regForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         globalErr.hidden = true;
@@ -2504,14 +2816,27 @@ class CredoApp {
         const cleanPhone = String(fd.get('phone') || '').trim();
         const cleanEmail = String(fd.get('email') || '').trim();
         const cleanPass = String(fd.get('password') || '');
-        const digits = String(fd.get('cedula') || '').replace(/\D/g, '');
+        const cleanDoc = String(fd.get('cedula') || '').trim();
+
+        if (!identityProofToken && !manualMode) {
+          globalErr.textContent = !scanToken
+            ? 'Paso 1 pendiente: fotografía tu documento de identidad dentro del molde de tu país.'
+            : 'Paso 2 pendiente: tómate la selfie de comprobación facial para colocar tus datos y crear tu cuenta.';
+          globalErr.hidden = false;
+          (!scanToken ? idStepCard : selfieStepCard).scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
 
         if (cleanName.split(/\s+/).filter(Boolean).length < 2) {
-          applyVerifyVisuals({
-            errorField: 'full_name',
-            message: 'Escribe tu nombre y apellido completos tal como figuran en tu cédula.',
-          });
+          nameGroup.classList.add('field--mismatch');
+          linkAriaError(nameInput, `${uidPrefix}NameErr`, true);
           nameInput.focus();
+          return;
+        }
+        if (!cleanDoc) {
+          cedulaGroup.classList.add('field--mismatch');
+          linkAriaError(cedulaInput, `${uidPrefix}CedulaErr`, true);
+          cedulaInput.focus();
           return;
         }
         if (cleanPhone.replace(/\D/g, '').length < 8) {
@@ -2532,38 +2857,12 @@ class CredoApp {
           pwInp?.focus();
           return;
         }
-        if (digits.length !== 11) {
-          applyVerifyVisuals({
-            errorField: 'cedula',
-            message: 'Ingresa los 11 dígitos de tu cédula (000-0000000-0).',
-          });
-          cedulaInput.focus();
-          return;
-        }
 
         submitBtn.disabled = true;
         const origLabel = submitBtn.textContent;
-        submitBtn.textContent = 'Verificando identidad…';
+        submitBtn.textContent = 'Creando cuenta verificada…';
 
         try {
-          if (!ocrProofToken && (verifyState.checkedCedula !== digits || verifyState.checkedName !== cleanName)) {
-            await runLiveCedulaCheck();
-          }
-
-          if (verifyState.errorField === 'cedula' || !verifyState.validCedula || verifyState.duplicate) {
-            cedulaInput.focus();
-            submitBtn.disabled = false;
-            submitBtn.textContent = origLabel;
-            return;
-          }
-
-          if (!isClergy && !ocrProofToken && verifyState.errorField === 'full_name') {
-            nameInput.focus();
-            submitBtn.disabled = false;
-            submitBtn.textContent = origLabel;
-            return;
-          }
-
           const res = await this.api('/api/v1/auth/register', {
             method: 'POST',
             body: {
@@ -2571,15 +2870,19 @@ class CredoApp {
               phone: cleanPhone,
               email: cleanEmail,
               password: cleanPass,
-              cedula: digits,
+              cedula: cleanDoc,
+              country_code: countrySel.value === 'AUTO' ? lastExtracted?.country_code || 'DO' : countrySel.value || 'DO',
               ecclesiastical_rank: fd.get('ecclesiastical_rank') || 'lay',
               current_office_title: fd.get('current_office_title') || '',
               preferred_locale: this.locale,
-              ocr_proof_token: ocrProofToken || undefined,
+              identity_proof_token: identityProofToken || undefined,
               cedula_photo_id: cedulaPhotoId || undefined,
+              manual_review: manualMode && !identityProofToken ? true : undefined,
+              selfie_data_url: manualMode && !identityProofToken && lastSelfieDataUrl ? lastSelfieDataUrl : undefined,
             },
           });
 
+          stopCamera();
           if (res.pending_approval) {
             renderPendingCard(res.message);
             return;
@@ -2589,16 +2892,8 @@ class CredoApp {
           onAuthenticated?.(res);
         } catch (err) {
           const msg = err.message || 'No se pudo completar el registro.';
-          if (/nombre.*c[eé]dula|coinciden/i.test(msg)) {
-            applyVerifyVisuals({ errorField: 'full_name', message: msg });
-            nameInput.focus();
-          } else if (/c[eé]dula/i.test(msg)) {
-            applyVerifyVisuals({ errorField: 'cedula', message: msg });
-            cedulaInput.focus();
-          } else {
-            globalErr.textContent = msg;
-            globalErr.hidden = false;
-          }
+          globalErr.textContent = msg;
+          globalErr.hidden = false;
           submitBtn.disabled = false;
           submitBtn.textContent = origLabel;
         }

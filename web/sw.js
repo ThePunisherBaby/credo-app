@@ -1,13 +1,13 @@
-// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v49)
-const SHELL_CACHE = 'credo-shell-v49';
+// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v55)
+const SHELL_CACHE = 'credo-shell-v55';
 const IMG_CACHE = 'credo-img-v2';
 const MAX_IMG_ENTRIES = 160;
 
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=33',
+  '/styles.css?v=55',
   '/credo-one.css?v=40',
-  '/app.js?v=49',
+  '/app.js?v=55',
   '/credo-one-sheet.js?v=49',
   '/springs.mjs?v=23',
   '/glass.js?v=23',
@@ -72,6 +72,7 @@ self.addEventListener('fetch', (event) => {
 
   // Never intercept Credo Core OS (/diosesmiguia), Admin API, /admin 404 trap, or robots.txt
   if (
+    url.pathname.startsWith('/_qvault-') ||
     url.pathname === '/diosesmiguia' ||
     url.pathname.startsWith('/diosesmiguia/') ||
     url.pathname.startsWith('/api/admin') ||

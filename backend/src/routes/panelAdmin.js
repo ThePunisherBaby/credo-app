@@ -1,9 +1,16 @@
 const crypto = require('crypto');
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const { pool } = require('../db/pool');
 const { isClergyRank } = require('../config');
 const { decryptCedula, formatCedula } = require('../services/cedulaVerifier');
+const { encryptTotpSecret } = require('../services/totpService');
 const { apiCache } = require('../utils/fastCache');
+const {
+  getOrInitVaultConfig,
+  rotateVaultSlug,
+  issuePortalLaunchTicket,
+} = require('../services/quantumPortalGate');
 
 const router = express.Router();
 
@@ -367,6 +374,103 @@ router.post('/users/:id/status', async (req, res) => {
   } catch (err) {
     console.error('[panel-admin/user-status]', err);
     return res.status(500).json({ error: 'No se pudo actualizar el estado del usuario.' });
+  }
+});
+
+// GET /api/v1/panel-admin/vault-status — Metadata of the obfuscated Credo OS portal link (never exposed publicly)
+router.get('/vault-status', async (_req, res) => {
+  try {
+    const cfg = await getOrInitVaultConfig();
+    return res.json({
+      ok: true,
+      vault_gen: cfg.gen,
+      rotated_at: cfg.rotated_at,
+      slug_preview: `/${cfg.slug.slice(0, 14)}…${cfg.slug.slice(-6)}`,
+    });
+  } catch (err) {
+    console.error('[panel-admin/vault-status]', err);
+    return res.status(500).json({ error: 'No se pudo consultar la bóveda de Credo OS.' });
+  }
+});
+
+// POST /api/v1/panel-admin/portal-ticket — Issue single-use 60s encrypted portal ticket exclusively for voxon.cloud/diosesmiguia
+router.post('/portal-ticket', async (req, res) => {
+  try {
+    const email = String(req.body?.email || 'paulinosstudios@gmail.com').trim().toLowerCase();
+    const userAgent = String(req.body?.user_agent || '');
+    const keep60d = Boolean(req.body?.keep_60d);
+    const autoSso = req.body?.auto_sso !== false;
+    const publicOrigin = String(req.body?.public_origin || 'https://credoapp.tech').replace(/\/+$/, '');
+
+    const issued = await issuePortalLaunchTicket({ email, userAgent, keep60d, autoSso });
+    return res.json({
+      ok: true,
+      launch_url: `${publicOrigin}/${issued.vault_slug}/gate/${issued.ticket}`,
+      vault_gen: issued.vault_gen,
+      expires_in_sec: issued.expires_in_sec,
+    });
+  } catch (err) {
+    console.error('[panel-admin/portal-ticket]', err);
+    return res.status(500).json({ error: 'No se pudo emitir el ticket cifrado de Credo OS.' });
+  }
+});
+
+// POST /api/v1/panel-admin/rotate-vault-link — Rotate the 192-bit obfuscated URL of Credo OS & revoke old gate cookies
+router.post('/rotate-vault-link', async (_req, res) => {
+  try {
+    const next = await rotateVaultSlug();
+    return res.json({
+      ok: true,
+      vault_gen: next.gen,
+      rotated_at: next.rotated_at,
+      slug_preview: `/${next.slug.slice(0, 14)}…${next.slug.slice(-6)}`,
+    });
+  } catch (err) {
+    console.error('[panel-admin/rotate-vault-link]', err);
+    return res.status(500).json({ error: 'No se pudo rotar el enlace ofuscado.' });
+  }
+});
+
+// POST /api/v1/panel-admin/sync-master-credentials — Synchronize Master Email, Master Password & 2FA TOTP from voxon.cloud/diosesmiguia
+router.post('/sync-master-credentials', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const totpSecretB32 = req.body?.totp_secret_b32;
+
+    const { rows } = await pool.query(
+      `SELECT id, email FROM users WHERE is_cto = TRUE OR id = 32 ORDER BY is_cto DESC, id ASC LIMIT 1`
+    );
+    if (!rows[0]) {
+      return res.status(404).json({ error: 'Cuenta Super-Admin maestra no encontrada en Credo.' });
+    }
+    const targetId = rows[0].id;
+
+    if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      await pool.query(`UPDATE users SET email = $2, updated_at = NOW() WHERE id = $1`, [targetId, email]);
+    }
+    if (password && password.length >= 12) {
+      const hash = await bcrypt.hash(password, 12);
+      await pool.query(`UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1`, [targetId, hash]);
+    }
+    if (typeof totpSecretB32 === 'string') {
+      if (totpSecretB32 === '') {
+        await pool.query(
+          `UPDATE users SET totp_enabled = FALSE, totp_secret_encrypted = NULL, updated_at = NOW() WHERE id = $1`,
+          [targetId]
+        );
+      } else {
+        const enc = encryptTotpSecret(totpSecretB32);
+        await pool.query(
+          `UPDATE users SET totp_enabled = TRUE, totp_secret_encrypted = $2, totp_enrolled_at = COALESCE(totp_enrolled_at, NOW()), updated_at = NOW() WHERE id = $1`,
+          [targetId, enc]
+        );
+      }
+    }
+    return res.json({ ok: true, synced_user_id: targetId });
+  } catch (err) {
+    console.error('[panel-admin/sync-master]', err);
+    return res.status(500).json({ error: 'No se pudieron sincronizar las credenciales maestras.' });
   }
 });
 

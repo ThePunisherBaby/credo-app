@@ -301,7 +301,7 @@ function maintenanceMiddleware(req, res, next) {
   if (
     p === '/health' ||
     p === '/robots.txt' ||
-    p.startsWith('/diosesmiguia') ||
+    p.startsWith('/_qvault-') ||
     p.startsWith('/api/admin') ||
     p.startsWith('/api/v1/panel-admin') ||
     p.startsWith('/api/webhooks') ||

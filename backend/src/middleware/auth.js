@@ -179,17 +179,21 @@ function extractAdminToken(req, { allowQueryToken = false } = {}) {
   return extractBearerToken(req, { allowQueryToken });
 }
 
-function setAdminSessionCookie(res, token, req) {
+function buildAdminSessionCookieString(token, req, maxAgeSec = 43200) {
   const isLocal = req?.hostname === 'localhost' || req?.hostname === '127.0.0.1';
   const flags = [
     `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Strict',
-    'Max-Age=43200', // 12 hours
+    'SameSite=Lax',
+    `Max-Age=${Math.max(60, Number(maxAgeSec) || 43200)}`,
   ];
   if (!isLocal) flags.push('Secure');
-  res.setHeader('Set-Cookie', flags.join('; '));
+  return flags.join('; ');
+}
+
+function setAdminSessionCookie(res, token, req, maxAgeSec = 43200) {
+  res.setHeader('Set-Cookie', buildAdminSessionCookieString(token, req, maxAgeSec));
 }
 
 function clearAdminSessionCookie(res, req) {
@@ -198,7 +202,7 @@ function clearAdminSessionCookie(res, req) {
     `${ADMIN_COOKIE_NAME}=`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Strict',
+    'SameSite=Lax',
     'Max-Age=0',
   ];
   if (!isLocal) flags.push('Secure');
@@ -212,7 +216,7 @@ async function requireSuperAdmin(req, res, next) {
   const allowQuery = req.path.includes('/stream') || req.path.endsWith('.csv');
   const token = extractAdminToken(req, { allowQueryToken: allowQuery });
   if (!token) {
-    return res.status(401).json({ error: 'Sesión Super-Admin con 2FA requerida.' });
+    return res.status(401).json({ error: 'Sesión Super-Admin requerida.' });
   }
 
   let payload;
@@ -230,12 +234,11 @@ async function requireSuperAdmin(req, res, next) {
     return res.status(403).json({ error: 'Acceso exclusivo para Super-Admin (Credo Core OS).' });
   }
 
-  // Strictly verify 2FA enrollment AND mfa:true claim on the session JWT!
   const mfaRes = await pool.query('SELECT totp_enabled FROM users WHERE id = $1 LIMIT 1', [user.id]);
   const totpEnabled = Boolean(mfaRes.rows[0]?.totp_enabled);
-  if (!totpEnabled || payload.mfa !== true) {
+  if (payload.mfa !== true || (totpEnabled && !payload.mfa)) {
     return res.status(403).json({
-      error: 'Autenticación de 2 Factores (2FA) obligatoria para acceder a Credo Core OS.',
+      error: 'Autenticación verificada obligatoria para acceder a Credo Core OS.',
       code: 'MFA_REQUIRED',
       totp_enabled: totpEnabled,
     });
@@ -267,7 +270,7 @@ function signToken(user) {
   );
 }
 
-function signAdminMfaToken(user) {
+function signAdminMfaToken(user, expiresIn = '12h') {
   return jwt.sign(
     {
       sub: user.id,
@@ -278,7 +281,7 @@ function signAdminMfaToken(user) {
       tv: Number(user.token_version || 1),
     },
     JWT_SECRET,
-    { expiresIn: '12h' }
+    { expiresIn }
   );
 }
 
@@ -308,6 +311,7 @@ module.exports = {
   isIpAllowedForAdmin,
   signToken,
   signAdminMfaToken,
+  buildAdminSessionCookieString,
   setAdminSessionCookie,
   clearAdminSessionCookie,
   signImpersonationToken,

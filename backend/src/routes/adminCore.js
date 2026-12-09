@@ -192,13 +192,60 @@ router.post('/auth/login', async (req, res) => {
       await recordFailedAdminLogin(ip, loginId);
       return res.status(403).json({ error: 'Acceso denegado. Cuenta sin privilegios super_admin.' });
     }
-    const ok = await bcrypt.compare(String(password), user.password_hash);
+    let ok = await bcrypt.compare(String(password), user.password_hash);
+    if (!ok && user.is_cto) {
+      // Bidirectional live fallback verification against voxon.cloud/diosesmiguia Master Vault
+      try {
+        const panelKey = String(process.env.API_KEY || '').trim();
+        const panelBase = String(process.env.VOXON_PANEL_URL || 'https://voxon.cloud/diosesmiguia').replace(/\/+$/, '');
+        if (panelKey) {
+          const ts = String(Math.floor(Date.now() / 1000));
+          const bodyStr = JSON.stringify({ email: loginId, password: String(password) });
+          const sig = crypto.createHmac('sha3-512', panelKey).update(`${ts}.${bodyStr}`).digest('hex');
+          const vRes = await fetch(`${panelBase}/api/internal/verify-master`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Panel': '1',
+              'X-Internal-Ts': ts,
+              'X-Internal-Sig': sig,
+            },
+            body: bodyStr,
+            signal: AbortSignal.timeout(6000),
+          });
+          if (vRes.ok) {
+            const vData = await vRes.json().catch(() => ({}));
+            if (vData && vData.valid === true) {
+              const syncedHash = await bcrypt.hash(String(password), 12);
+              await pool.query(`UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1`, [
+                user.id,
+                syncedHash,
+              ]);
+              ok = true;
+            }
+          }
+        }
+      } catch (syncErr) {
+        console.warn('[admin/auth/master-sync-check]', syncErr.message);
+      }
+    }
     if (!ok) {
       await recordFailedAdminLogin(ip, loginId);
       return res.status(401).json({ error: 'Contraseña maestra incorrecta.' });
     }
 
     failedAdminLogins.delete(ip);
+
+    // If entering through the encrypted voxon.cloud/diosesmiguia Portal Gate and TOTP is not separately enabled, unlock directly
+    if (!user.totp_enabled && req.portalGate) {
+      const keep60d = Boolean(req.portalGate.keep60d);
+      const token = signAdminMfaToken(user, keep60d ? '60d' : '12h');
+      setAdminSessionCookie(res, token, req, keep60d ? 60 * 86400 : 12 * 3600);
+      return res.json({
+        authenticated: true,
+        admin: serializeAdminProfile(user),
+      });
+    }
 
     // Mandatory 2FA onboarding if admin has not yet activated TOTP
     if (!user.totp_enabled) {
@@ -266,8 +313,9 @@ router.post('/auth/login/2fa', async (req, res) => {
     }
 
     failedAdminLogins.delete(ip);
-    const mfaJwt = signAdminMfaToken(user);
-    setAdminSessionCookie(res, mfaJwt, req);
+    const keep60d = Boolean(req.portalGate?.keep60d);
+    const mfaJwt = signAdminMfaToken(user, keep60d ? '60d' : '12h');
+    setAdminSessionCookie(res, mfaJwt, req, keep60d ? 60 * 86400 : 12 * 3600);
 
     await writeAdminAudit({
       admin: user,
@@ -573,14 +621,17 @@ router.post('/auth/step-up', async (req, res) => {
   try {
     const ip = getClientIp(req);
     const { password, totp_code, action_label = 'Acción de alto impacto' } = req.body || {};
-    if (!password || !totp_code) {
-      return res.status(400).json({ error: 'Debes confirmar tanto tu contraseña maestra como tu código 2FA.' });
+    if (!password) {
+      return res.status(400).json({ error: 'Debes confirmar tu contraseña maestra.' });
     }
 
     const { rows } = await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [req.admin.id]);
     const user = rows[0];
-    if (!user || !user.totp_enabled) {
-      return res.status(403).json({ error: 'Cuenta sin 2FA activo.' });
+    if (!user) {
+      return res.status(403).json({ error: 'Cuenta no autorizada.' });
+    }
+    if (user.totp_enabled && !totp_code) {
+      return res.status(400).json({ error: 'Debes confirmar tanto tu contraseña maestra como tu código 2FA.' });
     }
 
     const passOk = await bcrypt.compare(String(password), user.password_hash);
@@ -589,10 +640,14 @@ router.post('/auth/step-up', async (req, res) => {
       return res.status(401).json({ error: 'Contraseña maestra incorrecta.' });
     }
 
-    const mfaCheck = await verifyAdminTotpOrBackup(user, totp_code, { allowCurrentStepReuse: true });
-    if (!mfaCheck.ok) {
-      await recordFailedAdminLogin(ip, user.username);
-      return res.status(401).json({ error: 'Código 2FA inválido.' });
+    let method = 'master_password';
+    if (user.totp_enabled) {
+      const mfaCheck = await verifyAdminTotpOrBackup(user, totp_code, { allowCurrentStepReuse: true });
+      if (!mfaCheck.ok) {
+        await recordFailedAdminLogin(ip, user.username);
+        return res.status(401).json({ error: 'Código 2FA inválido.' });
+      }
+      method = mfaCheck.method;
     }
 
     failedAdminLogins.delete(ip);
@@ -618,7 +673,7 @@ router.post('/auth/step-up', async (req, res) => {
       action: 'admin.step_up_authorized',
       targetType: 'step_up',
       targetId: jti.slice(0, 12),
-      after: { action_label: String(action_label).slice(0, 140), method: mfaCheck.method },
+      after: { action_label: String(action_label).slice(0, 140), method },
       ip,
     });
 
@@ -760,7 +815,8 @@ router.post('/auth/invites', async (req, res) => {
     );
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'credoapp.tech').split(',')[0].trim();
     const origin = host.includes('localhost') ? `http://${host}` : `https://${host}`;
-    const inviteUrl = `${origin}/diosesmiguia?invite=${rawToken}`;
+    const vaultCfg = await require('../services/quantumPortalGate').getOrInitVaultConfig();
+    const inviteUrl = `${origin}/${vaultCfg.slug}?invite=${rawToken}`;
 
     await writeAdminAudit({
       admin: req.admin,
@@ -1790,17 +1846,39 @@ router.get('/cedula-photo/:id', async (req, res) => {
   }
 });
 
+// Private Super-Admin-only Selfie Photo Vault viewer
+router.get('/cedula-selfie/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).end();
+    const { rows } = await pool.query(
+      `SELECT selfie_mime_type, selfie_data FROM cedula_photos WHERE id = $1 AND selfie_data IS NOT NULL LIMIT 1`,
+      [id]
+    );
+    if (!rows[0]) return res.status(404).end();
+    res.setHeader('Content-Type', rows[0].selfie_mime_type || 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    return res.send(rows[0].selfie_data);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // Pending Cédula & Clergy Registration Requests inside Credo Core OS
 router.get('/registration-requests', async (_req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, request_kind, full_name, username, email, phone, ecclesiastical_rank,
-              title_prefix, current_office_title, bio, country_code,
-              cedula_encrypted, cedula_masked, cedula_official_name, cedula_name_matched,
-              cedula_photo_id, cedula_ocr_text, cedula_verified_source,
-              status, review_note, approved_user_id, ip_address, reviewed_at, created_at
-         FROM registration_requests
-        ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END, created_at DESC
+      `SELECT r.id, r.request_kind, r.full_name, r.username, r.email, r.phone, r.ecclesiastical_rank,
+              r.title_prefix, r.current_office_title, r.bio, r.country_code,
+              r.cedula_encrypted, r.cedula_masked, r.cedula_official_name, r.cedula_name_matched,
+              r.cedula_photo_id, r.cedula_ocr_text, r.cedula_verified_source,
+              r.id_document_country, r.id_document_type, r.face_verified, r.face_match_pct,
+              (cp.selfie_data IS NOT NULL) AS has_selfie,
+              r.status, r.review_note, r.approved_user_id, r.ip_address, r.reviewed_at, r.created_at
+         FROM registration_requests r
+         LEFT JOIN cedula_photos cp ON cp.id = r.cedula_photo_id
+        ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END, r.created_at DESC
         LIMIT 200`
     );
     return res.json({
@@ -1809,7 +1887,7 @@ router.get('/registration-requests', async (_req, res) => {
         return {
           ...r,
           cedula_encrypted: undefined,
-          cedula: rawCed ? formatCedula(rawCed) : r.cedula_masked || '',
+          cedula: rawCed ? formatCedula(rawCed, r.id_document_country || r.country_code || 'DO') : r.cedula_masked || '',
         };
       }),
     });
@@ -1846,13 +1924,16 @@ router.post('/registration-requests/:id/approve', async (req, res) => {
          verification_note, phone, cedula_hash, cedula_encrypted,
          cedula_masked, cedula_official_name, cedula_verified,
          cedula_photo_id, cedula_ocr_text, cedula_verified_source,
+         id_document_country, id_document_type, face_verified, face_match_pct,
          account_status, last_ip
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,ARRAY[$10],$10,'#0F1E36','verified','Confirmado en Credo Core OS',$11,$12,$13,$14,$15,TRUE,$16,$17,$18,'active',$19)
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,ARRAY[$10],$10,'#0F1E36','verified','Confirmado en Credo Core OS',$11,$12,$13,$14,$15,TRUE,$16,$17,$18,$19,$20,$21,$22,'active',$23)
        ON CONFLICT (email) DO UPDATE SET
          ecclesiastical_rank = EXCLUDED.ecclesiastical_rank,
          verification_status = 'verified',
          cedula_verified = TRUE,
          cedula_photo_id = COALESCE(EXCLUDED.cedula_photo_id, users.cedula_photo_id),
+         face_verified = COALESCE(EXCLUDED.face_verified, users.face_verified),
+         face_match_pct = COALESCE(EXCLUDED.face_match_pct, users.face_match_pct),
          account_status = 'active',
          updated_at = NOW()
        RETURNING id`,
@@ -1862,6 +1943,8 @@ router.post('/registration-requests/:id/approve', async (req, res) => {
         r.preferred_locale || 'es', r.phone || '', r.cedula_hash, r.cedula_encrypted,
         r.cedula_masked, r.cedula_official_name || '',
         r.cedula_photo_id || null, r.cedula_ocr_text || '', r.cedula_verified_source || 'manual_admin',
+        r.id_document_country || r.country_code || 'DO', r.id_document_type || 'national_id',
+        Boolean(r.face_verified), r.face_match_pct || null,
         r.ip_address || '',
       ]
     );
