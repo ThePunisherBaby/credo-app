@@ -204,6 +204,7 @@ async function scanDocumentPhoto({ imageBuffer, countryCode = 'DO' }) {
       ocrFullText: vision.ocr?.full_text || '',
       ocrNumberZoneText: vision.ocr?.number_zone_text || '',
       ocrNameZoneText: vision.ocr?.name_zone_text || '',
+      ocrAltNameZoneText: vision.ocr?.alt_name_zone_text || '',
       ocrMrzZoneText: vision.ocr?.mrz_zone_text || '',
       faceDetected: Boolean(vision.face?.detected),
       faceConfidence: Number(vision.face?.confidence || 0),
@@ -213,6 +214,7 @@ async function scanDocumentPhoto({ imageBuffer, countryCode = 'DO' }) {
     const combinedOcr = [
       vision.ocr?.number_zone_text ? `[ZONA NUMERO]\n${vision.ocr.number_zone_text}` : '',
       vision.ocr?.name_zone_text ? `[ZONA NOMBRE]\n${vision.ocr.name_zone_text}` : '',
+      vision.ocr?.alt_name_zone_text ? `[ZONA NOMBRE ALT]\n${vision.ocr.alt_name_zone_text}` : '',
       vision.ocr?.mrz_zone_text ? `[MRZ]\n${vision.ocr.mrz_zone_text}` : '',
       vision.ocr?.full_text ? `[TEXTO COMPLETO]\n${vision.ocr.full_text}` : '',
     ]

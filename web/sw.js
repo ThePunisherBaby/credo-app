@@ -1,14 +1,14 @@
-// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v55)
-const SHELL_CACHE = 'credo-shell-v55';
+// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v60)
+const SHELL_CACHE = 'credo-shell-v60';
 const IMG_CACHE = 'credo-img-v2';
 const MAX_IMG_ENTRIES = 160;
 
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=55',
+  '/styles.css?v=59',
   '/credo-one.css?v=40',
-  '/app.js?v=55',
-  '/credo-one-sheet.js?v=49',
+  '/app.js?v=60',
+  '/credo-one-sheet.js?v=58',
   '/springs.mjs?v=23',
   '/glass.js?v=23',
   '/audio-engine.js?v=23',
@@ -17,10 +17,10 @@ const SHELL_ASSETS = [
   '/views/explore.js?v=44',
   '/views/prayer.js?v=23',
   '/views/profile.js?v=45',
-  '/views/studio.js?v=49',
+  '/views/studio.js?v=58',
   '/views/vids.js?v=43',
   '/views/parishes.js?v=43',
-  '/views/settings.js?v=45',
+  '/views/settings.js?v=59',
   '/icons/credo-192.png',
   '/icons/art_rosary.jpg',
   '/icons/art_music.jpg',
@@ -70,7 +70,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept Credo Core OS (/diosesmiguia), Admin API, /admin 404 trap, or robots.txt
+  // Never intercept Credo Core OS (/diosesmiguia), Admin API, /admin 404 trap, Legal pages, or robots.txt
   if (
     url.pathname.startsWith('/_qvault-') ||
     url.pathname === '/diosesmiguia' ||
@@ -78,7 +78,8 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/api/admin') ||
     url.pathname === '/admin' ||
     url.pathname.startsWith('/admin/') ||
-    url.pathname === '/robots.txt'
+    url.pathname === '/robots.txt' ||
+    /^\/(?:legal|privacidad|privacy|politica-de-privacidad|terminos|terms|terminos-y-condiciones|reembolsos|refunds|pagos|comunidad|normas)\/?$/i.test(url.pathname)
   ) {
     return;
   }

@@ -1156,6 +1156,26 @@ ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS id_document_type TEXT
 ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS face_verified BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS face_match_pct INTEGER;
 
+-- Auditable Legal Consent & Terms Acceptance Ledger
+CREATE TABLE IF NOT EXISTS legal_acceptances (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  email TEXT NOT NULL DEFAULT '',
+  action_type TEXT NOT NULL,
+  terms_version TEXT NOT NULL DEFAULT '2026-12-09.v1',
+  ip_address TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  metadata_json JSONB,
+  accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_legal_acceptances_user ON legal_acceptances(user_id, accepted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_legal_acceptances_action ON legal_acceptances(action_type, accepted_at DESC);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
+ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS terms_accepted_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
+
 -- Single-use cryptographic Super-Admin registration links for Credo Core OS (/diosesmiguia?invite=...)
 CREATE TABLE IF NOT EXISTS admin_invite_tokens (
   id SERIAL PRIMARY KEY,

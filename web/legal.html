@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Centro Legal · Términos y Política de Privacidad — Credo</title>
+  <meta name="description" content="Términos y Condiciones de Uso, Política de Privacidad y Biometría (Ley 172-13), Política de Pagos y Reembolsos y Normas de Comunidad de Credo (credoapp.tech)." />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/credo-32.png" />
+  <link rel="apple-touch-icon" href="/icons/credo-180.png" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#F7F8FA, #050507);
+      --surface: light-dark(#FFFFFF, #101015);
+      --surface-2: light-dark(#F1F5F9, #181820);
+      --ink: light-dark(#0F172A, #F8FAFC);
+      --muted: light-dark(#475569, #A1A1AA);
+      --border: light-dark(#E2E8F0, #23232E);
+      --accent: #0A84FF;
+      --accent-soft: light-dark(rgba(10, 132, 255, 0.1), rgba(10, 132, 255, 0.18));
+      --gold: light-dark(#9A6700, #E6B84C);
+      --ok: light-dark(#157F3B, #30D158);
+      --warn-bg: light-dark(#FFFBEB, rgba(245, 158, 11, 0.12));
+      --warn-border: light-dark(#FDE68A, rgba(245, 158, 11, 0.35));
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: light-dark(rgba(255,255,255,0.86), rgba(10,10,14,0.86));
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-weight: 800;
+      font-size: 1rem;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+    .brand small {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .back-btn:hover { text-decoration: none; border-color: var(--accent); }
+
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 26px 18px 80px;
+    }
+    .hero {
+      margin-bottom: 20px;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .hero h1 {
+      margin: 10px 0 6px;
+      font-size: clamp(1.55rem, 3.2vw, 2.15rem);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+    .hero-meta {
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 20px 0 22px;
+      padding: 6px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      flex: 1 1 170px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.is-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(10, 132, 255, 0.35);
+    }
+
+    .doc-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: clamp(20px, 3.5vw, 36px);
+    }
+    .doc-panel[hidden] { display: none; }
+    .doc-card h2 {
+      margin: 0 0 8px;
+      font-size: 1.42rem;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+    }
+    .doc-lead {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+    .doc-card h3 {
+      margin: 26px 0 8px;
+      font-size: 1.04rem;
+      color: var(--ink);
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .doc-card h3:first-of-type {
+      border-top: none;
+      padding-top: 0;
+      margin-top: 10px;
+    }
+    .doc-card p {
+      margin: 0 0 12px;
+      font-size: 0.93rem;
+      color: var(--ink);
+    }
+    .doc-card ul, .doc-card ol {
+      margin: 0 0 14px;
+      padding-left: 20px;
+      font-size: 0.92rem;
+    }
+    .doc-card li { margin-bottom: 7px; }
+    .callout {
+      margin: 18px 0;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      font-size: 0.88rem;
+    }
+    .callout strong { display: block; margin-bottom: 4px; }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin: 16px 0 22px;
+    }
+    .summary-tile {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .summary-tile strong {
+      display: block;
+      font-size: 0.82rem;
+      margin-bottom: 3px;
+    }
+    .summary-tile span {
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.4;
+      display: block;
+    }
+    .footer-legal {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    @media print {
+      .topbar, .tabs, .back-btn { display: none !important; }
+      .doc-panel[hidden] { display: block !important; page-break-before: always; }
+      .doc-card { border: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <img src="/icons/credo-192.png" alt="Credo" />
+        <span>Credo<small>Centro Legal y de Privacidad</small></span>
+      </a>
+      <a href="/" class="back-btn">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        <span>Volver a Credo</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <span class="hero-eyebrow">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Documentación Legal Oficial · Versión 2026-12-09.v1</span>
+      </span>
+      <h1>Centro Legal, Privacidad y Términos de Uso</h1>
+      <p class="hero-meta">
+        Aplicable a la plataforma web <strong>credoapp.tech</strong>, PWA, aplicaciones móviles Android/iOS, servicios de radio, <strong>Credo One</strong> y <strong>Credo One Studio</strong>. Última actualización: <strong>9 de diciembre de 2026</strong>.
+      </p>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Documentos legales">
+      <button type="button" class="tab-btn" role="tab" data-tab="terminos" id="tab-terminos">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>Términos y Condiciones</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="privacidad" id="tab-privacidad">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <span>Privacidad y Biometría</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="reembolsos" id="tab-reembolsos">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        <span>Pagos y Reembolsos</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="comunidad" id="tab-comunidad">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+        <span>Normas y Aviso Legal</span>
+      </button>
+    </nav>
+
+    <div class="doc-card">
+      <!-- =============================================================== -->
+      <!-- 1. TÉRMINOS Y CONDICIONES GENERALES DE USO                      -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-terminos" role="tabpanel" aria-labelledby="tab-terminos">
+        <h2>Términos y Condiciones Generales de Uso</h2>
+        <p class="doc-lead">
+          El acceso, registro, compra de suscripciones o campañas, publicación de contenido o cualquier uso de <strong>Credo</strong> constituye la aceptación expresa, vinculante e irrevocable de estos Términos y Condiciones.
+        </p>
+
+        <div class="callout">
+          <strong>Aviso importante de responsabilidad del usuario</strong>
+          Credo actúa estrictamente como proveedor de infraestructura tecnológica e intermediario digital. Cada usuario es el único y exclusivo responsable civil, administrativo y penal por la veracidad de su identidad, la legalidad de los documentos suministrados, los contenidos que publique o difunda, y las transacciones o campañas que ejecute dentro de la plataforma.
+        </div>
+
+        <h3>1. Aceptación Vinculante y Capacidad Legal</h3>
+        <p>
+          Al marcar la casilla <em>«Acepto los Términos y Condiciones y la Política de Privacidad»</em> durante el registro, activación de perfil, contratación de Credo One, pago de campañas en Studio o cualquier decisión relevante, usted celebra un acuerdo jurídicamente vinculante con el operador de <strong>Credo</strong> (en adelante, <strong>«la Plataforma»</strong> o <strong>«el Operador»</strong>). Su aceptación queda registrada de forma auditable junto con la versión vigente, fecha, hora y dirección IP.
+        </p>
+        <p>
+          Para crear una cuenta o efectuar compras debe tener al menos dieciocho (18) años de edad o contar con la autorización expresa y supervisión legal de sus padres o tutores conforme a la legislación de su país.
+        </p>
+
+        <h3>2. Naturaleza del Servicio e Intermediación Tecnológica</h3>
+        <p>
+          Credo es una plataforma digital de comunidad, comunicación, radio en vivo, oración y difusión institucional. El Operador suministra exclusivamente las herramientas tecnológicas de alojamiento, conexión y despliegue. Salvo cuando se indique de manera expresa en cuentas institucionales verificadas, Credo no es un organismo estatal, autoridad judicial, entidad financiera, ni órgano oficial directo de la Santa Sede o de una diócesis particular.
+        </p>
+
+        <h3>3. Verificación de Identidad, Declaración Jurada y Antifraude</h3>
+        <p>
+          Para prevenir suplantaciones, cuentas falsas y bots, Credo implementa un sistema local de lectura de documento de identidad y comparación facial con selfie. Al utilizar este sistema, usted declara bajo fe de juramento que:
+        </p>
+        <ul>
+          <li>El documento de identidad fotografiado es auténtico, vigente y le pertenece exclusivamente a usted.</li>
+          <li>La fotografía tipo selfie corresponde a su persona real en el momento del registro.</li>
+          <li>Si solicita registro como Clero, Consagrado, Parroquia o Institución, ostenta efectivamente dicha calidad y autoriza la validación administrativa correspondiente.</li>
+        </ul>
+        <p>
+          Cualquier falsificación documental, uso de identidad ajena, manipulación de imágenes o usurpación de estado eclesiástico constituye un incumplimiento grave y puede configurar delitos tipificados por la legislación penal vigente. El usuario asume la <strong>responsabilidad civil y penal exclusiva</strong> por tales actos, liberando plenamente al Operador, quien podrá cancelar la cuenta de inmediato y remitir los registros a las autoridades competentes cuando sea legalmente requerido.
+        </p>
+
+        <h3>4. Responsabilidad Exclusiva por Contenido Generado por Usuarios (Safe Harbor)</h3>
+        <p>
+          Los textos, comentarios, publicaciones, intenciones de oración, fotografías, videos, transmisiones, mensajes privados, nombres comerciales y anuncios publicados en Credo reflejan únicamente las expresiones de sus respectivos autores. El Operador no realiza control editorial previo sobre cada publicación de terceros, no garantiza su exactitud y <strong>no asume responsabilidad civil, penal, mercantil ni administrativa</strong> por:
+        </p>
+        <ul>
+          <li>Difamación, injuria, calumnia, acoso, amenazas, violación de intimidad o daños al honor cometidos por usuarios.</li>
+          <li>Infracciones de derechos de autor, marcas comerciales, propiedad intelectual o derechos de imagen en archivos subidos por usuarios o anunciantes.</li>
+          <li>Promesas, colectas, servicios, productos o acuerdos realizados directamente entre usuarios, parroquias, organizaciones o anunciantes.</li>
+          <li>Contenidos enlazados o transmitidos desde sitios o servidores externos de terceros.</li>
+        </ul>
+        <p>
+          El Operador se reserva el derecho absoluto de moderar, ocultar, eliminar contenido, silenciar o suspender cuentas sin previo aviso cuando detecte o reciba denuncia fundada de violación de estos Términos o de la ley.
+        </p>
+
+        <h3>5. Conductas Estrictamente Prohibidas</h3>
+        <p>Queda terminantemente prohibido utilizar Credo para:</p>
+        <ul>
+          <li>Cualquier actividad ilícita bajo las leyes de la República Dominicana o del país de residencia del usuario.</li>
+          <li>Material de explotación o abuso infantil (tolerancia cero; bloqueo inmediato y reporte obligatorio a autoridades).</li>
+          <li>Estafas, phishing, recaudación fraudulenta de fondos, lavado de activos o promoción de productos ilegales.</li>
+          <li>Suplantación de identidad de personas naturales, sacerdotes, obispos, parroquias, marcas o instituciones.</li>
+          <li>Ataques informáticos, denegación de servicio, ingeniería inversa, extracción masiva de datos (scraping), evasión del firewall (WAF) o acceso no autorizado a rutas administrativas.</li>
+        </ul>
+
+        <h3>6. Exclusión de Asesoría Profesional</h3>
+        <p>
+          Ninguna publicación, reflexión, transmisión de radio, contenido asistido por tecnología o interacción en Credo constituye asesoría legal, médica, psicológica, fiscal, financiera ni dictamen canónico vinculante. Cualquier decisión personal, patrimonial, médica o jurídica tomada por el usuario corre bajo su entera y exclusiva responsabilidad.
+        </p>
+
+        <h3>7. Disponibilidad del Servicio («Tal Cual») y Limitación de Responsabilidad</h3>
+        <p>
+          La Plataforma se proporciona <strong>«TAL CUAL»</strong> y <strong>«SEGÚN DISPONIBILIDAD»</strong>, sin garantías expresas ni implícitas de funcionamiento ininterrumpido, ausencia total de errores técnicos, pérdida de datos por causas de fuerza mayor o continuidad indefinida.
+        </p>
+        <p>
+          En la máxima medida permitida por la legislación aplicable, el Operador, sus fundadores, administradores, desarrolladores y colaboradores no serán responsables por daños indirectos, incidentales, punitivos, lucro cesante, pérdida de ingresos o pérdida de información derivados del uso o imposibilidad de uso de Credo. En ningún caso la responsabilidad acumulada del Operador frente a un usuario excederá el monto total efectivamente pagado por dicho usuario a Credo durante los tres (3) meses inmediatamente anteriores al evento que origine el reclamo (o USD $0.00 en cuentas gratuitas).
+        </p>
+
+        <h3>8. Cláusula de Indemnidad (Indemnification)</h3>
+        <p>
+          El usuario se obliga a defender, indemnizar y mantener completamente indemne al Operador, sus propietarios, directivos, desarrolladores y aliados tecnológicos frente a cualquier reclamación, demanda, denuncia, sanción, multa, indemnización, costas y honorarios de abogados interpuestos por terceros o autoridades que deriven de: (a) el contenido publicado o transmitido por el usuario; (b) la falsedad en su verificación de identidad; (c) sus campañas publicitarias o actividades comerciales en Studio; o (d) cualquier infracción de estos Términos o de las leyes aplicables.
+        </p>
+
+        <h3>9. Cooperación con Autoridades y Medidas de Seguridad</h3>
+        <p>
+          Credo mantiene registros técnicos de seguridad (direcciones IP, registros de auditoría, aceptación de términos y eventos de firewall) para proteger a la comunidad. Cuando exista una orden judicial válida o requerimiento formal de una autoridad competente conforme a la ley, el Operador podrá preservar y entregar la información estrictamente exigida por ley.
+        </p>
+
+        <h3>10. Modificaciones, Ley Aplicable y Jurisdicción</h3>
+        <p>
+          El Operador podrá actualizar estos Términos en cualquier momento publicando la nueva versión en esta página. El uso continuado tras la publicación implica su aceptación. Estos Términos se rigen por las leyes de la <strong>República Dominicana</strong>, sin perjuicio de las normas imperativas de protección al consumidor que resulten aplicables en la jurisdicción del usuario. Cualquier controversia deberá intentarse resolver primero de buena fe mediante notificación escrita al contacto legal; de no lograrse acuerdo, se someterá a los tribunales competentes de Santo Domingo, República Dominicana.
+        </p>
+      </article>
+
+      <!-- =============================================================== -->
+      <!-- 2. POLÍTICA DE PRIVACIDAD, PROTECCIÓN DE DATOS Y BIOMETRÍA      -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-privacidad" role="tabpanel" aria-labelledby="tab-privacidad" hidden>
+        <h2>Política de Privacidad, Protección de Datos y Biometría</h2>
+        <p class="doc-lead">
+          En Credo tratamos sus datos personales con estricto apego a la <strong>Ley núm. 172-13 sobre Protección de Datos de Carácter Personal de la República Dominicana</strong> y estándares internacionales de privacidad y seguridad (GDPR / Google Play / App Store).
+        </p>
+
+        <div class="summary-grid">
+          <div class="summary-tile">
+            <strong>Cero bases gubernamentales externas</strong>
+            <span>Su documento y selfie se verifican localmente en el servidor privado de Credo, sin consultar APIs externas ni vender sus datos.</span>
+          </div>
+          <div class="summary-tile">
+            <strong>Cifrado AES-256-GCM y HMAC</strong>
+            <span>El número de documento y el vector biométrico se almacenan cifrados y con hash criptográfico no reversible.</span>
+          </div>
+          <div class="summary-tile">
+            <strong>Sin almacenamiento de tarjetas</strong>
+            <span>Todos los pagos son procesados directamente por PayPal bajo estándares PCI-DSS.</span>
+          </div>
+        </div>
+
+        <h3>1. Datos que Recopilamos</h3>
+        <ul>
+          <li><strong>Datos de cuenta y perfil:</strong> nombre completo, nombre de usuario, correo electrónico, número telefónico, país, idioma preferido, fotografía de perfil, biografía y, en cuentas del clero/instituciones, cargo o parroquia.</li>
+          <li><strong>Datos de verificación de identidad y biometría (con consentimiento expreso):</strong> fotografía frontal del documento de identidad seleccionado por país, texto extraído mediante OCR local, fotografía tipo selfie para comprobación de titularidad, vector facial matemático (embedding 128-D cifrado con AES-256-GCM) y porcentaje de similitud biométrica.</li>
+          <li><strong>Datos de seguridad y auditoría:</strong> dirección IP, agente de navegador, registros de inicio de sesión, eventos de protección WAF y prueba de aceptación de Términos y Condiciones (versión, fecha e IP).</li>
+          <li><strong>Datos de facturación y suscripciones:</strong> identificador de orden/suscripción de PayPal, plan contratado, monto y estado del pago. <strong>Credo nunca recibe ni almacena números completos de tarjetas de crédito/débito ni códigos CVV.</strong></li>
+          <li><strong>Contenido voluntario del usuario:</strong> publicaciones, comentarios, audios, videos, intenciones de oración, mensajes y campañas publicitarias creadas en Studio.</li>
+        </ul>
+
+        <h3>2. Finalidad del Tratamiento</h3>
+        <ul>
+          <li>Autenticar identidades reales, impedir registros duplicados, bots y suplantación de personas o ministros religiosos.</li>
+          <li>Prestar las funciones sociales, de radio en vivo, oración, notificaciones y mensajería de Credo.</li>
+          <li>Gestionar suscripciones Credo One, campañas en Credo One Studio y soporte al usuario.</li>
+          <li>Prevenir fraudes, abusos, ataques informáticos y cumplir obligaciones legales válidas.</li>
+        </ul>
+
+        <h3>3. Procesamiento Local de Documentos y Datos Biométricos</h3>
+        <p>
+          La lectura óptica (OCR) y la comparación facial entre la fotografía del documento y la selfie se realizan <strong>exclusivamente en la infraestructura privada de Credo</strong> mediante modelos locales (OpenCV / Tesseract / ONNX), sin transferir sus imágenes biométricas a proveedores externos de identidad ni bases de datos públicas de terceros.
+        </p>
+        <p>
+          Las imágenes de documentos y selfies se almacenan en una bóveda privada de base de datos con acceso restringido exclusivamente a administradores autorizados con autenticación multifactor (2FA TOTP) para auditoría antifraude o revisión manual solicitada por el usuario, y nunca son visibles públicamente ni indexables por buscadores.
+        </p>
+
+        <h3>4. Terceros y Proveedores de Infraestructura</h3>
+        <p>Credo no vende ni alquila datos personales a terceros. Solo interactúa con proveedores técnicos esenciales bajo acuerdos de seguridad:</p>
+        <ul>
+          <li><strong>PayPal:</strong> procesamiento seguro de pagos y suscripciones digitales.</li>
+          <li><strong>Cloudflare:</strong> seguridad perimetral, cifrado TLS y mitigación de ataques DDoS.</li>
+          <li><strong>Infraestructura de alojamiento y almacenamiento de medios (Hostinger VPS / InterServer):</strong> operación del servidor, base de datos y entrega de archivos multimedia públicos subidos a publicaciones.</li>
+        </ul>
+
+        <h3>5. Conservación y Eliminación de Datos (Derechos ARCO)</h3>
+        <p>
+          Conservamos sus datos mientras mantenga su cuenta activa o durante el plazo estrictamente necesario para prevención de fraude, cumplimiento fiscal/contable o atención de requerimientos legales. Usted tiene derecho en cualquier momento a:
+        </p>
+        <ul>
+          <li><strong>Acceder</strong> a los datos personales registrados en su cuenta.</li>
+          <li><strong>Rectificar</strong> información inexacta o desactualizada.</li>
+          <li><strong>Cancelar o solicitar la eliminación definitiva</strong> de su cuenta, fotografías de documento, selfie y vectores biométricos (sujeto únicamente a los registros mínimos que la ley obligue a preservar por transacciones financieras o investigaciones legales en curso).</li>
+          <li><strong>Revocar su consentimiento</strong> dejando de utilizar la plataforma y solicitando la baja de su cuenta.</li>
+        </ul>
+        <p>
+          Para ejercer cualquiera de estos derechos o solicitar la eliminación completa de su cuenta y datos biométricos, escriba a <a href="mailto:privacidad@credoapp.tech">privacidad@credoapp.tech</a> desde el correo registrado en su cuenta. Responderemos en un plazo máximo de quince (15) días hábiles.
+        </p>
+
+        <h3>6. Cookies y Almacenamiento Local</h3>
+        <p>
+          Utilizamos almacenamiento local del navegador (<code>localStorage</code> / cookies técnicas <code>HttpOnly</code>) estrictamente necesarios para mantener su sesión iniciada, recordar preferencias de tema/idioma, habilitar el funcionamiento offline de la PWA y proteger sesiones administrativas. No vendemos perfiles de rastreo publicitario a corredores de datos externos.
+        </p>
+
+        <h3>7. Privacidad de Menores</h3>
+        <p>
+          Credo no recopila intencionadamente datos personales de menores de 14 años (o la edad mínima digital vigente en su país) sin consentimiento verificable de sus padres o tutores. Si usted es padre/tutor y considera que un menor ha proporcionado datos sin autorización, contáctenos de inmediato en <a href="mailto:privacidad@credoapp.tech">privacidad@credoapp.tech</a> para su eliminación prioritaria.
+        </p>
+      </article>
+
+      <!-- =============================================================== -->
+      <!-- 3. POLÍTICA DE PAGOS, SUSCRIPCIONES Y REEMBOLSOS                -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-reembolsos" role="tabpanel" aria-labelledby="tab-reembolsos" hidden>
+        <h2>Política de Pagos, Suscripciones Credo One, Studio y Reembolsos</h2>
+        <p class="doc-lead">
+          Condiciones económicas aplicables a todas las compras, suscripciones recurrentes, campañas promocionales y contrataciones corporativas realizadas en Credo.
+        </p>
+
+        <h3>1. Procesamiento de Pagos y Moneda</h3>
+        <p>
+          Todos los precios se expresan en Dólares Estadounidenses (USD) salvo indicación distinta. Los pagos en línea se procesan a través de <strong>PayPal</strong> (saldo PayPal, tarjetas de débito/crédito, Pay Later y billeteras compatibles). Al confirmar un pago, usted acepta igualmente los términos de servicio de PayPal y autoriza el cargo correspondiente.
+        </p>
+
+        <h3>2. Suscripciones Recurrentes (Credo One) y Cancelación</h3>
+        <ul>
+          <li>Las suscripciones mensuales o anuales se renuevan automáticamente al cierre de cada período salvo que usted cancele antes de la fecha de renovación desde <strong>Credo One → Mi Plan y Movimientos → Cancelar plan</strong> o directamente desde su cuenta de PayPal.</li>
+          <li>Al cancelar una suscripción, no se generarán cargos futuros y conservará sus beneficios hasta el final del período ya abonado.</li>
+          <li>El Operador podrá ajustar tarifas futuras notificándolo con antelación razonable; los cambios nunca afectarán períodos ya pagados.</li>
+        </ul>
+
+        <h3>3. Campañas Patrocinadas en Credo One Studio</h3>
+        <ul>
+          <li>Las campañas se calculan en función del presupuesto diario y duración seleccionada para asignar un volumen objetivo de impresiones en el feed.</li>
+          <li><strong>Sin garantía de resultados comerciales:</strong> Credo garantiza la entrega técnica de impresiones conforme a la actividad orgánica de la red, pero <strong>no garantiza clics, ventas, donaciones ni retorno financiero específico</strong>.</li>
+          <li>El anunciante es el único responsable legal por la veracidad, licencias, derechos de autor y legalidad de los bienes, eventos o servicios promocionados. Credo podrá pausar o rechazar campañas que infrinjan las Normas de Comunidad.</li>
+        </ul>
+
+        <h3>4. Política de Reembolsos y Disputas</h3>
+        <p>
+          Por tratarse de servicios digitales de activación inmediata y espacios publicitarios consumidos en tiempo real, los pagos completados <strong>no son reembolsables</strong>, excepto en los siguientes casos comprobables:
+        </p>
+        <ul>
+          <li>Cargo duplicado accidental por fallo técnico de la pasarela.</li>
+          <li>Fallo técnico atribuible exclusivamente a Credo que haya impedido activar el plan o entregar una campaña pagada sin haberse consumido.</li>
+          <li>Derechos irrenunciables de desistimiento previstos por leyes imperativas de protección al consumidor aplicables al comprador.</li>
+        </ul>
+        <p>
+          Antes de abrir una disputa o contracargo (chargeback) bancario, el usuario se compromete a contactar a soporte en <a href="mailto:soporte@credoapp.tech">soporte@credoapp.tech</a> indicando el ID de transacción de PayPal para una resolución ágil en un máximo de 7 días hábiles. Los contracargos fraudulentos o abusivos conllevan la suspensión permanente de la cuenta.
+        </p>
+      </article>
+
+      <!-- =============================================================== -->
+      <!-- 4. NORMAS DE COMUNIDAD Y AVISO LEGAL                            -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-comunidad" role="tabpanel" aria-labelledby="tab-comunidad" hidden>
+        <h2>Normas de Comunidad, Moderación y Aviso Legal</h2>
+        <p class="doc-lead">
+          Reglas de convivencia, propiedad intelectual y canales de denuncia para mantener a Credo como un espacio seguro, auténtico y respetuoso.
+        </p>
+
+        <h3>1. Principios de Convivencia y Autenticidad</h3>
+        <ul>
+          <li><strong>Identidad real:</strong> una persona, una cuenta verificada. No se permiten granjas de bots, cuentas clonadas ni suplantación de sacerdotes, religiosos o parroquias.</li>
+          <li><strong>Respeto y caridad:</strong> está prohibido el discurso de odio, acoso, doxxing (publicación de datos privados ajenos sin permiso), violencia explícita o contenido sexual/pornográfico.</li>
+          <li><strong>Contenido del feed oficial:</strong> la publicación en el feed curado pastoral está reservada exclusivamente a clero e instituciones verificadas; los fieles laicos participan mediante reacciones, comentarios, guardados, comunidad e intenciones de oración.</li>
+        </ul>
+
+        <h3>2. Propiedad Intelectual y Notificaciones de Retiro (DMCA / Derecho de Autor)</h3>
+        <p>
+          El usuario conserva la titularidad de los contenidos originales que suba, pero otorga a Credo una licencia no exclusiva, mundial y gratuita únicamente para alojarlos, reproducirlos, comprimirlos y mostrarlos dentro de la Plataforma. Si usted considera que algún contenido infringe sus derechos de autor o marca, envíe una notificación detallada a <a href="mailto:legal@credoapp.tech">legal@credoapp.tech</a> con enlace exacto y prueba de titularidad para su revisión y retiro oportuno.
+        </p>
+
+        <h3>3. Derechos sobre la Plataforma</h3>
+        <p>
+          El código fuente, diseño visual, arquitectura, logotipos, nombre «Credo» y «Credo One» pertenecen a sus titulares legítimos y están protegidos por leyes de propiedad intelectual. Queda prohibida su copia, redistribución o explotación comercial sin autorización escrita.
+        </p>
+
+        <h3>4. Contacto Legal, Privacidad y Denuncias</h3>
+        <ul>
+          <li><strong>Asuntos legales y requerimientos:</strong> <a href="mailto:legal@credoapp.tech">legal@credoapp.tech</a></li>
+          <li><strong>Privacidad, datos y eliminación de cuenta:</strong> <a href="mailto:privacidad@credoapp.tech">privacidad@credoapp.tech</a></li>
+          <li><strong>Soporte y facturación:</strong> <a href="mailto:soporte@credoapp.tech">soporte@credoapp.tech</a></li>
+          <li><strong>Sitio oficial:</strong> <a href="https://credoapp.tech">https://credoapp.tech</a></li>
+        </ul>
+      </article>
+
+      <footer class="footer-legal">
+        <span>© 2026 Credo · Todos los derechos reservados · Versión legal 2026-12-09.v1</span>
+        <div class="footer-links">
+          <a href="/terminos" data-jump-tab="terminos">Términos</a>
+          <a href="/privacidad" data-jump-tab="privacidad">Privacidad</a>
+          <a href="/reembolsos" data-jump-tab="reembolsos">Pagos y Reembolsos</a>
+          <a href="/comunidad" data-jump-tab="comunidad">Normas</a>
+        </div>
+      </footer>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const VALID = ['terminos', 'privacidad', 'reembolsos', 'comunidad'];
+      const PATH_MAP = {
+        '/terminos': 'terminos',
+        '/terms': 'terminos',
+        '/terminos-y-condiciones': 'terminos',
+        '/privacidad': 'privacidad',
+        '/privacy': 'privacidad',
+        '/politica-de-privacidad': 'privacidad',
+        '/reembolsos': 'reembolsos',
+        '/refunds': 'reembolsos',
+        '/pagos': 'reembolsos',
+        '/comunidad': 'comunidad',
+        '/normas': 'comunidad',
+      };
+
+      function resolveInitialTab() {
+        const p = location.pathname.replace(/\/+$/, '').toLowerCase();
+        if (PATH_MAP[p]) return PATH_MAP[p];
+        const h = (location.hash || '').replace(/^#/, '').toLowerCase();
+        if (VALID.includes(h)) return h;
+        const q = new URLSearchParams(location.search).get('doc');
+        if (q && VALID.includes(q.toLowerCase())) return q.toLowerCase();
+        return 'privacidad';
+      }
+
+      function activate(tab, pushUrl) {
+        if (!VALID.includes(tab)) tab = 'terminos';
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          const on = b.dataset.tab === tab;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('.doc-panel').forEach((p) => {
+          p.hidden = p.id !== 'panel-' + tab;
+        });
+        const titles = {
+          terminos: 'Términos y Condiciones — Credo',
+          privacidad: 'Política de Privacidad y Biometría — Credo',
+          reembolsos: 'Política de Pagos y Reembolsos — Credo',
+          comunidad: 'Normas de Comunidad y Aviso Legal — Credo',
+        };
+        document.title = titles[tab] || 'Centro Legal — Credo';
+        if (pushUrl && history.replaceState) {
+          history.replaceState(null, '', '/' + tab);
+        }
+      }
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activate(btn.dataset.tab, true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      document.querySelectorAll('[data-jump-tab]').forEach((lnk) => {
+        lnk.addEventListener('click', (e) => {
+          e.preventDefault();
+          activate(lnk.dataset.jumpTab, true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      activate(resolveInitialTab(), false);
+    })();
+  </script>
+</body>
+</html>

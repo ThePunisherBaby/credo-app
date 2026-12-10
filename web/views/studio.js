@@ -299,6 +299,16 @@ export async function mount({ root, app, signal, params }) {
           </div>
         </div>
 
+        <div class="credo-legal-box">
+          <label class="credo-legal-check">
+            <input type="checkbox" id="campPayTerms" />
+            <span>
+              Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la
+              <a href="/reembolsos" target="_blank" rel="noopener noreferrer">Política de Pagos y Publicidad</a>, y asumo responsabilidad exclusiva por la legalidad del contenido de esta campaña.
+            </span>
+          </label>
+        </div>
+
         <div id="campPayStatus" class="co-pp-status" hidden></div>
         <div id="campPayErr" class="co-inline-error" hidden role="alert"></div>
 
@@ -337,9 +347,15 @@ export async function mount({ root, app, signal, params }) {
     mainEl.querySelector('#campPayBackBtn')?.addEventListener('click', () => renderStudio());
 
     const createCampaignOrder = async () => {
+      const termsCb = mainEl.querySelector('#campPayTerms');
+      if (termsCb && !termsCb.checked) {
+        setErr('Debes aceptar los Términos y Condiciones y la Política de Pagos antes de iniciar el pago de la campaña.');
+        termsCb.focus();
+        throw new Error('Debes aceptar los Términos y Condiciones antes de pagar.');
+      }
       const res = await app.api(`/api/v1/studio/campaigns/${campaign.id}/paypal-order`, {
         method: 'POST',
-        body: { org_id: org.id },
+        body: { org_id: org.id, terms_accepted: true },
       });
       currentOrderId = res.order_id || res.orderId;
       cachedApproveUrl = res.approve_url || '';

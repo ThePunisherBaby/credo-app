@@ -396,11 +396,15 @@ router.get('/paypal/client-token', optionalAuth, async (req, res) => {
 router.post('/paypal/orders', requireAuth, async (req, res) => {
   try {
     const { getSetting } = require('../services/systemState');
+    const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
     if (getSetting('pause_paypal_checkout')?.enabled) {
       return res.status(503).json({
         error: 'PAYPAL_PAUSED',
         message: 'Los pagos con PayPal están pausados temporalmente por administración.',
       });
+    }
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Reembolsos antes de realizar tu compra.')) {
+      return;
     }
     const {
       plan_sku,
@@ -409,6 +413,14 @@ router.post('/paypal/orders', requireAuth, async (req, res) => {
       payment_source = 'auto',
       organization_name = '',
     } = req.body || {};
+
+    await recordLegalAcceptance({
+      req,
+      userId: req.user?.id,
+      email: req.user?.email || '',
+      actionType: 'credo_one_order',
+      metadata: { plan_sku, billing_cycle },
+    });
 
     if (!plan_sku) {
       return res.status(400).json({ error: 'plan_sku es requerido' });
@@ -567,17 +579,29 @@ router.post('/paypal/orders/:orderId/capture', requireAuth, async (req, res) => 
 router.post('/paypal/subscriptions', requireAuth, async (req, res) => {
   try {
     const { getSetting } = require('../services/systemState');
+    const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
     if (getSetting('pause_paypal_checkout')?.enabled) {
       return res.status(503).json({
         error: 'PAYPAL_PAUSED',
         message: 'Los pagos con PayPal están pausados temporalmente por administración.',
       });
     }
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Reembolsos antes de activar tu suscripción.')) {
+      return;
+    }
     const {
       plan_sku,
       billing_cycle = 'monthly',
       organization_name = '',
     } = req.body || {};
+
+    await recordLegalAcceptance({
+      req,
+      userId: req.user?.id,
+      email: req.user?.email || '',
+      actionType: 'credo_one_subscription',
+      metadata: { plan_sku, billing_cycle },
+    });
 
     if (!plan_sku) {
       return res.status(400).json({ error: 'plan_sku es requerido' });
@@ -944,6 +968,14 @@ router.post('/subscriptions/cancel', requireAuth, async (req, res) => {
       });
     }
     const entitlements = await reconcileUserEntitlements(req.user.id);
+    const { recordLegalAcceptance } = require('../services/legalConsent');
+    await recordLegalAcceptance({
+      req,
+      userId: req.user.id,
+      email: req.user.email || '',
+      actionType: 'subscription_cancel',
+      metadata: { subscription_id: sub.id, reason },
+    });
     return res.json({ cancelled: true, entitlements });
   } catch (err) {
     console.error('[credo-one/cancel]', err);
@@ -979,6 +1011,11 @@ router.post('/enterprise-leads', optionalAuth, async (req, res) => {
       return res.status(400).json({ error: 'Ingresa un correo corporativo válido.' });
     }
 
+    const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para enviar tu solicitud corporativa.')) {
+      return;
+    }
+
     const { rows } = await pool.query(
       `INSERT INTO enterprise_leads (
          user_id, company_name, tax_id, contact_name, contact_role,
@@ -996,6 +1033,13 @@ router.post('/enterprise-leads', optionalAuth, async (req, res) => {
         cleanGoal.slice(0, 1000),
       ]
     );
+    await recordLegalAcceptance({
+      req,
+      userId: req.user?.id || null,
+      email: cleanEmail,
+      actionType: 'enterprise_lead',
+      metadata: { lead_id: rows[0]?.id, company: cleanCompany.slice(0, 100) },
+    });
 
     const waText = [
       `Hola equipo de Ventas Corporativas Credo One Enterprise (#${rows[0].id})`,

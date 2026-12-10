@@ -68,7 +68,39 @@ export async function mount({ root, app }) {
       </div>
     ` : ''}
 
-    <p class="t-caption" style="text-align:center;padding:8px 0">Credo · Plataforma Católica Universal</p>
+    <div class="t-caption" style="font-weight:700;letter-spacing:0.06em;text-transform:uppercase;padding:4px 6px 6px;color:var(--label-2)">Legal y Privacidad</div>
+    <div class="ios-list">
+      <a class="ios-row ios-row--link" href="/terminos" target="_blank" rel="noopener noreferrer">
+        <div>
+          <div class="ios-row-label">Términos y Condiciones</div>
+          <div class="ios-row-sub">Condiciones de uso, responsabilidad y jurisdicción</div>
+        </div>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--label-3);flex-shrink:0" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </a>
+      <a class="ios-row ios-row--link" href="/privacidad" target="_blank" rel="noopener noreferrer">
+        <div>
+          <div class="ios-row-label">Política de Privacidad y Biometría</div>
+          <div class="ios-row-sub">Protección de datos, verificación de identidad y derechos ARCO</div>
+        </div>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--label-3);flex-shrink:0" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </a>
+      <a class="ios-row ios-row--link" href="/reembolsos" target="_blank" rel="noopener noreferrer">
+        <div>
+          <div class="ios-row-label">Política de Pagos y Reembolsos</div>
+          <div class="ios-row-sub">Credo One, renovaciones, cancelaciones y campañas Studio</div>
+        </div>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--label-3);flex-shrink:0" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </a>
+      <a class="ios-row ios-row--link" href="/comunidad" target="_blank" rel="noopener noreferrer">
+        <div>
+          <div class="ios-row-label">Normas de Comunidad y Aviso Legal</div>
+          <div class="ios-row-sub">Convivencia, denuncias de contenido y exención editorial</div>
+        </div>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--label-3);flex-shrink:0" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </a>
+    </div>
+
+    <p class="t-caption" style="text-align:center;padding:8px 0">Credo · Plataforma Católica Universal · <a href="/legal" target="_blank" rel="noopener noreferrer" style="color:var(--label-2);text-decoration:underline">Centro Legal</a></p>
   `;
 
   root.querySelectorAll('#themePicker .seg-tab').forEach((btn) => {

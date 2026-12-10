@@ -33,10 +33,11 @@
       "mrzSupported": true,
       "mold": {
         "headerText": "REPÚBLICA DOMINICANA · CÉDULA JCE",
-        "instruction": "Coloca el frente de tu cédula dentro del molde, con el rostro a la izquierda y el número arriba.",
-        "photoBox": { "x": 0.03, "y": 0.20, "w": 0.30, "h": 0.56 },
-        "idNumberBox": { "x": 0.30, "y": 0.12, "w": 0.62, "h": 0.20 },
-        "nameBox": { "x": 0.03, "y": 0.68, "w": 0.82, "h": 0.29 },
+        "instruction": "Encuadra el frente completo de tu cédula dominicana (nueva o anterior) con buena luz.",
+        "photoBox": { "x": 0.06, "y": 0.22, "w": 0.32, "h": 0.54 },
+        "idNumberBox": { "x": 0.36, "y": 0.14, "w": 0.54, "h": 0.22 },
+        "nameBox": { "x": 0.37, "y": 0.34, "w": 0.52, "h": 0.30 },
+        "altNameBox": { "x": 0.03, "y": 0.68, "w": 0.78, "h": 0.26 },
         "mrzBox": null
       },
       "idNumber": {
@@ -63,6 +64,9 @@
           "JCE"
         ],
         "bonusKeywords": [
+          "NUMERO DE CEDULA",
+          "NOMBRES",
+          "APELLIDOS",
           "LUGAR DE NACIMIENTO",
           "FECHA DE NACIMIENTO",
           "NACIONALIDAD",
@@ -70,6 +74,7 @@
           "SANGRE",
           "ESTADO CIVIL",
           "OCUPACION",
+          "VIGENCIA HASTA",
           "FECHA DE EXPIRACION",
           "DOMINICANO",
           "SANTO DOMINGO",
@@ -83,15 +88,22 @@
         "givenNameLabels": ["NOMBRES", "NOMBRE"],
         "surnameLabels": ["APELLIDOS", "APELLIDO"],
         "fullNameLabels": ["NOMBRE COMPLETO"],
+        "stopAnchors": [
+          "DOMINICANA", "DOMINICANO", "NACIONALIDAD", "ESTADO CIVIL", "SEXO", "SANGRE",
+          "FECHA DE NACIMIENTO", "LUGAR DE NACIMIENTO", "VIGENCIA", "EXPIRACION",
+          "OCUPACION", "ESTUDIANTE", "SOLTERO", "SOLTERA", "CASADO", "CASADA", "SANTO DOMINGO"
+        ],
         "stopWords": [
           "DOMINICANO", "DOMINICANA", "JCE", "SANTO", "DOMINGO", "DISTRITO", "NACIONAL",
+          "ESTE", "OESTE", "NORTE", "SUR", "RD", "RO", "HASTA", "VIGENCIA", "MIGRAR",
+          "HOMES", "SANTC", "SOL", "SAT", "SE", "SEE", "AV", "NS", "YE", "AR", "LA",
           "SANTIAGO", "VEGA", "ROMANA", "CRISTOBAL", "PEDRO", "MACORIS", "FRANCISCO",
           "PUERTO", "PLATA", "HIGUEY", "BANI", "AZUA", "BARAHONA", "MOCA", "BONAO",
           "COTUI", "MAO", "DAJABON", "MONTECRISTI", "SAMANA", "NAGUA", "NEYBA", "JIMANI",
-          "COMENDADOR", "PEDERNALES", "HATO", "MAYOR", "SEIBO", "MONTE", "PLATA", "OCOA",
+          "COMENDADOR", "PEDERNALES", "HATO", "MAYOR", "SEIBO", "MONTE", "OCOA",
           "ESTUDIANTE", "EMPLEADO", "PRIVADO", "PUBLICO", "INGENIERO", "DOCTOR", "ABOGADO",
           "CONTADOR", "ARQUITECTO", "TECNICO", "CHOFER", "AMA", "CASA", "NINGUNA", "OTRA",
-          "POS", "NEG", "POSITIVO", "NEGATIVO"
+          "POS", "NEG", "POSITIVO", "NEGATIVO", "IDENTID"
         ]
       }
     },

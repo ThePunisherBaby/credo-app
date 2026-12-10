@@ -5,7 +5,7 @@ import { detectLocale, getDict } from './i18n.js?v=23';
 import { attachDismissableSheet, createSpringPill, attachSpringPress, attachSegSpringPills } from './springs.mjs?v=23';
 import { enhanceLiquidGlass } from './glass.js?v=23';
 import { audioEngine } from './audio-engine.js?v=23';
-import { createCredoOneController } from './credo-one-sheet.js?v=49';
+import { createCredoOneController } from './credo-one-sheet.js?v=58';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -409,10 +409,10 @@ class CredoApp {
         }
       });
       // Preload core ES view modules silently so dock switching never waits for JS parsing
-      import('./views/explore.js?v=25').catch(() => {});
+      import('./views/explore.js?v=44').catch(() => {});
       import('./views/prayer.js?v=23').catch(() => {});
-      import('./views/profile.js?v=36').catch(() => {});
-      import('./views/vids.js?v=42').catch(() => {});
+      import('./views/profile.js?v=45').catch(() => {});
+      import('./views/vids.js?v=43').catch(() => {});
     };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(warm, { timeout: 900 });
@@ -1231,12 +1231,12 @@ class CredoApp {
     let mod;
     try {
       if (route === 'feed') mod = await import('./views/feed.js?v=46');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=49');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=58');
       else if (route === 'vids') mod = await import('./views/vids.js?v=43');
       else if (route === 'explore') mod = await import('./views/explore.js?v=44');
       else if (route === 'prayer') mod = await import('./views/prayer.js?v=23');
       else if (route === 'user') mod = await import('./views/parishes.js?v=43');
-      else if (route === 'settings') mod = await import('./views/settings.js?v=45');
+      else if (route === 'settings') mod = await import('./views/settings.js?v=59');
       else if (route === 'profile') mod = await import('./views/profile.js?v=45');
       else mod = await import('./views/feed.js?v=46');
     } catch (err) {
@@ -1927,22 +1927,32 @@ class CredoApp {
     let roleKind = 'lay'; // 'lay' | 'clergy'
     let activeStream = null;
 
+    // Animated minimalist inline SVG icons (zero emojis)
+    const SVG = {
+      camera: `<svg class="auth-svg auth-svg--cam" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle class="svg-lens" cx="12" cy="13" r="4"/></svg>`,
+      cameraLg: `<svg class="auth-svg auth-svg--cam-lg" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle class="svg-lens" cx="12" cy="13" r="4"/></svg>`,
+      upload: `<svg class="auth-svg auth-svg--upload" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline class="svg-arrow" points="17 8 12 3 7 8"/><line class="svg-arrow" x1="12" y1="3" x2="12" y2="15"/></svg>`,
+      faceId: `<svg class="auth-svg auth-svg--face" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="9" cy="10" r="0.8" fill="currentColor"/><circle cx="15" cy="10" r="0.8" fill="currentColor"/><path class="svg-smile" d="M9.5 15a3.5 3.5 0 0 0 5 0"/></svg>`,
+      lock: `<svg class="auth-svg auth-svg--lock" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path class="svg-shackle" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+      shieldOk: `<svg class="auth-svg auth-svg--ok" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline class="svg-check-path" points="9 12 11 14 15 10"/></svg>`,
+      check: `<svg class="auth-svg auth-svg--check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline class="svg-check-path" points="20 6 9 17 4 12"/></svg>`,
+      cross: `<svg class="auth-svg auth-svg--err" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+      alert: `<svg class="auth-svg auth-svg--alert" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+      spinner: `<svg class="auth-svg auth-svg--spin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`,
+      shutter: `<svg class="auth-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>`,
+    };
+
     // Fallback catalog if /api/v1/auth/id-templates hasn't resolved yet
     let idCatalog = this._idTemplatesCache || {
       default_country: 'DO',
       countries: [
         {
           code: 'DO',
-          flag: '🇩🇴',
           name: 'República Dominicana',
-          document_name: 'Cédula de Identidad y Electoral',
+          document_name: 'Cédula',
           card_aspect_ratio: 1.586,
           mold: {
-            headerText: 'REPÚBLICA DOMINICANA · CÉDULA JCE',
-            instruction: 'Coloca el frente de tu cédula dentro del molde, con el rostro a la izquierda y el número arriba.',
-            photoBox: { x: 0.03, y: 0.20, w: 0.30, h: 0.56 },
-            idNumberBox: { x: 0.30, y: 0.12, w: 0.62, h: 0.20 },
-            nameBox: { x: 0.03, y: 0.68, w: 0.82, h: 0.29 },
+            instruction: 'Selecciona tu país, encuadra el frente de tu documento y toma la foto.',
           },
           id_number: { label: 'Número de Cédula', placeholder: '000-0000000-0' },
         },
@@ -1970,28 +1980,14 @@ class CredoApp {
     const getSelectedTemplate = () =>
       (idCatalog.countries || []).find((c) => c.code === selectedCountry) || idCatalog.countries?.[0] || null;
 
-    const buildMoldOverlayHtml = (tpl) => {
-      const m = tpl?.mold || {};
-      const pb = m.photoBox;
-      const nb = m.idNumberBox;
-      const nm = m.nameBox;
-      const mb = m.mrzBox;
-      const boxStyle = (b) =>
-        b ? `left:${(b.x * 100).toFixed(1)}%;top:${(b.y * 100).toFixed(1)}%;width:${(b.w * 100).toFixed(1)}%;height:${(b.h * 100).toFixed(1)}%` : '';
-      return `
-        <div class="id-mold-stage" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
-          <div class="id-mold-corner tl"></div>
-          <div class="id-mold-corner tr"></div>
-          <div class="id-mold-corner bl"></div>
-          <div class="id-mold-corner br"></div>
-          <div class="id-mold-header">${this.esc(m.headerText || `${tpl?.name || 'DOCUMENTO'} · MOLDE OFICIAL`)}</div>
-          ${pb ? `<div class="id-mold-zone id-mold-zone--photo" style="${boxStyle(pb)}"><span>Foto</span></div>` : ''}
-          ${nb ? `<div class="id-mold-zone id-mold-zone--num" style="${boxStyle(nb)}"><span>Número ID</span></div>` : ''}
-          ${nm ? `<div class="id-mold-zone id-mold-zone--name" style="${boxStyle(nm)}"><span>Nombre completo</span></div>` : ''}
-          ${mb ? `<div class="id-mold-zone id-mold-zone--mrz" style="${boxStyle(mb)}"><span>Zona MRZ &lt;&lt;&lt;</span></div>` : ''}
-        </div>
-      `;
-    };
+    const buildCountryOptionsHtml = (countries, currentCode) =>
+      `<option value="AUTO"${currentCode === 'AUTO' ? ' selected' : ''}>Auto · Detectar país</option>` +
+      (countries || [])
+        .map((c) => {
+          const lbl = c.code === 'PASSPORT' ? 'Pasaporte Internacional' : `${c.name} (${c.code})`;
+          return `<option value="${this.esc(c.code)}"${c.code === currentCode ? ' selected' : ''}>${this.esc(lbl)}</option>`;
+        })
+        .join('');
 
     const linkAriaError = (input, errorId, show) => {
       if (!input) return;
@@ -2008,7 +2004,7 @@ class CredoApp {
       stopCamera();
       container.innerHTML = `
         <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:12px 4px">
-          <div style="width:54px;height:54px;border-radius:50%;background:rgba(48,209,88,0.15);color:#30D158;display:grid;place-items:center;font-size:1.5rem;font-weight:900">✓</div>
+          <div style="width:54px;height:54px;border-radius:50%;background:rgba(48,209,88,0.15);color:#30D158;display:grid;place-items:center">${SVG.shieldOk}</div>
           <h3 style="margin:0;font-size:1.08rem">Solicitud enviada a revisión</h3>
           <p style="margin:0;font-size:0.86rem;line-height:1.48;color:var(--label-2)">${this.esc(msg || 'Tu solicitud fue recibida en el panel administrativo de Credo. Una vez confirmada tu identidad podrás iniciar sesión con tu correo y contraseña.')}</p>
           <button type="button" class="btn btn-gold btn-block" id="${uidPrefix}BackLoginBtn">Ir a Iniciar sesión</button>
@@ -2047,13 +2043,16 @@ class CredoApp {
             </div>
             <div id="${uidPrefix}LogErr" class="claim-form-err" hidden role="alert"></div>
             <button type="submit" class="btn btn-gold btn-block" id="${uidPrefix}LogSubmit">${this.esc(d.profile.signIn)}</button>
+            <p class="credo-legal-footer">
+              Al continuar aceptas nuestros <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a>.
+            </p>
           </form>
         ` : `
-          <form id="${uidPrefix}RegForm" style="display:flex;flex-direction:column;gap:11px" novalidate>
+          <form id="${uidPrefix}RegForm" class="credo-reg-form" novalidate>
             <div class="reg-role-cards" role="group" aria-label="Tipo de registro">
               <button type="button" class="reg-role-btn" data-rkind="lay" aria-pressed="${!isClergy}">
                 <strong>Fiel Laico</strong>
-                <small>Verificación con foto de ID + selfie</small>
+                <small>Verificación con documento y selfie</small>
               </button>
               <button type="button" class="reg-role-btn" data-rkind="clergy" aria-pressed="${isClergy}">
                 <strong>Clero / Consagrados</strong>
@@ -2079,54 +2078,57 @@ class CredoApp {
               </div>
               <div class="field">
                 <label for="${uidPrefix}RegOffice">Parroquia, Diócesis o Congregación</label>
-                <input id="${uidPrefix}RegOffice" name="current_office_title" type="text" required placeholder="Ej. Parroquia San Juan Bautista · Santo Domingo" />
+                <input id="${uidPrefix}RegOffice" name="current_office_title" type="text" required placeholder="Ej. Parroquia San Juan Bautista" />
               </div>
             ` : '<input type="hidden" name="ecclesiastical_rank" value="lay" />'}
 
-            <!-- STEP 1: COUNTRY JSON MOLD + ID PHOTO SCAN -->
+            <!-- STEP 1: COUNTRY SELECTOR + MINIMALIST CAMERA VIEWFINDER -->
             <div class="id-step-card" id="${uidPrefix}IdStepCard">
               <div class="id-step-head">
                 <span class="id-step-num" id="${uidPrefix}Step1Badge">1</span>
                 <div>
-                  <div class="id-step-title">Foto de tu documento de identidad</div>
-                  <div class="id-step-sub" id="${uidPrefix}MoldInstr">${this.esc(tpl?.mold?.instruction || 'Selecciona tu país y fotografía tu cédula dentro del molde.')}</div>
+                  <div class="id-step-title">Documento de identidad</div>
+                  <div class="id-step-sub" id="${uidPrefix}MoldInstr">Selecciona tu país y fotografía el frente de tu documento.</div>
                 </div>
               </div>
 
               <div class="field" style="margin:0">
-                <label for="${uidPrefix}CountrySel">País del documento (molde oficial)</label>
-                <select id="${uidPrefix}CountrySel" name="country_code">
-                  <option value="AUTO"${selectedCountry === 'AUTO' ? ' selected' : ''}>🌐 Detectar país automáticamente</option>
-                  ${(idCatalog.countries || [])
-                    .map(
-                      (c) =>
-                        `<option value="${this.esc(c.code)}"${c.code === selectedCountry ? ' selected' : ''}>${this.esc(c.flag)} ${this.esc(c.name)} — ${this.esc(c.document_name)}</option>`
-                    )
-                    .join('')}
-                </select>
-              </div>
-
-              <div id="${uidPrefix}MoldPreviewWrap" class="id-mold-preview-wrap">
-                ${buildMoldOverlayHtml(tpl)}
-              </div>
-
-              <!-- Live Camera Container (ID Card with Country Mold Overlay) -->
-              <div id="${uidPrefix}IdCamBox" class="id-cam-box" hidden>
-                <div class="id-cam-viewport" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
-                  <video id="${uidPrefix}IdVideo" autoplay playsinline muted></video>
-                  <div class="id-cam-overlay" id="${uidPrefix}IdCamOverlay">${buildMoldOverlayHtml(tpl)}</div>
-                </div>
-                <div class="id-cam-actions">
-                  <button type="button" class="btn btn-gold" id="${uidPrefix}IdCamSnapBtn">Capturar documento</button>
-                  <button type="button" class="btn-ghost-sm" id="${uidPrefix}IdCamCloseBtn">Cancelar</button>
+                <label for="${uidPrefix}CountrySel">País del documento</label>
+                <div class="credo-select-wrap">
+                  <select id="${uidPrefix}CountrySel" name="country_code" class="credo-select-clean">
+                    ${buildCountryOptionsHtml(idCatalog.countries, selectedCountry)}
+                  </select>
+                  <svg class="credo-select-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </div>
               </div>
 
-              <img id="${uidPrefix}IdPhotoPrev" class="cedula-ocr-preview" alt="Vista previa de documento" hidden />
+              <!-- Clean Minimalist Camera / Photo Frame (no overlapping boxes) -->
+              <div class="id-viewfinder" id="${uidPrefix}IdViewfinder" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
+                <div class="id-vf-corner tl" aria-hidden="true"></div>
+                <div class="id-vf-corner tr" aria-hidden="true"></div>
+                <div class="id-vf-corner bl" aria-hidden="true"></div>
+                <div class="id-vf-corner br" aria-hidden="true"></div>
+                <div class="id-vf-scanline" id="${uidPrefix}IdScanline" hidden aria-hidden="true"></div>
 
-              <div class="id-btn-row">
-                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}IdCamOpenBtn">📷 Cámara con molde</button>
-                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}IdUploadBtn">🖼 Subir foto</button>
+                <button type="button" class="id-vf-idle" id="${uidPrefix}IdVfIdle">
+                  <span class="id-vf-icon-ring">${SVG.cameraLg}</span>
+                  <span class="id-vf-label">Encuadra tu documento aquí</span>
+                </button>
+
+                <video id="${uidPrefix}IdVideo" class="id-vf-video" autoplay playsinline muted hidden></video>
+                <img id="${uidPrefix}IdPhotoPrev" class="id-vf-preview" alt="Vista previa de documento" hidden />
+              </div>
+
+              <!-- Active Camera Shutter Bar (shown only while live video is open) -->
+              <div class="id-cam-actions" id="${uidPrefix}IdCamBar" hidden>
+                <button type="button" class="btn btn-gold id-btn-inline" id="${uidPrefix}IdCamSnapBtn">${SVG.shutter}<span>Tomar foto</span></button>
+                <button type="button" class="btn-ghost-sm" id="${uidPrefix}IdCamCloseBtn">Cancelar</button>
+              </div>
+
+              <!-- Clean Action Buttons -->
+              <div class="id-btn-row" id="${uidPrefix}IdActionRow">
+                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}IdCamOpenBtn">${SVG.camera}<span>Foto</span></button>
+                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}IdUploadBtn">${SVG.upload}<span>Subir</span></button>
               </div>
               <input id="${uidPrefix}IdPhotoFile" type="file" accept="image/*" capture="environment" hidden />
 
@@ -2135,27 +2137,27 @@ class CredoApp {
               <div id="${uidPrefix}SuggestCountryWrap" hidden></div>
             </div>
 
-            <!-- STEP 2: LIVE SELFIE BIOMETRIC VERIFICATION -->
+            <!-- STEP 2: SELFIE BIOMETRIC VERIFICATION -->
             <div class="id-step-card id-step-card--locked" id="${uidPrefix}SelfieStepCard">
               <div class="id-step-head">
                 <span class="id-step-num" id="${uidPrefix}Step2Badge">2</span>
                 <div>
-                  <div class="id-step-title">Selfie de comprobación facial</div>
-                  <div class="id-step-sub">Tómate una foto de frente para comprobar que eres la persona de la cédula y colocar tus datos automáticamente.</div>
+                  <div class="id-step-title">Comprobación facial</div>
+                  <div class="id-step-sub">Toma una selfie para confirmar que eres el titular y aplicar tus datos.</div>
                 </div>
               </div>
 
-              <!-- Live Front Camera Container (Oval Face Guide) -->
+              <!-- Live Front Camera Box (shown only when Taking Selfie) -->
               <div id="${uidPrefix}SelfieCamBox" class="id-cam-box" hidden>
                 <div class="id-cam-viewport id-cam-viewport--selfie">
                   <video id="${uidPrefix}SelfieVideo" autoplay playsinline muted class="is-mirrored"></video>
                   <div class="selfie-oval-guide" aria-hidden="true">
                     <div class="selfie-oval-ring"></div>
-                    <span>Centra tu rostro aquí</span>
+                    <span>Centra tu rostro</span>
                   </div>
                 </div>
                 <div class="id-cam-actions">
-                  <button type="button" class="btn btn-gold" id="${uidPrefix}SelfieCamSnapBtn">Tomar selfie y verificar</button>
+                  <button type="button" class="btn btn-gold id-btn-inline" id="${uidPrefix}SelfieCamSnapBtn">${SVG.shutter}<span>Capturar selfie</span></button>
                   <button type="button" class="btn-ghost-sm" id="${uidPrefix}SelfieCamCloseBtn">Cancelar</button>
                 </div>
               </div>
@@ -2163,18 +2165,19 @@ class CredoApp {
               <img id="${uidPrefix}SelfiePrev" class="selfie-preview-img" alt="Vista previa de selfie" hidden />
 
               <div class="id-btn-row" id="${uidPrefix}SelfieBtns">
-                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}SelfieCamOpenBtn" disabled>🤳 Tomar selfie en vivo</button>
-                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}SelfieUploadBtn" disabled>🖼 Subir selfie</button>
+                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}SelfieCamOpenBtn" disabled>${SVG.faceId}<span>Tomar selfie</span></button>
+                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}SelfieUploadBtn" disabled>${SVG.upload}<span>Subir selfie</span></button>
               </div>
               <input id="${uidPrefix}SelfieFile" type="file" accept="image/*" capture="user" hidden />
 
               <div id="${uidPrefix}SelfieStatus" hidden></div>
             </div>
 
-            <!-- VERIFIED / DEPURATED IDENTITY FIELDS (AUTO-FILLED ONCE SELFIE MATCHES) -->
+            <!-- AUTO-FILLED IDENTITY FIELDS -->
             <div class="id-extracted-card" id="${uidPrefix}VerifiedFieldsCard">
               <div class="id-extracted-head" id="${uidPrefix}VerifiedFieldsHead">
-                <span>🔒 Datos extraídos del documento (se llenan al confirmar tu selfie)</span>
+                ${SVG.lock}
+                <span>Datos extraídos del documento</span>
               </div>
 
               <div class="field" id="${uidPrefix}NameGroup">
@@ -2187,11 +2190,11 @@ class CredoApp {
                   readonly
                   autocomplete="name"
                   aria-invalid="false"
-                  placeholder="Se completará automáticamente desde tu documento"
+                  placeholder="Se llena al confirmar tu selfie"
                 />
                 <div id="${uidPrefix}NameErr" class="field-error-msg">
-                  <span role="img" aria-label="Error">❌</span>
-                  <span id="${uidPrefix}NameErrTxt">Completa tu nombre y apellidos tal como figuran en tu documento.</span>
+                  ${SVG.alert}
+                  <span id="${uidPrefix}NameErrTxt">Completa tu nombre y apellidos del documento.</span>
                 </div>
               </div>
 
@@ -2207,17 +2210,17 @@ class CredoApp {
                   autocapitalize="characters"
                   spellcheck="false"
                   aria-invalid="false"
-                  placeholder="Se completará automáticamente desde tu documento"
+                  placeholder="Se llena al confirmar tu selfie"
                 />
                 <div id="${uidPrefix}CedulaErr" class="field-error-msg">
-                  <span role="img" aria-label="Error">❌</span>
+                  ${SVG.alert}
                   <span id="${uidPrefix}CedulaErrTxt">Número de documento no válido.</span>
                 </div>
               </div>
 
               <div id="${uidPrefix}ManualFallbackBar" class="id-manual-bar" hidden>
                 <button type="button" class="id-manual-link" id="${uidPrefix}EnableManualBtn">
-                  ¿Tu documento físico está dañado o borroso? Completar datos y enviar fotos a revisión manual
+                  ¿Documento dañado o borroso? Enviar fotos a revisión manual
                 </button>
               </div>
             </div>
@@ -2236,7 +2239,7 @@ class CredoApp {
                 placeholder="+1 809-000-0000"
               />
               <div id="${uidPrefix}PhoneErr" class="field-error-msg">
-                <span role="img" aria-label="Error">❌</span> Ingresa un número de teléfono válido.
+                ${SVG.alert}<span>Ingresa un número de teléfono válido.</span>
               </div>
             </div>
 
@@ -2254,7 +2257,7 @@ class CredoApp {
                 placeholder="tu@correo.com"
               />
               <div id="${uidPrefix}EmailErr" class="field-error-msg">
-                <span role="img" aria-label="Error">❌</span> Ingresa un correo electrónico válido.
+                ${SVG.alert}<span>Ingresa un correo electrónico válido.</span>
               </div>
             </div>
 
@@ -2275,7 +2278,20 @@ class CredoApp {
                 <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}RegPass" aria-pressed="false">Mostrar</button>
               </div>
               <div id="${uidPrefix}PassErr" class="field-error-msg">
-                <span role="img" aria-label="Error">❌</span> La contraseña debe tener al menos 6 caracteres.
+                ${SVG.alert}<span>La contraseña debe tener al menos 6 caracteres.</span>
+              </div>
+            </div>
+
+            <div class="credo-legal-box" id="${uidPrefix}TermsGroup">
+              <label class="credo-legal-check">
+                <input id="${uidPrefix}RegTerms" name="terms_accepted" type="checkbox" required />
+                <span>
+                  Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la
+                  <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad y Biometría</a>, y declaro bajo fe de juramento que el documento y la selfie me pertenecen y son auténticos.
+                </span>
+              </label>
+              <div id="${uidPrefix}TermsErr" class="field-error-msg">
+                ${SVG.alert}<span>Debes aceptar los Términos y Condiciones y la Política de Privacidad para continuar.</span>
               </div>
             </div>
 
@@ -2353,15 +2369,8 @@ class CredoApp {
               const sel = container.querySelector(`#${uidPrefix}CountrySel`);
               if (sel) {
                 const cur = sel.value || cat.default_country || 'DO';
-                sel.innerHTML =
-                  `<option value="AUTO"${cur === 'AUTO' ? ' selected' : ''}>🌐 Detectar país automáticamente</option>` +
-                  cat.countries
-                    .map(
-                      (c) =>
-                        `<option value="${this.esc(c.code)}"${c.code === cur ? ' selected' : ''}>${this.esc(c.flag)} ${this.esc(c.name)} — ${this.esc(c.document_name)}</option>`
-                    )
-                    .join('');
-                updateMoldVisuals();
+                sel.innerHTML = buildCountryOptionsHtml(cat.countries, cur);
+                updateCountryUi();
               }
             }
           })
@@ -2369,17 +2378,18 @@ class CredoApp {
       }
 
       const countrySel = container.querySelector(`#${uidPrefix}CountrySel`);
-      const moldInstr = container.querySelector(`#${uidPrefix}MoldInstr`);
-      const moldPreviewWrap = container.querySelector(`#${uidPrefix}MoldPreviewWrap`);
-      const idCamBox = container.querySelector(`#${uidPrefix}IdCamBox`);
+      const idViewfinder = container.querySelector(`#${uidPrefix}IdViewfinder`);
+      const idScanline = container.querySelector(`#${uidPrefix}IdScanline`);
+      const idVfIdle = container.querySelector(`#${uidPrefix}IdVfIdle`);
       const idVideo = container.querySelector(`#${uidPrefix}IdVideo`);
-      const idCamOverlay = container.querySelector(`#${uidPrefix}IdCamOverlay`);
+      const idPhotoPrev = container.querySelector(`#${uidPrefix}IdPhotoPrev`);
+      const idCamBar = container.querySelector(`#${uidPrefix}IdCamBar`);
+      const idActionRow = container.querySelector(`#${uidPrefix}IdActionRow`);
       const idCamOpenBtn = container.querySelector(`#${uidPrefix}IdCamOpenBtn`);
       const idCamSnapBtn = container.querySelector(`#${uidPrefix}IdCamSnapBtn`);
       const idCamCloseBtn = container.querySelector(`#${uidPrefix}IdCamCloseBtn`);
       const idUploadBtn = container.querySelector(`#${uidPrefix}IdUploadBtn`);
       const idPhotoFile = container.querySelector(`#${uidPrefix}IdPhotoFile`);
-      const idPhotoPrev = container.querySelector(`#${uidPrefix}IdPhotoPrev`);
       const idStatus = container.querySelector(`#${uidPrefix}IdStatus`);
       const idChecksEl = container.querySelector(`#${uidPrefix}IdChecks`);
       const suggestWrap = container.querySelector(`#${uidPrefix}SuggestCountryWrap`);
@@ -2417,6 +2427,12 @@ class CredoApp {
       let lastExtracted = null;
       let manualMode = false;
 
+      const setPill = (el, kind, iconHtml, text) => {
+        el.className = `cedula-status-pill cedula-status-pill--${kind}`;
+        el.innerHTML = `${iconHtml}<span>${this.esc(text)}</span>`;
+        el.hidden = false;
+      };
+
       const compressImageFile = (file, maxW = 1800) =>
         new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -2439,16 +2455,31 @@ class CredoApp {
           reader.readAsDataURL(file);
         });
 
-      const snapVideoFrame = (videoEl, maxW = 1600) => {
+      const snapVideoFrame = (videoEl, maxW = 1600, targetAspect = null) => {
         const vw = videoEl.videoWidth || 1280;
         const vh = videoEl.videoHeight || 720;
-        const scale = vw > maxW ? maxW / vw : 1;
-        const w = Math.max(1, Math.round(vw * scale));
-        const h = Math.max(1, Math.round(vh * scale));
+        let sx = 0;
+        let sy = 0;
+        let sw = vw;
+        let sh = vh;
+        // Crop to the exact visible object-fit:cover rectangle shown inside the viewfinder!
+        if (targetAspect && targetAspect > 0) {
+          const curAspect = vw / vh;
+          if (curAspect > targetAspect) {
+            sw = Math.round(vh * targetAspect);
+            sx = Math.round((vw - sw) / 2);
+          } else if (curAspect < targetAspect) {
+            sh = Math.round(vw / targetAspect);
+            sy = Math.round((vh - sh) / 2);
+          }
+        }
+        const scale = sw > maxW ? maxW / sw : 1;
+        const w = Math.max(1, Math.round(sw * scale));
+        const h = Math.max(1, Math.round(sh * scale));
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        canvas.getContext('2d').drawImage(videoEl, 0, 0, w, h);
+        canvas.getContext('2d').drawImage(videoEl, sx, sy, sw, sh, 0, 0, w, h);
         return canvas.toDataURL('image/jpeg', 0.92);
       };
 
@@ -2464,8 +2495,10 @@ class CredoApp {
         step2Badge.textContent = '2';
         selfieCamOpenBtn.disabled = true;
         selfieUploadBtn.disabled = true;
+        selfieCamOpenBtn.innerHTML = `${SVG.faceId}<span>Tomar selfie</span>`;
         selfieStatus.hidden = true;
         selfiePrev.hidden = true;
+        selfiePrev.classList.remove('is-verified', 'is-error');
         manualBar.hidden = true;
         nameInput.value = '';
         cedulaInput.value = '';
@@ -2473,31 +2506,22 @@ class CredoApp {
         cedulaInput.readOnly = true;
         nameGroup.classList.remove('field--verified', 'field--mismatch');
         cedulaGroup.classList.remove('field--verified', 'field--mismatch');
-        verifiedFieldsHead.innerHTML = '<span>🔒 Datos extraídos del documento (se llenan al confirmar tu selfie)</span>';
+        verifiedFieldsHead.innerHTML = `${SVG.lock}<span>Datos extraídos del documento</span>`;
       };
 
-      const updateMoldVisuals = () => {
+      const updateCountryUi = () => {
         selectedCountry = countrySel.value || 'DO';
         const curTpl = getSelectedTemplate();
-        const html = buildMoldOverlayHtml(curTpl);
-        if (moldPreviewWrap) moldPreviewWrap.innerHTML = html;
-        if (idCamOverlay) idCamOverlay.innerHTML = html;
-        if (moldInstr) {
-          moldInstr.textContent =
-            selectedCountry === 'AUTO'
-              ? 'El sistema detectará automáticamente el país y aplicará su molde JSON.'
-              : curTpl?.mold?.instruction || 'Encuadra el frente de tu documento dentro del molde.';
+        if (idViewfinder) {
+          idViewfinder.style.aspectRatio = String(curTpl?.card_aspect_ratio || 1.586);
         }
         if (docNumLabel) {
           docNumLabel.textContent = curTpl?.id_number?.label || 'Número de documento';
         }
-        if (cedulaInput && !manualMode && !identityProofToken) {
-          cedulaInput.placeholder = 'Se completará automáticamente desde tu documento';
-        }
       };
 
       countrySel?.addEventListener('change', () => {
-        updateMoldVisuals();
+        updateCountryUi();
         if (scanToken || identityProofToken) {
           resetBiometricState();
           idStatus.hidden = true;
@@ -2512,15 +2536,15 @@ class CredoApp {
           return;
         }
         const items = [
-          [checks.country_matched, 'Molde del país'],
-          [checks.id_number_valid, checks.checksum_valid ? 'ID y dígito verificador' : 'Número ID'],
+          [checks.country_matched, 'País reconocido'],
+          [checks.id_number_valid, checks.checksum_valid ? 'Número válido' : 'Número ID'],
           [checks.name_extracted, 'Nombre depurado'],
-          [checks.face_detected, 'Rostro en documento'],
+          [checks.face_detected, 'Rostro detectado'],
         ];
         idChecksEl.innerHTML = items
           .map(
             ([ok, lbl]) =>
-              `<span class="id-check-chip ${ok ? 'is-ok' : 'is-miss'}">${ok ? '✓' : '✗'} ${this.esc(lbl)}</span>`
+              `<span class="id-check-chip ${ok ? 'is-ok' : 'is-miss'}">${ok ? SVG.check : SVG.cross}<span>${this.esc(lbl)}</span></span>`
           )
           .join('');
         idChecksEl.hidden = false;
@@ -2532,15 +2556,17 @@ class CredoApp {
         resetBiometricState();
         lastIdDataUrl = dataUrl;
 
+        idVfIdle.hidden = true;
+        idVideo.hidden = true;
         idPhotoPrev.src = dataUrl;
         idPhotoPrev.hidden = false;
-        moldPreviewWrap.hidden = true;
+        idScanline.hidden = false;
+        idCamBar.hidden = true;
+        idActionRow.hidden = false;
 
         idCamOpenBtn.disabled = true;
         idUploadBtn.disabled = true;
-        idStatus.className = 'cedula-status-pill cedula-status-pill--checking';
-        idStatus.textContent = 'Analizando molde JSON del país, leyendo datos y detectando rostro…';
-        idStatus.hidden = false;
+        setPill(idStatus, 'checking', SVG.spinner, 'Analizando documento, depurando datos y detectando rostro…');
         idChecksEl.hidden = true;
 
         try {
@@ -2558,39 +2584,37 @@ class CredoApp {
 
           if (res.auto_detected_country && countrySel) {
             countrySel.value = res.auto_detected_country;
-            updateMoldVisuals();
+            updateCountryUi();
           }
 
           if (res.duplicate) {
-            idStatus.className = 'cedula-status-pill cedula-status-pill--err';
-            idStatus.textContent = `⚠ ${res.message}`;
+            setPill(idStatus, 'err', SVG.alert, res.message);
             return;
           }
 
           if (res.verified && res.scan_token) {
             scanToken = res.scan_token;
             idStepCard.classList.add('id-step-card--done');
-            step1Badge.textContent = '✓';
-            idStatus.className = 'cedula-status-pill cedula-status-pill--ok';
-            idStatus.textContent = `✓ ${res.message}`;
+            step1Badge.innerHTML = SVG.check;
+            setPill(idStatus, 'ok', SVG.shieldOk, res.message);
 
-            // Show depurated preview cleanly while waiting for selfie confirmation
-            verifiedFieldsHead.innerHTML = `<span>⏳ Datos leídos del documento (${this.esc(lastExtracted?.country_flag || '')} ${this.esc(lastExtracted?.country_name || '')}) — confirma con tu selfie para aplicarlos</span>`;
+            verifiedFieldsHead.innerHTML = `${SVG.lock}<span>Datos leídos (${this.esc(lastExtracted?.country_name || '')}) · confirma tu selfie</span>`;
 
-            // Unlock Step 2: Live Selfie Verification
+            // Unlock Step 2 and scroll smoothly into view
             selfieStepCard.classList.remove('id-step-card--locked');
             selfieCamOpenBtn.disabled = false;
             selfieUploadBtn.disabled = false;
-            selfieStepCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            setTimeout(() => {
+              selfieStepCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 120);
           } else {
-            idStatus.className = 'cedula-status-pill cedula-status-pill--warn';
-            idStatus.textContent = `⚠ ${res.message || 'No se pudo completar la lectura del documento.'}`;
+            setPill(idStatus, 'warn', SVG.alert, res.message || 'No se pudo completar la lectura del documento.');
             if (res.suggested_country?.code) {
-              suggestWrap.innerHTML = `<button type="button" class="cedula-ocr-btn" style="margin-top:6px" id="${uidPrefix}SwitchCountryBtn">Cambiar molde a ${this.esc(res.suggested_country.flag)} ${this.esc(res.suggested_country.name)} y re-escanear</button>`;
+              suggestWrap.innerHTML = `<button type="button" class="cedula-ocr-btn" style="margin-top:6px" id="${uidPrefix}SwitchCountryBtn">Cambiar a ${this.esc(res.suggested_country.name)} y reintentar</button>`;
               suggestWrap.hidden = false;
               suggestWrap.querySelector(`#${uidPrefix}SwitchCountryBtn`)?.addEventListener('click', () => {
                 countrySel.value = res.suggested_country.code;
-                updateMoldVisuals();
+                updateCountryUi();
                 if (lastIdDataUrl) processIdPhoto(lastIdDataUrl);
               });
             }
@@ -2599,9 +2623,9 @@ class CredoApp {
             }
           }
         } catch (err) {
-          idStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          idStatus.textContent = err.message || 'Error al analizar la foto del documento.';
+          setPill(idStatus, 'err', SVG.alert, err.message || 'Error al analizar la foto del documento.');
         } finally {
+          idScanline.hidden = true;
           idCamOpenBtn.disabled = false;
           idUploadBtn.disabled = false;
         }
@@ -2609,21 +2633,18 @@ class CredoApp {
 
       const processSelfiePhoto = async (selfieDataUrl) => {
         if (!scanToken) {
-          selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          selfieStatus.textContent = 'Primero escanea y verifica tu documento en el paso 1.';
-          selfieStatus.hidden = false;
+          setPill(selfieStatus, 'err', SVG.alert, 'Primero fotografía y verifica tu documento en el paso 1.');
           return;
         }
         globalErr.hidden = true;
         lastSelfieDataUrl = selfieDataUrl;
+        selfiePrev.classList.remove('is-verified', 'is-error');
         selfiePrev.src = selfieDataUrl;
         selfiePrev.hidden = false;
 
         selfieCamOpenBtn.disabled = true;
         selfieUploadBtn.disabled = true;
-        selfieStatus.className = 'cedula-status-pill cedula-status-pill--checking';
-        selfieStatus.textContent = 'Comparando biométricamente tu rostro con el de la cédula…';
-        selfieStatus.hidden = false;
+        setPill(selfieStatus, 'checking', SVG.spinner, 'Comparando biométricamente tu rostro con el documento…');
 
         try {
           const res = await this.api('/api/v1/auth/verify-selfie', {
@@ -2650,32 +2671,37 @@ class CredoApp {
             nameGroup.classList.add('field--verified');
             cedulaGroup.classList.add('field--verified');
 
-            verifiedFieldsHead.innerHTML = `<span style="color:light-dark(#157F3B,#30D158)">✓ Identidad confirmada (${res.match_pct || 0}% similitud) · Datos colocados desde tu documento</span>`;
+            selfiePrev.classList.add('is-verified');
+            verifiedFieldsHead.innerHTML = `<span class="id-extracted-ok">${SVG.shieldOk}<span>Identidad confirmada (${res.match_pct || 0}%) · Datos aplicados</span></span>`;
             selfieStepCard.classList.add('id-step-card--done');
-            step2Badge.textContent = '✓';
-            selfieStatus.className = 'cedula-status-pill cedula-status-pill--ok';
-            selfieStatus.textContent = `✓ ${res.message}`;
-            selfieCamOpenBtn.textContent = '✓ Selfie verificada · Repetir';
+            step2Badge.innerHTML = SVG.check;
+            setPill(selfieStatus, 'ok', SVG.shieldOk, res.message);
+            selfieCamOpenBtn.innerHTML = `${SVG.check}<span>Repetir selfie</span>`;
           } else {
             identityProofToken = '';
-            selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
-            selfieStatus.textContent = `⚠ ${res.message || 'El rostro no coincide con el documento.'}`;
+            // Never show a misleading green border on failure; hide blank no-face previews or show red border
+            if (res.reason === 'NO_FACE_IN_SELFIE' || res.reason === 'SELFIE_TOO_DARK') {
+              selfiePrev.hidden = true;
+            } else {
+              selfiePrev.classList.add('is-error');
+            }
+            setPill(selfieStatus, 'err', SVG.alert, res.message || 'El rostro no coincide con el documento.');
             if (res.can_submit_manual && cedulaPhotoId) {
               manualBar.hidden = false;
             }
           }
         } catch (err) {
           identityProofToken = '';
-          selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          selfieStatus.textContent = err.message || 'No se pudo comparar tu selfie.';
+          selfiePrev.classList.add('is-error');
+          setPill(selfieStatus, 'err', SVG.alert, err.message || 'No se pudo comparar tu selfie.');
         } finally {
           selfieCamOpenBtn.disabled = false;
           selfieUploadBtn.disabled = false;
         }
       };
 
-      // Live Camera: ID Document with Mold Overlay
-      idCamOpenBtn?.addEventListener('click', async () => {
+      // Open Live Camera directly inside the clean Viewfinder
+      const openIdCamera = async () => {
         globalErr.hidden = true;
         stopCamera();
         selfieCamBox.hidden = true;
@@ -2690,24 +2716,38 @@ class CredoApp {
           });
           idVideo.srcObject = activeStream;
           await idVideo.play();
-          moldPreviewWrap.hidden = true;
-          idCamBox.hidden = false;
+          idVfIdle.hidden = true;
+          idPhotoPrev.hidden = true;
+          idVideo.hidden = false;
+          idScanline.hidden = false;
+          idCamBar.hidden = false;
+          idActionRow.hidden = true;
         } catch {
-          // Graceful fallback to native mobile camera / file picker
           idPhotoFile?.click();
         }
-      });
+      };
+
+      idCamOpenBtn?.addEventListener('click', openIdCamera);
+      idVfIdle?.addEventListener('click', openIdCamera);
 
       idCamCloseBtn?.addEventListener('click', () => {
         stopCamera();
-        idCamBox.hidden = true;
-        if (idPhotoPrev.hidden) moldPreviewWrap.hidden = false;
+        idVideo.hidden = true;
+        idScanline.hidden = true;
+        idCamBar.hidden = true;
+        idActionRow.hidden = false;
+        if (lastIdDataUrl) {
+          idPhotoPrev.src = lastIdDataUrl;
+          idPhotoPrev.hidden = false;
+        } else {
+          idVfIdle.hidden = false;
+        }
       });
 
       idCamSnapBtn?.addEventListener('click', async () => {
-        const dataUrl = snapVideoFrame(idVideo, 1800);
+        const curTpl = getSelectedTemplate();
+        const dataUrl = snapVideoFrame(idVideo, 1800, curTpl?.card_aspect_ratio || 1.586);
         stopCamera();
-        idCamBox.hidden = true;
         await processIdPhoto(dataUrl);
       });
 
@@ -2719,9 +2759,7 @@ class CredoApp {
           const dataUrl = await compressImageFile(file, 1800);
           await processIdPhoto(dataUrl);
         } catch (err) {
-          idStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          idStatus.textContent = err.message;
-          idStatus.hidden = false;
+          setPill(idStatus, 'err', SVG.alert, err.message);
         } finally {
           idPhotoFile.value = '';
         }
@@ -2731,7 +2769,9 @@ class CredoApp {
       selfieCamOpenBtn?.addEventListener('click', async () => {
         globalErr.hidden = true;
         stopCamera();
-        idCamBox.hidden = true;
+        idVideo.hidden = true;
+        idCamBar.hidden = true;
+        idActionRow.hidden = false;
         if (!navigator.mediaDevices?.getUserMedia) {
           selfieFile?.click();
           return;
@@ -2769,9 +2809,7 @@ class CredoApp {
           const dataUrl = await compressImageFile(file, 1280);
           await processSelfiePhoto(dataUrl);
         } catch (err) {
-          selfieStatus.className = 'cedula-status-pill cedula-status-pill--err';
-          selfieStatus.textContent = err.message;
-          selfieStatus.hidden = false;
+          setPill(selfieStatus, 'err', SVG.alert, err.message);
         } finally {
           selfieFile.value = '';
         }
@@ -2787,9 +2825,9 @@ class CredoApp {
           cedulaInput.value = lastExtracted.document_number_formatted || lastExtracted.document_number;
         }
         const curTpl = getSelectedTemplate();
-        nameInput.placeholder = 'Escribe tu nombre y apellidos exactos del documento';
+        nameInput.placeholder = 'Escribe tu nombre completo exacto';
         cedulaInput.placeholder = curTpl?.id_number?.placeholder || 'Número de tu documento';
-        verifiedFieldsHead.innerHTML = '<span>⏳ Modo revisión manual: completa tus datos exactos y enviaremos tus fotos al equipo de Credo</span>';
+        verifiedFieldsHead.innerHTML = `${SVG.alert}<span>Revisión manual · completa los datos de tu documento</span>`;
         manualBar.hidden = true;
         nameInput.focus();
       });
@@ -2807,6 +2845,15 @@ class CredoApp {
         });
       });
 
+      const termsInpLive = container.querySelector(`#${uidPrefix}RegTerms`);
+      const termsGrpLive = container.querySelector(`#${uidPrefix}TermsGroup`);
+      termsInpLive?.addEventListener('change', () => {
+        if (termsInpLive.checked) {
+          termsGrpLive?.classList.remove('field--mismatch');
+          linkAriaError(termsInpLive, `${uidPrefix}TermsErr`, false);
+        }
+      });
+
       regForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         globalErr.hidden = true;
@@ -2820,8 +2867,8 @@ class CredoApp {
 
         if (!identityProofToken && !manualMode) {
           globalErr.textContent = !scanToken
-            ? 'Paso 1 pendiente: fotografía tu documento de identidad dentro del molde de tu país.'
-            : 'Paso 2 pendiente: tómate la selfie de comprobación facial para colocar tus datos y crear tu cuenta.';
+            ? 'Paso 1 pendiente: toma la foto de tu documento de identidad.'
+            : 'Paso 2 pendiente: toma tu selfie para confirmar tu rostro y colocar tus datos.';
           globalErr.hidden = false;
           (!scanToken ? idStepCard : selfieStepCard).scrollIntoView({ behavior: 'smooth', block: 'center' });
           return;
@@ -2857,6 +2904,16 @@ class CredoApp {
           pwInp?.focus();
           return;
         }
+        const termsInp = container.querySelector(`#${uidPrefix}RegTerms`);
+        const termsGrp = container.querySelector(`#${uidPrefix}TermsGroup`);
+        if (!termsInp?.checked) {
+          termsGrp?.classList.add('field--mismatch');
+          linkAriaError(termsInp, `${uidPrefix}TermsErr`, true);
+          termsInp?.focus();
+          return;
+        }
+        termsGrp?.classList.remove('field--mismatch');
+        linkAriaError(termsInp, `${uidPrefix}TermsErr`, false);
 
         submitBtn.disabled = true;
         const origLabel = submitBtn.textContent;
@@ -2879,6 +2936,7 @@ class CredoApp {
               cedula_photo_id: cedulaPhotoId || undefined,
               manual_review: manualMode && !identityProofToken ? true : undefined,
               selfie_data_url: manualMode && !identityProofToken && lastSelfieDataUrl ? lastSelfieDataUrl : undefined,
+              terms_accepted: true,
             },
           });
 
@@ -3008,6 +3066,16 @@ class CredoApp {
           </div>
         </div>
 
+        <div class="credo-legal-box">
+          <label class="credo-legal-check">
+            <input id="claimTerms" name="terms_accepted" type="checkbox" required />
+            <span>
+              Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la
+              <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a> de Credo.
+            </span>
+          </label>
+        </div>
+
         <div id="claimFormError" class="claim-form-err" hidden></div>
 
         <button type="submit" class="btn btn-gold btn-block" id="claimSubmitBtn">
@@ -3087,6 +3155,13 @@ class CredoApp {
         errEl.textContent = '';
       }
       const fd = new FormData(ev.target);
+      if (!dlg.querySelector('#claimTerms')?.checked) {
+        if (errEl) {
+          errEl.textContent = 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para activar tu perfil.';
+          errEl.hidden = false;
+        }
+        return;
+      }
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.textContent = 'Activando tu perfil…';
@@ -3101,6 +3176,7 @@ class CredoApp {
             title_prefix: fd.get('title_prefix'),
             username: fd.get('username'),
             bio: fd.get('bio'),
+            terms_accepted: true,
           },
         });
         this.closeModal();

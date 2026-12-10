@@ -716,6 +716,16 @@ export function createCredoOneController(app) {
                   <span>Guardar método de pago en PayPal Vault (1-clic para próximas renovaciones)</span>
                 </label>
               </div>
+              <div class="credo-legal-box credo-legal-box--dark" style="margin:10px 0 8px">
+                <label class="credo-legal-check">
+                  <input type="checkbox" id="coCheckoutTerms" />
+                  <span>
+                    Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a>, la
+                    <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a> y la
+                    <a href="/reembolsos" target="_blank" rel="noopener noreferrer">Política de Pagos y Reembolsos</a>.
+                  </span>
+                </label>
+              </div>
               <div id="coPayPalStatus" class="co-pp-status" hidden></div>
               <div id="coPayPalButtonsHost" class="co-paypal-host">
                 <div class="co-paypal-loading">Conectando con PayPal Web SDK v6…</div>
@@ -806,6 +816,17 @@ export function createCredoOneController(app) {
             <label for="entGoal">Objetivo de Campaña y Alcance Deseado *</label>
             <textarea id="entGoal" name="campaign_goal" required rows="3" placeholder="Ej. Patrocinio del Evangelio del Día, red de 12 subcuentas de sucursales y 500,000 impresiones mensuales..." data-error="entGoalErr"></textarea>
             <div id="entGoalErr" class="co-field-err">Error: Cuéntanos brevemente tu objetivo de campaña.</div>
+          </div>
+
+          <div class="credo-legal-box credo-legal-box--dark" style="margin-top:8px">
+            <label class="credo-legal-check">
+              <input type="checkbox" id="coEntTerms" name="terms_accepted" value="true" required />
+              <span>
+                Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a>, la
+                <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a> y la
+                <a href="/reembolsos" target="_blank" rel="noopener noreferrer">Política de Pagos</a> en representación de la institución solicitante.
+              </span>
+            </label>
           </div>
 
           <div id="coEntSubmitErr" class="co-inline-error" hidden></div>
@@ -1078,7 +1099,17 @@ export function createCredoOneController(app) {
     }
 
     // Helper: create Orders v2 on server (strictly F# 8 PricingKernel amounts, multi-funding ready)
+    const assertCheckoutTerms = () => {
+      const cb = dlg.querySelector('#coCheckoutTerms');
+      if (cb && !cb.checked) {
+        setErr('Marca la casilla de aceptación de Términos y Condiciones y Política de Pagos antes de pagar.');
+        cb.focus();
+        throw new Error('Debes aceptar los Términos y Condiciones y la Política de Pagos antes de continuar.');
+      }
+    };
+
     const createServerOrder = async (paymentSource = 'auto') => {
+      assertCheckoutTerms();
       const res = await app.api('/api/v1/credo-one/paypal/orders', {
         method: 'POST',
         body: {
@@ -1087,6 +1118,7 @@ export function createCredoOneController(app) {
           vault: state.vaultPaymentMethod,
           payment_source: paymentSource,
           organization_name: getOrgName(),
+          terms_accepted: true,
         },
       });
       return { orderId: res.orderId || res.id, approve_url: res.approve_url || '' };
@@ -1207,12 +1239,14 @@ export function createCredoOneController(app) {
         startWithPresentationCascade(
           subSession,
           async () => {
+            assertCheckoutTerms();
             const created = await app.api('/api/v1/credo-one/paypal/subscriptions', {
               method: 'POST',
               body: {
                 plan_sku: plan.sku,
                 billing_cycle: state.cycle,
                 organization_name: getOrgName(),
+                terms_accepted: true,
               },
             });
             return {
@@ -1596,12 +1630,19 @@ export function createCredoOneController(app) {
 
     if (useSubscription) {
       buttonCfg.createSubscription = async () => {
+        const cb = dlg.querySelector('#coCheckoutTerms');
+        if (cb && !cb.checked) {
+          setErr('Marca la casilla de aceptación de Términos y Condiciones y Política de Pagos antes de continuar.');
+          cb.focus();
+          throw new Error('Debes aceptar los Términos y Condiciones y la Política de Pagos.');
+        }
         const res = await app.api('/api/v1/credo-one/paypal/subscriptions', {
           method: 'POST',
           body: {
             plan_sku: plan.sku,
             billing_cycle: state.cycle,
             organization_name: getOrgName(),
+            terms_accepted: true,
           },
         });
         return res.subscriptionId || res.id;
@@ -1627,6 +1668,12 @@ export function createCredoOneController(app) {
       };
     } else if (state.paypal.oauth_healthy) {
       buttonCfg.createOrder = async () => {
+        const cb = dlg.querySelector('#coCheckoutTerms');
+        if (cb && !cb.checked) {
+          setErr('Marca la casilla de aceptación de Términos y Condiciones y Política de Pagos antes de continuar.');
+          cb.focus();
+          throw new Error('Debes aceptar los Términos y Condiciones y la Política de Pagos.');
+        }
         const res = await app.api('/api/v1/credo-one/paypal/orders', {
           method: 'POST',
           body: {
@@ -1634,6 +1681,7 @@ export function createCredoOneController(app) {
             billing_cycle: state.cycle,
             payment_source: 'auto',
             organization_name: getOrgName(),
+            terms_accepted: true,
           },
         });
         return res.orderId || res.id;
@@ -1886,13 +1934,17 @@ export function createCredoOneController(app) {
     });
 
     dlg.querySelector('#coCancelMySubBtn')?.addEventListener('click', async (ev) => {
+      const confirmed = window.confirm(
+        '¿Deseas cancelar la renovación automática de tu plan Credo One? Esta acción se rige por nuestra Política de Pagos y Reembolsos (/reembolsos).'
+      );
+      if (!confirmed) return;
       const btn = ev.currentTarget;
       btn.disabled = true;
       btn.textContent = 'Cancelando…';
       try {
         await app.api('/api/v1/credo-one/subscriptions/cancel', {
           method: 'POST',
-          body: { reason: 'Cancelado por el usuario desde Mi Plan y Movimientos' },
+          body: { reason: 'Cancelado por el usuario desde Mi Plan y Movimientos', terms_accepted: true },
         });
         await app.refreshSession?.();
         app.toast('Suscripción cancelada.');
@@ -1941,6 +1993,15 @@ export function createCredoOneController(app) {
         const useSub = state.checkoutFlow === 'subscription' && Boolean(ppPlanId && state.paypal.subscriptions_ready);
 
         if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+        const termsCb = dlg.querySelector('#coCheckoutTerms');
+        if (termsCb && !termsCb.checked) {
+          if (errBox) {
+            errBox.textContent = 'Debes marcar la casilla de Términos y Condiciones y Política de Pagos antes de ir a PayPal.';
+            errBox.hidden = false;
+          }
+          termsCb.focus();
+          return;
+        }
         if (statusBox) { statusBox.textContent = 'Generando enlace seguro de PayPal.com…'; statusBox.hidden = false; }
         directPayBtn.disabled = true;
         try {
@@ -1951,6 +2012,7 @@ export function createCredoOneController(app) {
               plan_sku: plan.sku,
               billing_cycle: state.cycle,
               organization_name: orgName,
+              terms_accepted: true,
               ...(useSub ? {} : { payment_source: 'auto', vault: false }),
             },
           });
@@ -1978,23 +2040,29 @@ export function createCredoOneController(app) {
       bindAccessibleFormValidation(entForm);
       entForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        const errBox = dlg.querySelector('#coEntSubmitErr');
+        if (errBox) errBox.hidden = true;
         if (!entForm.checkValidity()) {
           const firstBad = entForm.querySelector(':invalid');
+          if (firstBad && firstBad.id === 'coEntTerms' && errBox) {
+            errBox.textContent = 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para enviar la solicitud.';
+            errBox.hidden = false;
+          }
           firstBad?.focus();
           return;
         }
         const submitBtn = dlg.querySelector('#coEntSubmitBtn');
-        const errBox = dlg.querySelector('#coEntSubmitErr');
-        if (errBox) errBox.hidden = true;
         if (submitBtn) {
           submitBtn.disabled = true;
           submitBtn.querySelector('span').textContent = 'Registrando solicitud…';
         }
         try {
           const fd = new FormData(entForm);
+          const payload = Object.fromEntries(fd.entries());
+          payload.terms_accepted = Boolean(dlg.querySelector('#coEntTerms')?.checked);
           const res = await app.api('/api/v1/credo-one/enterprise-leads', {
             method: 'POST',
-            body: Object.fromEntries(fd.entries()),
+            body: payload,
           });
           state.enterpriseSuccess = {
             ...(res.lead || {}),

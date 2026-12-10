@@ -469,8 +469,12 @@ router.post('/campaigns', requireAuth, requireOrgRole(['owner', 'admin', 'editor
 router.post('/campaigns/:id/paypal-order', requireAuth, requireOrgRole(['owner', 'admin', 'editor'], 'campaign:draft'), async (req, res) => {
   try {
     const { getSetting } = require('../services/systemState');
+    const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
     if (getSetting('pause_paypal_checkout')?.enabled) {
       return res.status(503).json({ error: 'Los pagos con PayPal están pausados temporalmente por administración.' });
+    }
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Publicidad antes de pagar tu campaña.')) {
+      return;
     }
     const { createOrderV2, isPayPalConfigured } = require('../services/paypal');
     if (!isPayPalConfigured()) {
@@ -484,6 +488,14 @@ router.post('/campaigns/:id/paypal-order', requireAuth, requireOrgRole(['owner',
     if (camp.payment_status === 'paid' || camp.payment_status === 'comped') {
       return res.status(409).json({ error: 'Esta campaña ya fue pagada y activada.' });
     }
+
+    await recordLegalAcceptance({
+      req,
+      userId: req.user.id,
+      email: req.user.email || '',
+      actionType: 'studio_campaign_order',
+      metadata: { campaign_id: camp.id, org_id: req.org.id, total_budget_cents: camp.total_budget_cents },
+    });
 
     const totalUsd = Number((Number(camp.total_budget_cents || 100) / 100).toFixed(2));
     if (totalUsd < MIN_CAMPAIGN_USD || totalUsd > MAX_CAMPAIGN_USD) {

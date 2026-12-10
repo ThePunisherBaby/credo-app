@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Credo Local Vision Engine — 100% Self-Hosted (Zero External APIs)
-- Multi-pass OpenCV preprocessing + Tesseract OCR using per-country JSON molds
+- Automatic ID card localization (handles uncropped vertical phone photos & desk backgrounds!)
+- Multi-pass OpenCV preprocessing + Tesseract OCR using per-country JSON molds (incl. Nueva Cédula Dominicana 2025/2026 + 2014)
 - OpenCV YuNet face detection + SFace 128-D biometric face verification
 """
 
@@ -18,7 +19,6 @@ MODELS_DIR = os.environ.get("CREDO_VISION_MODELS_DIR", "/app/models")
 YUNET_MODEL = os.path.join(MODELS_DIR, "face_detection_yunet_2023mar.onnx")
 SFACE_MODEL = os.path.join(MODELS_DIR, "face_recognition_sface_2021dec.onnx")
 
-# Calibrated thresholds for printed ID photo vs live phone selfie (OpenCV SFace)
 COSINE_MATCH_THRESHOLD = float(os.environ.get("CREDO_FACE_COSINE_THRESHOLD", "0.31"))
 L2_MATCH_THRESHOLD = float(os.environ.get("CREDO_FACE_L2_THRESHOLD", "1.18"))
 
@@ -42,7 +42,7 @@ def compute_image_quality(img):
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
     blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     brightness = float(np.mean(gray))
-    ok = (min(w, h) >= 240) and (20.0 <= brightness <= 248.0) and (blur_score >= 12.0)
+    ok = (min(w, h) >= 220) and (20.0 <= brightness <= 248.0) and (blur_score >= 10.0)
     return {
         "width": int(w),
         "height": int(h),
@@ -81,7 +81,7 @@ def detect_faces_in_image(detector, img, score_threshold=0.55):
     return list(faces)
 
 
-def crop_roi(img, box, pad=0.06):
+def crop_roi(img, box, pad=0.04):
     if not box:
         return None
     h, w = img.shape[:2]
@@ -96,8 +96,9 @@ def crop_roi(img, box, pad=0.06):
 
 def extract_best_id_face(img, photo_box, detector, recognizer):
     """
-    Detect portrait face on ID card across rotations (0, 90, 270, 180) and
-    also check upscaled mold photoBox ROI for crisp small-portrait detection.
+    Detect primary portrait face on ID card across rotations (0, 90, 270, 180).
+    Uses area-weighted scoring so small CLI hologram ghost portraits (e.g., on the right of the
+    new 2026 Dominican polycarbonate cedula) never override the primary portrait!
     Returns (best_oriented_img, rotation_deg, face_info_dict).
     """
     rotations = [
@@ -113,52 +114,15 @@ def extract_best_id_face(img, photo_box, detector, recognizer):
         cand_img = img if rot_code is None else cv2.rotate(img, rot_code)
         ch, cw = cand_img.shape[:2]
 
-        # 1. Try targeted mold photoBox ROI upscaled (handles small printed portraits cleanly)
-        if photo_box:
-            roi = crop_roi(cand_img, photo_box, pad=0.10)
-            if roi is not None:
-                rh, rw = roi.shape[:2]
-                scale = max(1.0, 420.0 / max(1, min(rh, rw)))
-                scale = min(scale, 3.0)
-                roi_up = cv2.resize(roi, (int(rw * scale), int(rh * scale)), interpolation=cv2.INTER_CUBIC)
-                # Mild CLAHE on L channel to reduce lamination glare
-                lab = cv2.cvtColor(roi_up, cv2.COLOR_BGR2LAB)
-                l_ch, a_ch, b_ch = cv2.split(lab)
-                l_ch = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8)).apply(l_ch)
-                roi_enh = cv2.cvtColor(cv2.merge((l_ch, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
-                faces_roi = detect_faces_in_image(detector, roi_enh, score_threshold=0.52)
-                if not faces_roi:
-                    faces_roi = detect_faces_in_image(detector, roi_up, score_threshold=0.48)
-                if faces_roi:
-                    # Pick highest confidence * sqrt(area)
-                    faces_roi.sort(key=lambda f: float(f[-1]) * np.sqrt(max(1.0, float(f[2]) * float(f[3]))), reverse=True)
-                    f = faces_roi[0]
-                    conf = float(f[-1])
-                    if conf >= 0.50:
-                        aligned = recognizer.alignCrop(roi_up, f)
-                        emb = recognizer.feature(aligned).flatten().astype(float).tolist()
-                        best_overall = (
-                            cand_img,
-                            deg,
-                            {
-                                "detected": True,
-                                "confidence": round(conf, 4),
-                                "count": len(faces_roi),
-                                "source": "mold_roi",
-                                "embedding": emb,
-                            },
-                        )
-                        if deg == 0 and conf >= 0.65:
-                            return best_overall
-
-        # 2. Try full-card detection (catches alternate editions or slightly shifted framing)
+        # 1. Full-frame detection first (works whether card is tightly cropped OR sitting inside a vertical 1080x1920 photo!)
         faces_full = detect_faces_in_image(detector, cand_img, score_threshold=0.55)
         if faces_full:
-            faces_full.sort(key=lambda f: float(f[-1]) * np.sqrt(max(1.0, float(f[2]) * float(f[3]))), reverse=True)
+            # Prefer larger real portrait over tiny secondary hologram CLI face
+            faces_full.sort(key=lambda f: float(f[-1]) * float(f[2]) * float(f[3]), reverse=True)
             f = faces_full[0]
             conf = float(f[-1])
             fw, fh = float(f[2]), float(f[3])
-            if conf >= 0.55 and fw >= cw * 0.06 and fh >= ch * 0.08:
+            if conf >= 0.55 and fw >= cw * 0.04 and fh >= ch * 0.04:
                 aligned = recognizer.alignCrop(cand_img, f)
                 emb = recognizer.feature(aligned).flatten().astype(float).tolist()
                 candidate_tuple = (
@@ -178,10 +142,57 @@ def extract_best_id_face(img, photo_box, detector, recognizer):
                         "embedding": emb,
                     },
                 )
-                if best_overall is None or conf > best_overall[2]["confidence"]:
+                if best_overall is None or (conf * fw * fh) > (
+                    best_overall[2]["confidence"]
+                    * (best_overall[2].get("box", [0, 0, 0.1, 0.1])[2] * cw)
+                    * (best_overall[2].get("box", [0, 0, 0.1, 0.1])[3] * ch)
+                ):
                     best_overall = candidate_tuple
                 if deg == 0 and conf >= 0.72:
                     return best_overall
+
+        # 2. Upscaled targeted mold photoBox ROI (great when card fills frame and portrait is small/laminated)
+        if photo_box and (cw / max(1.0, float(ch))) >= 1.1:
+            roi = crop_roi(cand_img, photo_box, pad=0.10)
+            if roi is not None:
+                rh, rw = roi.shape[:2]
+                scale = min(3.0, max(1.0, 420.0 / max(1, min(rh, rw))))
+                roi_up = cv2.resize(roi, (int(rw * scale), int(rh * scale)), interpolation=cv2.INTER_CUBIC)
+                lab = cv2.cvtColor(roi_up, cv2.COLOR_BGR2LAB)
+                l_ch, a_ch, b_ch = cv2.split(lab)
+                l_ch = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8)).apply(l_ch)
+                roi_enh = cv2.cvtColor(cv2.merge((l_ch, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+                faces_roi = detect_faces_in_image(detector, roi_enh, score_threshold=0.52)
+                if not faces_roi:
+                    faces_roi = detect_faces_in_image(detector, roi_up, score_threshold=0.48)
+                if faces_roi:
+                    faces_roi.sort(key=lambda f: float(f[-1]) * float(f[2]) * float(f[3]), reverse=True)
+                    f = faces_roi[0]
+                    conf = float(f[-1])
+                    if conf >= 0.50:
+                        aligned = recognizer.alignCrop(roi_up, f)
+                        emb = recognizer.feature(aligned).flatten().astype(float).tolist()
+                        roi_tuple = (
+                            cand_img,
+                            deg,
+                            {
+                                "detected": True,
+                                "confidence": round(conf, 4),
+                                "count": len(faces_roi),
+                                "source": "mold_roi",
+                                "box": [
+                                    round(float(photo_box.get("x", 0.05)), 4),
+                                    round(float(photo_box.get("y", 0.20)), 4),
+                                    round(float(photo_box.get("w", 0.28)), 4),
+                                    round(float(photo_box.get("h", 0.52)), 4),
+                                ],
+                                "embedding": emb,
+                            },
+                        )
+                        if best_overall is None or conf > best_overall[2]["confidence"]:
+                            best_overall = roi_tuple
+                        if deg == 0 and conf >= 0.68:
+                            return best_overall
 
     if best_overall is not None:
         return best_overall
@@ -194,6 +205,7 @@ def extract_best_id_face(img, photo_box, detector, recognizer):
             "confidence": 0.0,
             "count": 0,
             "source": "none",
+            "box": None,
             "embedding": [],
         },
     )
@@ -231,7 +243,6 @@ def preprocess_for_ocr(img, upscale=1.0, binarize=False):
         h, w = work.shape[:2]
         work = cv2.resize(work, (int(w * upscale), int(h * upscale)), interpolation=cv2.INTER_CUBIC)
     gray = cv2.cvtColor(work, cv2.COLOR_BGR2GRAY) if len(work.shape) == 3 else work
-    # Bilateral filter keeps sharp text edges while suppressing holographic background noise
     denoised = cv2.bilateralFilter(gray, 5, 45, 45)
     clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8)).apply(denoised)
     blur = cv2.GaussianBlur(clahe, (0, 0), 1.2)
@@ -262,6 +273,145 @@ def run_tesseract(img_arr, langs="spa", psm=6, extra_args=None):
             pass
 
 
+def run_tesseract_tsv(img_arr, langs="spa", psm=11):
+    fd, tmp_path = tempfile.mkstemp(prefix="credo_tsv_", suffix=".png")
+    os.close(fd)
+    try:
+        cv2.imwrite(tmp_path, img_arr)
+        res = subprocess.run(
+            ["tesseract", tmp_path, "stdout", "-l", langs, "--psm", str(psm), "tsv"],
+            capture_output=True,
+            text=True,
+            timeout=14,
+            check=False,
+        )
+        tokens = []
+        for line in (res.stdout or "").splitlines()[1:]:
+            parts = line.split("\t")
+            if len(parts) < 12:
+                continue
+            txt = parts[11].strip()
+            if not txt:
+                continue
+            try:
+                conf = float(parts[10])
+                x, y, bw, bh = int(parts[6]), int(parts[7]), int(parts[8]), int(parts[9])
+            except ValueError:
+                continue
+            # Keep real legible alphanumeric tokens (skip tiny stray punctuation dots on table background!)
+            alnum_len = sum(ch.isalnum() for ch in txt)
+            if conf >= 45.0 and alnum_len >= 2:
+                tokens.append((x, y, bw, bh, conf, txt))
+        return tokens
+    except Exception:
+        return []
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+def localize_card_in_frame(img, face_box_norm, langs="spa", target_ar=1.586):
+    """
+    When a user uploads or snaps an uncropped/vertical phone photo (e.g. 1080x1920 with table above/below),
+    automatically localize the horizontal ID card using the dense OCR text + primary face cluster!
+    Returns (card_img, was_cropped).
+    """
+    h, w = img.shape[:2]
+    frame_ar = w / max(1.0, float(h))
+
+    # If the image is already close to ID-1 horizontal framing, check quickly whether margins are large
+    # Vertical portrait photos (frame_ar < 1.15) ALWAYS contain huge desk margins above/below the card!
+    need_localize = frame_ar < 1.22 or frame_ar > 2.15
+
+    # Run TSV localization when needed (also helps slightly zoomed-out landscape photos!)
+    prep_loc = preprocess_for_ocr(img, upscale=1.0, binarize=False)
+    tokens = run_tesseract_tsv(prep_loc, langs=langs, psm=11)
+
+    if len(tokens) < 4:
+        return img, False
+
+    # Filter spatial outliers via median + IQR on y-centers so stray desk/background text never skews crop
+    y_centers = np.array([t[1] + t[3] * 0.5 for t in tokens], dtype=np.float32)
+    x_centers = np.array([t[0] + t[2] * 0.5 for t in tokens], dtype=np.float32)
+    med_y = float(np.median(y_centers))
+    med_x = float(np.median(x_centers))
+
+    # Expected max card height/width around the text cluster
+    # For vertical photos (e.g. 1080x1920), card height is at most ~w / 1.15
+    max_card_h = min(float(h), max(float(w) / 1.15, float(h) * 0.48))
+    max_card_w = float(w)
+
+    inliers = [
+        t
+        for t in tokens
+        if abs((t[1] + t[3] * 0.5) - med_y) <= max_card_h * 0.62
+        and abs((t[0] + t[2] * 0.5) - med_x) <= max_card_w * 0.55
+    ]
+    if len(inliers) < 4:
+        inliers = tokens
+
+    x1 = min(t[0] for t in inliers)
+    y1 = min(t[1] for t in inliers)
+    x2 = max(t[0] + t[2] for t in inliers)
+    y2 = max(t[1] + t[3] for t in inliers)
+
+    # Include primary portrait face inside the bounding box if close to the text cluster
+    if face_box_norm and len(face_box_norm) == 4:
+        fx1 = int(face_box_norm[0] * w)
+        fy1 = int(face_box_norm[1] * h)
+        fx2 = int((face_box_norm[0] + face_box_norm[2]) * w)
+        fy2 = int((face_box_norm[1] + face_box_norm[3]) * h)
+        if abs(((fy1 + fy2) * 0.5) - med_y) <= max_card_h * 0.65:
+            x1 = min(x1, fx1)
+            y1 = min(y1, fy1)
+            x2 = max(x2, fx2)
+            y2 = max(y2, fy2)
+
+    bw = max(1, x2 - x1)
+    bh = max(1, y2 - y1)
+
+    # Check if text+face occupies a sub-region (meaning there's substantial background around the card)
+    height_frac = bh / float(h)
+    width_frac = bw / float(w)
+    if not need_localize and height_frac >= 0.72 and width_frac >= 0.72:
+        return img, False
+
+    # Add natural card margins around the inner content box (~10% left/right, ~10% top/bottom)
+    pad_x = int(bw * 0.11)
+    pad_y_top = int(bh * 0.13)
+    pad_y_bot = int(bh * 0.10)
+
+    cx1 = max(0, x1 - pad_x)
+    cx2 = min(w, x2 + pad_x)
+    cy1 = max(0, y1 - pad_y_top)
+    cy2 = min(h, y2 + pad_y_bot)
+
+    crop_w = cx2 - cx1
+    crop_h = cy2 - cy1
+    if crop_w < 240 or crop_h < 150:
+        return img, False
+
+    # Gently harmonize crop toward target_ar (~1.586) without clipping content
+    cur_ar = crop_w / float(crop_h)
+    if cur_ar > target_ar * 1.18:
+        desired_h = int(crop_w / target_ar)
+        extra = max(0, desired_h - crop_h)
+        cy1 = max(0, cy1 - extra // 2)
+        cy2 = min(h, cy2 + (extra - extra // 2))
+    elif cur_ar < target_ar * 0.85:
+        desired_w = int(crop_h * target_ar)
+        extra = max(0, desired_w - crop_w)
+        cx1 = max(0, cx1 - extra // 2)
+        cx2 = min(w, cx2 + (extra - extra // 2))
+
+    cropped = img[cy1:cy2, cx1:cx2]
+    if cropped.shape[0] < 150 or cropped.shape[1] < 240:
+        return img, False
+    return cropped, True
+
+
 def cmd_scan_id(image_path, templates_path, country_code):
     img = cv2.imread(image_path)
     if img is None:
@@ -271,7 +421,6 @@ def cmd_scan_id(image_path, templates_path, country_code):
     img = resize_max(img, 1800)
     quality = compute_image_quality(img)
 
-    # Load selected country template (if available)
     tpl = None
     try:
         with open(templates_path, "r", encoding="utf-8") as f:
@@ -290,20 +439,27 @@ def cmd_scan_id(image_path, templates_path, country_code):
     photo_box = mold.get("photoBox")
     id_num_box = mold.get("idNumberBox")
     name_box = mold.get("nameBox")
+    alt_name_box = mold.get("altNameBox")
     mrz_box = mold.get("mrzBox")
+    target_ar = float((tpl or {}).get("cardAspectRatio", 1.586))
 
-    # 1. Face detection + auto-orientation
+    # 1. Face detection + auto-orientation on full image
     detector, recognizer = load_face_models()
     oriented_img, rotation_deg, face_info = extract_best_id_face(img, photo_box, detector, recognizer)
 
-    # 2. Multi-pass OpenCV + Tesseract OCR
+    # 2. Resolve Tesseract languages
     avail_langs = get_available_tesseract_langs()
     langs = resolve_ocr_langs((tpl or {}).get("ocrLangs", "spa"), avail_langs)
 
-    # Upscale card slightly if small so OCR fonts are crisp
-    oh, ow = oriented_img.shape[:2]
-    base_scale = 1.4 if max(oh, ow) < 1100 else 1.0
-    prep_full = preprocess_for_ocr(oriented_img, upscale=base_scale, binarize=False)
+    # 3. Auto-localize the ID card inside uncropped/vertical phone photos!
+    card_img, card_cropped = localize_card_in_frame(
+        oriented_img, face_info.get("box"), langs=langs, target_ar=target_ar
+    )
+
+    # Upscale localized card to crisp ~1500px width so small laser-engraved text reads cleanly
+    ch, cw = card_img.shape[:2]
+    base_scale = min(2.2, max(1.0, 1500.0 / max(1, cw)))
+    prep_full = preprocess_for_ocr(card_img, upscale=base_scale, binarize=False)
 
     pass_full_6 = run_tesseract(prep_full, langs=langs, psm=6)
     pass_full_11 = run_tesseract(prep_full, langs=langs, psm=11)
@@ -312,29 +468,37 @@ def cmd_scan_id(image_path, templates_path, country_code):
     # Targeted Mold ROI: ID Number zone
     number_zone_text = ""
     if id_num_box:
-        roi_num = crop_roi(oriented_img, id_num_box, pad=0.07)
+        roi_num = crop_roi(card_img, id_num_box, pad=0.05)
         if roi_num is not None:
-            prep_num = preprocess_for_ocr(roi_num, upscale=2.2, binarize=False)
-            prep_num_bin = preprocess_for_ocr(roi_num, upscale=2.2, binarize=True)
+            prep_num = preprocess_for_ocr(roi_num, upscale=2.4, binarize=False)
+            prep_num_bin = preprocess_for_ocr(roi_num, upscale=2.4, binarize=True)
             t1 = run_tesseract(prep_num, langs=langs, psm=6)
             t2 = run_tesseract(prep_num_bin, langs=langs, psm=6)
             number_zone_text = "\n".join(p for p in [t1, t2] if p).strip()
 
-    # Targeted Mold ROI: Name zone (tight pad so portrait collar/border never bleeds into name text)
+    # Targeted Mold ROI: Primary Name zone (e.g., Nueva Cédula Dominicana right column!)
     name_zone_text = ""
     if name_box:
-        roi_name = crop_roi(oriented_img, name_box, pad=0.02)
+        roi_name = crop_roi(card_img, name_box, pad=0.03)
         if roi_name is not None:
-            prep_name = preprocess_for_ocr(roi_name, upscale=2.0, binarize=False)
+            prep_name = preprocess_for_ocr(roi_name, upscale=2.4, binarize=False)
             t1 = run_tesseract(prep_name, langs=langs, psm=6)
             t2 = run_tesseract(prep_name, langs=langs, psm=11)
             name_zone_text = "\n".join(p for p in [t1, t2] if p).strip()
+
+    # Optional Alternate Name zone (e.g., Classic 2014 Dominican Cédula bottom-left block!)
+    alt_name_zone_text = ""
+    if alt_name_box:
+        roi_alt = crop_roi(card_img, alt_name_box, pad=0.02)
+        if roi_alt is not None:
+            prep_alt = preprocess_for_ocr(roi_alt, upscale=2.2, binarize=False)
+            alt_name_zone_text = run_tesseract(prep_alt, langs=langs, psm=6)
 
     # Optional MRZ strip OCR (for passports or cards containing '<<')
     mrz_zone_text = ""
     if mrz_box or ("<<" in full_text):
         box_for_mrz = mrz_box or {"x": 0.02, "y": 0.65, "w": 0.96, "h": 0.33}
-        roi_mrz = crop_roi(oriented_img, box_for_mrz, pad=0.03)
+        roi_mrz = crop_roi(card_img, box_for_mrz, pad=0.03)
         if roi_mrz is not None:
             prep_mrz = preprocess_for_ocr(roi_mrz, upscale=2.0, binarize=False)
             mrz_lang = "eng" if "eng" in avail_langs else langs
@@ -349,6 +513,8 @@ def cmd_scan_id(image_path, templates_path, country_code):
         {
             "ok": True,
             "rotation_applied": rotation_deg,
+            "card_cropped": bool(card_cropped),
+            "card_size": [int(cw), int(ch)],
             "image_quality": quality,
             "face": face_info,
             "ocr": {
@@ -356,6 +522,7 @@ def cmd_scan_id(image_path, templates_path, country_code):
                 "full_text": full_text[:4000],
                 "number_zone_text": number_zone_text[:1000],
                 "name_zone_text": name_zone_text[:1000],
+                "alt_name_zone_text": alt_name_zone_text[:1000],
                 "mrz_zone_text": mrz_zone_text[:1000],
             },
         }
@@ -402,7 +569,6 @@ def cmd_verify_selfie(selfie_path, id_embedding_json_path):
 
     detector, recognizer = load_face_models()
 
-    # Try 0°, then 90°/270° in case mobile EXIF rotated the selfie
     faces = []
     chosen_img = img
     for rot_code in [None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE]:
@@ -427,13 +593,11 @@ def cmd_verify_selfie(selfie_path, id_embedding_json_path):
         )
         return
 
-    # Sort by face area descending
     faces.sort(key=lambda f: float(f[2]) * float(f[3]), reverse=True)
     primary = faces[0]
     primary_area = float(primary[2]) * float(primary[3])
     ch, cw = chosen_img.shape[:2]
 
-    # Reject if another prominent person appears in frame
     significant_faces = [f for f in faces if (float(f[2]) * float(f[3])) >= primary_area * 0.35]
     if len(significant_faces) > 1:
         emit(
@@ -471,7 +635,6 @@ def cmd_verify_selfie(selfie_path, id_embedding_json_path):
 
     matched = bool((cosine >= COSINE_MATCH_THRESHOLD) and (l2 <= L2_MATCH_THRESHOLD))
 
-    # Map cosine similarity [-0.1..0.75] smoothly to an intuitive 0..99% score
     if cosine <= 0.05:
         pct = max(0, int(round((cosine + 0.1) * 80)))
     elif cosine < COSINE_MATCH_THRESHOLD:

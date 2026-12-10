@@ -65,6 +65,7 @@ const {
   parseAndValidateImageDataUrl,
 } = require('../services/cedulaVerifier');
 const { cleanupDocumentNumber } = require('../services/idTemplateEngine');
+const { CURRENT_TERMS_VERSION, requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
 
 // Ranks that MUST go through administrative approval in Credo Core OS (never auto-activated!)
 const APPROVAL_REQUIRED_RANKS = new Set([
@@ -380,6 +381,9 @@ router.post('/register', async (req, res) => {
         error: 'Los nuevos registros están temporalmente pausados por la administración de Credo.',
       });
     }
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Privacidad y Biometría para crear tu cuenta.')) {
+      return;
+    }
 
     const {
       email,
@@ -591,6 +595,7 @@ router.post('/register', async (req, res) => {
            cedula_masked, cedula_official_name, cedula_name_matched,
            cedula_photo_id, cedula_ocr_text, cedula_verified_source,
            id_document_country, id_document_type, face_verified, face_match_pct,
+           terms_accepted_version, terms_accepted_at,
            status, ip_address
          ) VALUES (
            'clergy', $1, $2, $3, $4, $5,
@@ -599,6 +604,7 @@ router.post('/register', async (req, res) => {
            $14, $15, $16,
            $17, $18, $19,
            $20, $21, $22, $23,
+           $25, NOW(),
            'pending', $24
          ) RETURNING id, created_at`,
         [
@@ -626,8 +632,16 @@ router.post('/register', async (req, res) => {
           faceVerified,
           faceMatchPct,
           clientIp.slice(0, 64),
+          CURRENT_TERMS_VERSION,
         ]
       );
+
+      await recordLegalAcceptance({
+        req,
+        email: cleanEmail,
+        actionType: 'register_clergy',
+        metadata: { request_id: reqRows[0].id, rank: ecclesiastical_rank, country: resolvedCountry },
+      });
 
       return res.status(202).json({
         pending_approval: true,
@@ -647,6 +661,7 @@ router.post('/register', async (req, res) => {
            cedula_masked, cedula_official_name, cedula_name_matched,
            cedula_photo_id, cedula_ocr_text, cedula_verified_source,
            id_document_country, id_document_type, face_verified, face_match_pct,
+           terms_accepted_version, terms_accepted_at,
            status, ip_address
          ) VALUES (
            'lay_manual', $1, $2, $3, $4, $5,
@@ -655,6 +670,7 @@ router.post('/register', async (req, res) => {
            $11, '', FALSE,
            $12, $13, $14,
            $15, $16, $17, $18,
+           $20, NOW(),
            'pending', $19
          ) RETURNING id`,
         [
@@ -677,8 +693,15 @@ router.post('/register', async (req, res) => {
           faceVerified,
           faceMatchPct,
           clientIp.slice(0, 64),
+          CURRENT_TERMS_VERSION,
         ]
       );
+      await recordLegalAcceptance({
+        req,
+        email: cleanEmail,
+        actionType: 'register_manual',
+        metadata: { request_id: reqRows[0].id, country: resolvedCountry },
+      });
       return res.status(202).json({
         pending_approval: true,
         request_id: reqRows[0].id,
@@ -698,8 +721,9 @@ router.post('/register', async (req, res) => {
          cedula_masked, cedula_official_name, cedula_verified,
          cedula_photo_id, cedula_ocr_text, cedula_verified_source,
          id_document_country, id_document_type, face_verified, face_match_pct,
+         terms_accepted_version, terms_accepted_at,
          account_status, last_ip
-       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$15,$16,$17,$18,TRUE,$19,$20,$21,$22,$23,$24,$25,'active',$26)
+       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$15,$16,$17,$18,TRUE,$19,$20,$21,$22,$23,$24,$25,$27,NOW(),'active',$26)
        RETURNING *`,
       [
         cleanEmail,
@@ -728,10 +752,18 @@ router.post('/register', async (req, res) => {
         true,
         faceMatchPct,
         clientIp.slice(0, 64),
+        CURRENT_TERMS_VERSION,
       ]
     );
 
     const user = rows[0];
+    await recordLegalAcceptance({
+      req,
+      userId: user.id,
+      email: cleanEmail,
+      actionType: 'register',
+      metadata: { country: resolvedCountry, face_match_pct: faceMatchPct },
+    });
     apiCache.invalidate('users:');
     apiCache.invalidate('stats:');
 
@@ -948,6 +980,10 @@ router.post('/claim/:token', async (req, res) => {
       return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' });
     }
 
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para activar tu perfil oficial.')) {
+      return;
+    }
+
     const tokenHash = hashClaimToken(req.params.token);
     await client.query('BEGIN');
 
@@ -1009,7 +1045,9 @@ router.post('/claim/:token', async (req, res) => {
               full_name = $5,
               title_prefix = COALESCE($6, title_prefix),
               current_office_title = COALESCE($7, current_office_title),
-              bio = COALESCE($8, bio)
+              bio = COALESCE($8, bio),
+              terms_accepted_version = $9,
+              terms_accepted_at = NOW()
         WHERE id = $1
         RETURNING *`,
       [
@@ -1021,6 +1059,7 @@ router.post('/claim/:token', async (req, res) => {
         rawTitlePrefix,
         rawOffice,
         rawBio,
+        CURRENT_TERMS_VERSION,
       ]
     );
 
@@ -1034,6 +1073,13 @@ router.post('/claim/:token', async (req, res) => {
     await client.query('COMMIT');
 
     const updatedUser = updRes.rows[0];
+    await recordLegalAcceptance({
+      req,
+      userId: updatedUser.id,
+      email: rawEmail,
+      actionType: 'claim_profile',
+      metadata: { username: finalUsername },
+    });
     apiCache.invalidate('users:');
     apiCache.invalidate('posts:');
     apiCache.invalidate('stats:');

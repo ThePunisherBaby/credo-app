@@ -435,6 +435,32 @@ if (fs.existsSync(publicDir)) {
     })
   );
 
+  // Standalone public Legal, Terms & Privacy Policy pages (Google Play / App Store / PayPal compliant)
+  app.get(
+    [
+      '/legal',
+      '/privacidad',
+      '/privacy',
+      '/politica-de-privacidad',
+      '/terminos',
+      '/terms',
+      '/terminos-y-condiciones',
+      '/reembolsos',
+      '/refunds',
+      '/pagos',
+      '/comunidad',
+      '/normas',
+    ],
+    (_req, res) => {
+      const legalHtml = path.join(publicDir, 'legal.html');
+      if (fs.existsSync(legalHtml)) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        return res.sendFile(legalHtml);
+      }
+      return res.status(404).type('text/plain').send('Not Found');
+    }
+  );
+
   // SPA fallback (strictly return 404 for missing static/config files with extensions so scanners never see 200 OK)
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
