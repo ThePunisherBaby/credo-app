@@ -2286,7 +2286,7 @@ class CredoApp {
               <label class="credo-legal-check">
                 <input id="${uidPrefix}RegTerms" name="terms_accepted" type="checkbox" required />
                 <span>
-                  Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la
+                  Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> (incluyendo exoneración por fuerza mayor, ciberataques de terceros y pérdida de datos) y la
                   <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad y Biometría</a>, y declaro bajo fe de juramento que el documento y la selfie me pertenecen y son auténticos.
                 </span>
               </label>

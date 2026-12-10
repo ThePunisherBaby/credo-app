@@ -1,7 +1,7 @@
 const { pool } = require('../db/pool');
 const { getClientIp } = require('./systemState');
 
-const CURRENT_TERMS_VERSION = '2026-12-09.v1';
+const CURRENT_TERMS_VERSION = '2026-12-10.v2';
 
 function isTermsAccepted(body) {
   const v = body?.terms_accepted;
