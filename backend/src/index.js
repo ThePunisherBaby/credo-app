@@ -77,6 +77,11 @@ app.use(
           'https://applepay.cdn-apple.com',
           'https://whop.com',
           'https://*.whop.com',
+          'https://cdn.whop.com',
+          'https://content.whop.com',
+          'https://js.whop.com',
+          'https://t.whop.tw',
+          'https://cdn.plaid.com',
           'https://static.cloudflareinsights.com',
         ],
         styleSrc: [
@@ -85,6 +90,7 @@ app.use(
           'https://fonts.googleapis.com',
           'https://*.paypal.com',
           'https://*.paypalobjects.com',
+          'https://cdn.whop.com',
         ],
         fontSrc: [
           "'self'",
@@ -92,6 +98,8 @@ app.use(
           'https://fonts.gstatic.com',
           'https://*.paypal.com',
           'https://*.paypalobjects.com',
+          'https://applepay.cdn-apple.com',
+          'https://cdn.whop.com',
         ],
         imgSrc: [
           "'self'",
@@ -136,6 +144,12 @@ app.use(
           'https://*.cardinalcommerce.com',
           'https://whop.com',
           'https://*.whop.com',
+          'https://cdn.whop.com',
+          'https://content.whop.com',
+          'https://sandbox.whop.com',
+          'https://cdn.plaid.com',
+          'https://checkout.paypal.com',
+          'https://assets.braintreegateway.com',
         ],
         childSrc: [
           "'self'",
@@ -166,8 +180,18 @@ app.use(
           'https://*.firebaseio.com',
           'wss://*.firebaseio.com',
           'https://pay.google.com',
+          'https://google.com',
+          'https://www.google.com',
+          'https://account.google.com',
+          'https://api.basistheory.com',
+          'https://production.plaid.com',
+          'https://sandbox.plaid.com',
           'https://whop.com',
           'https://*.whop.com',
+          'https://cdn.whop.com',
+          'https://content.whop.com',
+          'https://js.whop.com',
+          'https://t.whop.tw',
           'https://api.whop.com',
           'https://sandbox-api.whop.com',
           'https://cloudflareinsights.com',
@@ -536,6 +560,8 @@ async function start() {
     expireLapsedSubscriptions().catch(() => {});
     const { bootstrapPayPalAutomation } = require('./services/paypal');
     bootstrapPayPalAutomation().catch((e) => console.warn('[paypal-boot]', e.message));
+    const { bootstrapWhopAutomation } = require('./services/whop');
+    bootstrapWhopAutomation().catch((e) => console.warn('[whop-boot]', e.message));
   });
 }
 

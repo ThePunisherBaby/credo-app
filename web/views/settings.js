@@ -121,8 +121,12 @@ export async function mount({ root, app }) {
   });
 
   root.querySelector('#settingsLogoutBtn')?.addEventListener('click', () => {
-    app.setAuth('', null);
-    app.toast('Sesión cerrada');
+    if (typeof app.logout === 'function') {
+      app.logout();
+    } else if (typeof app.setAuth === 'function') {
+      app.setAuth('', null);
+      app.toast('Sesión cerrada');
+    }
     location.hash = '#/profile';
   });
 

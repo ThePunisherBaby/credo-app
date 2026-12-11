@@ -6,6 +6,7 @@
 //   plus seamless non-top-layer Live Smart Checkout fallback when server secret is awaiting pairing.
 
 import { attachDismissableSheet, attachSegSpringPills } from './springs.mjs?v=23';
+import { mountWhopCheckoutElement } from './whop-elements-helper.js?v=66';
 
 // Zero critical prices or quotas hardcoded on the client:
 // All plan prices, quotas, and limits are served exclusively from the compiled F# 8 kernel via /api/v1/credo-one/plans.
@@ -176,10 +177,14 @@ function bindAccessibleFormValidation(formEl) {
 
 export function createCredoOneController(app) {
   const state = {
-    audience: 'user', // 'user' | 'business'
+    audience: 'user', // 'user' | 'business' | 'ads'
     cycle: 'monthly', // 'monthly' | 'annual'
     view: 'plans', // 'plans' | 'checkout' | 'enterprise' | 'success'
-    checkoutFlow: 'direct', // 'subscription' | 'direct'
+    paymentEngine: 'whop', // 'whop' | 'paypal'
+    checkoutFlow: 'subscription', // 'subscription' | 'direct'
+    termsAcceptedInSession: false,
+    adsBudgetUsd: 25,
+    adsDurationDays: 3,
     vaultPaymentMethod: false,
     selectedPlan: null,
     plans: INITIAL_PLANS,
@@ -196,9 +201,13 @@ export function createCredoOneController(app) {
       mode: 'live',
       configured: false,
       checkout_ready: false,
+      embedded_ready: false,
+      subscriptions_ready: false,
+      embed_loader_url: 'https://cdn.whop.com/elements/amber/elements.js',
       company_id: '',
       webhook_ready: false,
     },
+    whopInstance: null,
     enterpriseWhatsapp: '18095550199',
     enterpriseSuccess: null,
     activatedSub: null,
@@ -255,13 +264,24 @@ export function createCredoOneController(app) {
       if (e.key !== 'Escape') return;
       const dlg = getDialog();
       if (!dlg || !dlg.open) return;
-      // Do not close Credo One sheet if PayPal modal / 3DS overlay is currently active above us
-      if (document.querySelector('paypal-sdk-modal, [id^="zoid-paypal-checkout"], .paypal-checkout-sandbox')) {
+      // Do not close Credo One sheet if PayPal or Whop 3DS modal overlay is currently active above us
+      if (
+        document.querySelector(
+          'dialog[data-whop-checkout-overlay], paypal-sdk-modal, [id^="zoid-paypal-checkout"], .paypal-checkout-sandbox'
+        )
+      ) {
         return;
       }
       e.preventDefault();
       closeSheet();
     });
+  }
+
+  function destroyWhopInstance() {
+    if (state.whopInstance) {
+      try { state.whopInstance.destroy(); } catch {}
+      state.whopInstance = null;
+    }
   }
 
   function showSheetSurface() {
@@ -271,6 +291,9 @@ export function createCredoOneController(app) {
     const shell = getAppShell();
     if (!dlg) return;
 
+    try { dlg.getAnimations?.().forEach((a) => a.cancel()); } catch {}
+    dlg.style.opacity = '';
+    dlg.style.transform = '';
     state.prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dlg.removeAttribute('data-closing');
     if (backdrop) {
@@ -290,8 +313,8 @@ export function createCredoOneController(app) {
         try {
           const anim = dlg.animate(
             [
-              { transform: 'translate3d(0, 28px, 0)' },
-              { transform: 'translate3d(0, 0, 0)' },
+              { opacity: 0.96, transform: 'translate3d(0, 28px, 0)' },
+              { opacity: 1, transform: 'translate3d(0, 0, 0)' },
             ],
             { duration: 280, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
           );
@@ -309,6 +332,7 @@ export function createCredoOneController(app) {
     const shell = getAppShell();
     if (!dlg || !dlg.open) return;
 
+    destroyWhopInstance();
     if (state.sheetCtrl) {
       state.sheetCtrl.destroy();
       state.sheetCtrl = null;
@@ -317,6 +341,9 @@ export function createCredoOneController(app) {
     if (backdrop) backdrop.classList.remove('is-open');
 
     const finish = () => {
+      try { dlg.getAnimations?.().forEach((a) => a.cancel()); } catch {}
+      dlg.style.opacity = '';
+      dlg.style.transform = '';
       try { dlg.close(); } catch {}
       if (backdrop) backdrop.hidden = true;
       if (shell) shell.removeAttribute('inert');
@@ -353,7 +380,14 @@ export function createCredoOneController(app) {
       }
       if (data.kernel?.integrity_seal) state.kernelSeal = data.kernel.integrity_seal;
       if (data.paypal) state.paypal = { ...state.paypal, ...data.paypal };
-      if (data.whop) state.whop = { ...state.whop, ...data.whop };
+      if (data.whop) {
+        state.whop = { ...state.whop, ...data.whop };
+        if (state.whop.checkout_ready) {
+          state.paymentEngine = 'whop';
+        } else if (state.paypal.client_id) {
+          state.paymentEngine = 'paypal';
+        }
+      }
       if (data.enterprise_whatsapp) state.enterpriseWhatsapp = data.enterprise_whatsapp;
       state.loadedRemote = true;
     } catch {
@@ -642,11 +676,87 @@ export function createCredoOneController(app) {
     `;
   }
 
+  function renderIndependentAdsView() {
+    const budget = Math.max(1, Math.min(2500, Math.round(Number(state.adsBudgetUsd) || 25)));
+    const days = Math.max(1, Math.min(30, Math.round(Number(state.adsDurationDays) || 3)));
+    const reach = budget * 500;
+    const dailyApprox = (budget / days).toFixed(2);
+    const presets = [5, 15, 30, 50, 100, 250, 500, 1000];
+
+    return `
+      <div class="co-card" style="max-width:760px;margin:0 auto;padding:24px;border-color:rgba(56,189,248,0.34)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <span class="co-badge-popular">Publicidad Independiente · Sin Suscripción Obligatoria</span>
+          <span class="co-sdk-pill is-live">$1 USD = 500 personas reales</span>
+        </div>
+
+        <h3 class="co-card-title" style="font-size:1.34rem;margin-bottom:6px">Tú eliges exactamente cuánto invertir</h3>
+        <p class="co-card-sub" style="margin-bottom:18px">
+          Promociona tu evento, negocio, parroquia, ministerio o publicación directamente en el feed de Credo sin necesidad de pagar un plan mensual. Paga solo por la campaña que lances con <strong>Whop</strong> o <strong>PayPal</strong>.
+        </p>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px" role="group" aria-label="Montos rápidos de inversión">
+          ${presets
+            .map(
+              (amt) => `
+            <button type="button" class="co-cycle-btn${budget === amt ? ' is-active' : ''}" data-co-ad-preset="${amt}" style="padding:7px 13px;font-size:0.82rem">
+              $${amt} USD
+            </button>`
+            )
+            .join('')}
+        </div>
+
+        <div class="co-form-grid" style="margin-bottom:16px">
+          <div class="co-field">
+            <label for="coAdCustomUsd">¿Cuánto deseas invertir en total? (USD)</label>
+            <input id="coAdCustomUsd" type="number" min="1" max="2500" step="1" value="${budget}" />
+            <input id="coAdCustomRange" type="range" min="1" max="1000" step="1" value="${Math.min(1000, budget)}" style="padding:0;accent-color:#38BDF8;margin-top:6px" />
+          </div>
+          <div class="co-field">
+            <label for="coAdDurationDays">Duración de tu anuncio</label>
+            <select id="coAdDurationDays">
+              ${[1, 2, 3, 5, 7, 10, 14, 21, 30]
+                .map((d) => `<option value="${d}"${days === d ? ' selected' : ''}>${d} día${d === 1 ? '' : 's'} (~$${(budget / d).toFixed(2)} USD/día)</option>`)
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="co-summary-box" style="margin-bottom:18px">
+          <div class="co-summary-row">
+            <span>Inversión total elegida</span>
+            <strong id="coAdSummaryUsd">$${budget.toLocaleString('en-US')} USD</strong>
+          </div>
+          <div class="co-summary-row">
+            <span>Ritmo estimado (${days} día${days === 1 ? '' : 's'})</span>
+            <span id="coAdSummaryDaily">~$${dailyApprox} USD / día</span>
+          </div>
+          <div class="co-summary-row co-summary-total">
+            <span>Alcance garantizado en el feed</span>
+            <strong id="coAdSummaryReach" style="color:#38BDF8">${reach.toLocaleString('es-DO')} personas</strong>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+          <button type="button" class="co-cta-btn co-cta-sapphire" id="coLaunchSelfServeAdBtn" style="flex:1;min-width:240px">
+            <span id="coLaunchSelfServeAdTxt">Diseñar mi anuncio con $${budget.toLocaleString('en-US')} USD (${reach.toLocaleString('es-DO')} pers.)</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+          <button type="button" class="co-cta-btn co-cta-glass" id="coOpenExistingAdsBtn" style="width:auto;padding-inline:18px">
+            <span>Mis campañas</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderPlansView() {
-    const visiblePlans = state.plans.filter((p) => p.audience === state.audience);
+    const isAdsTab = state.audience === 'ads';
+    const visiblePlans = isAdsTab ? [] : state.plans.filter((p) => p.audience === state.audience);
     const activeMeta = app.getPlanMeta?.(app.user) || null;
-    const dynamicSubtitle =
-      state.audience === 'business'
+    const dynamicSubtitle = isAdsTab
+      ? 'Sistema de Publicidad Independiente: elige libremente tu presupuesto desde $1 hasta $2,500 USD sin suscripción mensual.'
+      : state.audience === 'business'
         ? 'Impulsa tu parroquia, emisora, comercio o institución con campañas medidas y control de equipo.'
         : 'Apoya la evangelización digital sin anuncios, con audio continuo y herramientas para creadores.';
 
@@ -654,9 +764,9 @@ export function createCredoOneController(app) {
       <div class="co-sheet-head">
         <div class="co-eyebrow-pill">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
-          <span>Familia Credo One</span>
+          <span>${isAdsTab ? 'Credo Publicidad Independiente' : 'Familia Credo One'}</span>
         </div>
-        <h1 class="co-sheet-title" id="coSheetTitle">${activeMeta ? app.esc(activeMeta.name) : 'Únete a Credo One'}</h1>
+        <h1 class="co-sheet-title" id="coSheetTitle">${isAdsTab ? 'Publicidad por Alcance' : (activeMeta ? app.esc(activeMeta.name) : 'Únete a Credo One')}</h1>
         ${activeMeta ? `
           <div class="co-active-sheet-banner">
             ${app.renderPlanInsignia(app.user)}
@@ -669,36 +779,41 @@ export function createCredoOneController(app) {
         <p class="co-sheet-subtitle">${dynamicSubtitle}</p>
 
         <div class="co-controls-bar">
-          <div class="seg-tabs co-seg-audience" role="tablist" aria-label="Tipo de cuenta">
-            <button type="button" role="tab" class="seg-tab${state.audience === 'user' ? ' is-active' : ''}" aria-selected="${state.audience === 'user'}" data-co-audience="user">User</button>
+          <div class="seg-tabs co-seg-audience" role="tablist" aria-label="Tipo de producto">
+            <button type="button" role="tab" class="seg-tab${state.audience === 'user' ? ' is-active' : ''}" aria-selected="${state.audience === 'user'}" data-co-audience="user">Personal</button>
             <button type="button" role="tab" class="seg-tab${state.audience === 'business' ? ' is-active' : ''}" aria-selected="${state.audience === 'business'}" data-co-audience="business">Empresas</button>
+            <button type="button" role="tab" class="seg-tab${state.audience === 'ads' ? ' is-active' : ''}" aria-selected="${state.audience === 'ads'}" data-co-audience="ads">Publicidad</button>
           </div>
 
-          <div class="co-cycle-switch" role="group" aria-label="Ciclo de facturación">
-            <button type="button" class="co-cycle-btn${state.cycle === 'monthly' ? ' is-active' : ''}" data-co-cycle="monthly">Mensual</button>
-            <button type="button" class="co-cycle-btn${state.cycle === 'annual' ? ' is-active' : ''}" data-co-cycle="annual">
-              <span>Anual</span>
-              <span class="co-save-chip">2 meses gratis</span>
-            </button>
-          </div>
+          ${!isAdsTab ? `
+            <div class="co-cycle-switch" role="group" aria-label="Ciclo de facturación">
+              <button type="button" class="co-cycle-btn${state.cycle === 'monthly' ? ' is-active' : ''}" data-co-cycle="monthly">Mensual</button>
+              <button type="button" class="co-cycle-btn${state.cycle === 'annual' ? ' is-active' : ''}" data-co-cycle="annual">
+                <span>Anual</span>
+                <span class="co-save-chip">2 meses gratis</span>
+              </button>
+            </div>
+          ` : ''}
         </div>
       </div>
 
-      <div class="co-plans-grid ${state.audience === 'user' ? 'co-grid-2' : 'co-grid-3'}">
-        ${visiblePlans.length > 0
-          ? visiblePlans.map(renderPlanCard).join('')
-          : Array.from({ length: state.audience === 'user' ? 2 : 3 }, () => `
-              <div class="co-card" style="min-height:360px">
-                <div class="skeleton" style="height:22px;width:45%;border-radius:8px;margin-bottom:12px"></div>
-                <div class="skeleton" style="height:36px;width:55%;border-radius:10px;margin-bottom:18px"></div>
-                <div class="skeleton" style="height:14px;width:90%;border-radius:6px;margin-bottom:10px"></div>
-                <div class="skeleton" style="height:14px;width:82%;border-radius:6px;margin-bottom:10px"></div>
-                <div class="skeleton" style="height:14px;width:74%;border-radius:6px"></div>
-              </div>`).join('')}
-      </div>
+      ${isAdsTab ? renderIndependentAdsView() : `
+        <div class="co-plans-grid ${state.audience === 'user' ? 'co-grid-2' : 'co-grid-3'}">
+          ${visiblePlans.length > 0
+            ? visiblePlans.map(renderPlanCard).join('')
+            : Array.from({ length: state.audience === 'user' ? 2 : 3 }, () => `
+                <div class="co-card" style="min-height:360px">
+                  <div class="skeleton" style="height:22px;width:45%;border-radius:8px;margin-bottom:12px"></div>
+                  <div class="skeleton" style="height:36px;width:55%;border-radius:10px;margin-bottom:18px"></div>
+                  <div class="skeleton" style="height:14px;width:90%;border-radius:6px;margin-bottom:10px"></div>
+                  <div class="skeleton" style="height:14px;width:82%;border-radius:6px;margin-bottom:10px"></div>
+                  <div class="skeleton" style="height:14px;width:74%;border-radius:6px"></div>
+                </div>`).join('')}
+        </div>
+      `}
 
       <div class="co-sheet-footer-note">
-        <span>Pagos cifrados con PayPal Web SDK v6 y Whop · Precios y cuotas sellados en núcleo compilado F#${state.kernelSeal ? ` (${app.esc(state.kernelSeal.slice(0, 8))})` : ''}.</span>
+        <span>Pagos cifrados con Whop Checkout y PayPal Web SDK v6 · Precios y cuotas sellados en núcleo compilado F#${state.kernelSeal ? ` (${app.esc(state.kernelSeal.slice(0, 8))})` : ''}.</span>
       </div>
     `;
   }
@@ -709,7 +824,21 @@ export function createCredoOneController(app) {
     const isAnnual = state.cycle === 'annual';
     const priceCents = isAnnual ? plan.price_annual_cents : plan.price_monthly_cents;
     const ppPlanId = isAnnual ? plan.paypal_plan_id_annual : plan.paypal_plan_id_monthly;
-    const canRecur = Boolean(ppPlanId && state.paypal.subscriptions_ready);
+    const whopPlanId = isAnnual ? plan.whop_plan_id_annual : plan.whop_plan_id_monthly;
+    const hasWhop = Boolean(state.whop.checkout_ready);
+    const hasPayPal = Boolean(state.paypal.client_id);
+    const activeEngine =
+      state.paymentEngine === 'whop' && hasWhop
+        ? 'whop'
+        : hasPayPal
+          ? 'paypal'
+          : hasWhop
+            ? 'whop'
+            : 'none';
+    const canRecur =
+      activeEngine === 'whop'
+        ? true
+        : Boolean(ppPlanId && state.paypal.subscriptions_ready);
 
     return `
       <div class="co-subview co-slide-in">
@@ -729,6 +858,12 @@ export function createCredoOneController(app) {
                 <span>SKU Interno</span>
                 <code>${app.esc(plan.sku)}</code>
               </div>
+              ${activeEngine === 'whop' && whopPlanId ? `
+                <div class="co-summary-row">
+                  <span>Plan Whop Oficial</span>
+                  <code>${app.esc(whopPlanId)}</code>
+                </div>
+              ` : ''}
               <div class="co-summary-row">
                 <span>Ciclo de cobro</span>
                 <strong>${isAnnual ? 'Anual (2 meses gratis)' : 'Mensual'}</strong>
@@ -745,9 +880,9 @@ export function createCredoOneController(app) {
             </div>
 
             <div class="co-trust-pills">
-              <span>🔒 TLS + PCI-DSS</span>
-              <span>⚡ Activación instantánea</span>
-              <span>🛡️ Núcleo F# 8</span>
+              <span>TLS + PCI-DSS</span>
+              <span>Activación instantánea</span>
+              <span>Núcleo F# 8</span>
             </div>
 
             ${plan.audience === 'business' ? `
@@ -760,16 +895,29 @@ export function createCredoOneController(app) {
           <div class="co-checkout-paybox">
             <div class="co-paybox-head">
               <div>
-                <h2 style="margin:0 0 4px;font-size:1.05rem;font-weight:700;color:#fff">Pago Seguro · PayPal y Whop</h2>
-                <p class="co-card-sub" style="margin:0">PayPal, Tarjeta de Débito/Crédito, Apple Pay, Google Pay y Whop.</p>
+                <h2 style="margin:0 0 4px;font-size:1.05rem;font-weight:700;color:#fff">
+                  ${activeEngine === 'whop' ? 'Motor de Pagos Whop Integrado' : 'Pago Seguro con PayPal'}
+                </h2>
+                <p class="co-card-sub" style="margin:0">
+                  ${activeEngine === 'whop'
+                    ? 'Tarjetas de Débito/Crédito, Apple Pay, Google Pay, Link, Crypto y Suscripción Oficial.'
+                    : 'PayPal, Tarjeta de Débito/Crédito, Pay Later y Wallets digitales.'}
+                </p>
               </div>
-              <span id="coSdkBadge" class="co-sdk-pill">${state.whop.checkout_ready && !state.paypal.client_id ? 'Whop Live' : 'Inicializando…'}</span>
+              <span id="coSdkBadge" class="co-sdk-pill">${activeEngine === 'whop' ? 'Whop Engine' : 'Inicializando…'}</span>
             </div>
 
+            ${hasWhop && hasPayPal ? `
+              <div class="co-flow-tabs" role="tablist" aria-label="Motor de pagos" style="margin-bottom:8px">
+                <button type="button" role="tab" class="co-flow-tab${activeEngine === 'whop' ? ' is-active' : ''}" data-co-engine="whop">Whop (Tarjeta / Apple Pay / Crypto)</button>
+                <button type="button" role="tab" class="co-flow-tab${activeEngine === 'paypal' ? ' is-active' : ''}" data-co-engine="paypal">PayPal</button>
+              </div>
+            ` : ''}
+
             ${canRecur ? `
-              <div class="co-flow-tabs" role="tablist" aria-label="Modalidad de pago">
+              <div class="co-flow-tabs" role="tablist" aria-label="Modalidad de cobro">
                 <button type="button" role="tab" class="co-flow-tab${state.checkoutFlow === 'subscription' ? ' is-active' : ''}" data-co-flow="subscription">Suscripción automática</button>
-                <button type="button" role="tab" class="co-flow-tab${state.checkoutFlow === 'direct' ? ' is-active' : ''}" data-co-flow="direct">Tarjeta / Wallets / Pay Later</button>
+                <button type="button" role="tab" class="co-flow-tab${state.checkoutFlow === 'direct' ? ' is-active' : ''}" data-co-flow="direct">${activeEngine === 'whop' ? 'Período único (sin renovación)' : 'Tarjeta / Wallets / Pay Later'}</button>
               </div>
             ` : ''}
 
@@ -778,22 +926,15 @@ export function createCredoOneController(app) {
                 <p>Inicia sesión o crea tu cuenta en Credo para vincular tu plan y desbloquear Credo One al instante.</p>
                 <button type="button" class="co-cta-btn co-cta-sapphire" id="coCheckoutLoginBtn">Iniciar sesión en Credo</button>
               </div>
-            ` : (!state.paypal.client_id && !state.whop.checkout_ready) ? `
+            ` : activeEngine === 'none' ? `
               <div class="co-paypal-pending" style="margin-top:14px">
                 <strong>Pasarelas de pago listas para activación de credenciales</strong>
-                <p>Configura PayPal o Whop en el servidor para habilitar el checkout inmediato.</p>
+                <p>Configura Whop o PayPal en el servidor para habilitar el checkout inmediato.</p>
               </div>
             ` : `
-              <div id="coPayPalMessageSlot" class="co-pp-msg-slot" hidden></div>
-              <div id="coPayPalVaultRow" class="co-vault-row" hidden>
-                <label class="co-vault-check">
-                  <input type="checkbox" id="coVaultCheckbox" ${state.vaultPaymentMethod ? 'checked' : ''} />
-                  <span>Guardar método de pago en PayPal Vault (1-clic para próximas renovaciones)</span>
-                </label>
-              </div>
               <div class="credo-legal-box credo-legal-box--dark" style="margin:10px 0 10px">
                 <label class="credo-legal-check">
-                  <input type="checkbox" id="coCheckoutTerms" />
+                  <input type="checkbox" id="coCheckoutTerms" ${state.termsAcceptedInSession ? 'checked' : ''} />
                   <span>
                     Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a>, la
                     <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a> y la
@@ -801,14 +942,38 @@ export function createCredoOneController(app) {
                   </span>
                 </label>
               </div>
+
               <div id="coPayPalStatus" class="co-pp-status" hidden></div>
-              ${state.whop.checkout_ready ? `
-                <button type="button" class="co-cta-btn" id="coWhopPayBtn" style="margin-bottom:10px;background:linear-gradient(135deg,#FA4616,#FF6B2C);color:#FFFFFF;border:1px solid rgba(255,107,44,0.45);font-weight:800">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-                  <span>Pagar con Whop · ${formatUsd(priceCents)} USD ↗</span>
-                </button>
-              ` : ''}
-              ${state.paypal.client_id ? `
+              <div id="coPayPalError" class="co-inline-error" hidden></div>
+
+              ${activeEngine === 'whop' ? `
+                <div id="coWhopEmbedWrap" style="margin-top:6px">
+                  <div id="coWhopEmbedHost" style="min-height:140px;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:rgba(10,12,18,0.72)">
+                    ${state.termsAcceptedInSession ? `
+                      <div class="co-paypal-loading">Iniciando motor de pago integrado de Whop…</div>
+                    ` : `
+                      <div style="padding:20px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px">
+                        <p style="margin:0;font-size:0.84rem;color:rgba(235,235,245,0.82);line-height:1.45;max-width:380px">
+                          Acepta los Términos y Condiciones para desplegar aquí mismo el formulario seguro de <strong>Whop Checkout</strong> (Tarjetas, Apple Pay, Google Pay, Link y Crypto).
+                        </p>
+                        <button type="button" class="co-cta-btn co-cta-sapphire" id="coUnlockWhopEngineBtn" style="width:auto;padding-inline:20px;min-height:42px">
+                          <span>Aceptar términos y abrir motor de pago Whop</span>
+                        </button>
+                      </div>
+                    `}
+                  </div>
+                  <a id="coWhopHostedFallback" href="#" target="_self" hidden class="co-cta-btn co-cta-glass" style="margin-top:10px;min-height:40px;font-size:0.8rem;text-decoration:none">
+                    <span>¿No carga el formulario embebido? Pagar directo en Whop.com ↗</span>
+                  </a>
+                </div>
+              ` : `
+                <div id="coPayPalMessageSlot" class="co-pp-msg-slot" hidden></div>
+                <div id="coPayPalVaultRow" class="co-vault-row" hidden>
+                  <label class="co-vault-check">
+                    <input type="checkbox" id="coVaultCheckbox" ${state.vaultPaymentMethod ? 'checked' : ''} />
+                    <span>Guardar método de pago en PayPal Vault (1-clic para próximas renovaciones)</span>
+                  </label>
+                </div>
                 <div id="coPayPalButtonsHost" class="co-paypal-host">
                   <div class="co-paypal-loading">Conectando con PayPal Web SDK v6…</div>
                 </div>
@@ -816,9 +981,8 @@ export function createCredoOneController(app) {
                 <button type="button" class="co-cta-btn co-cta-glass" id="coDirectHostedPayBtn" style="margin-top:10px;min-height:40px;font-size:0.8rem">
                   <span>¿No abre la ventana? Pagar directo en PayPal.com ↗</span>
                 </button>
-              ` : ''}
-              <div id="coPayPalNotice" class="co-pp-notice" hidden></div>
-              <div id="coPayPalError" class="co-inline-error" hidden></div>
+                <div id="coPayPalNotice" class="co-pp-notice" hidden></div>
+              `}
             `}
           </div>
         </div>
@@ -858,6 +1022,13 @@ export function createCredoOneController(app) {
           <span class="co-badge-gold">Credo One Enterprise · Venta Corporativa</span>
           <h1 class="co-sheet-title" id="coSheetTitle" style="text-align:left;margin-top:8px">Hablar con Ventas Corporativas</h1>
           <p class="co-card-sub">Para bancos, universidades, clínicas, aseguradoras, diócesis y grandes marcas nacionales. Contratación directa vía transferencia con factura fiscal y SLA dedicado.</p>
+          ${state.whop.checkout_ready ? `
+            <div style="margin-top:12px">
+              <button type="button" class="co-cta-btn co-cta-sapphire" id="coEntInstantWhopBtn" style="width:auto;padding-inline:18px;min-height:40px;font-size:0.82rem">
+                <span>¿Prefieres activación inmediata en línea? Pagar Enterprise con Whop (${state.cycle === 'annual' ? '$3,500/año' : '$350/mes'})</span>
+              </button>
+            </div>
+          ` : ''}
         </div>
 
         <form id="coEnterpriseForm" class="co-ent-form" novalidate>
@@ -1909,6 +2080,8 @@ export function createCredoOneController(app) {
     const dlg = getDialog();
     if (!dlg) return;
 
+    destroyWhopInstance();
+
     const bodyHtml =
       state.view === 'checkout'
         ? renderCheckoutView()
@@ -1962,6 +2135,75 @@ export function createCredoOneController(app) {
       });
     });
 
+    // Wire Independent Publicidad Calculator inside Credo One Sheet
+    const syncAdsCalcDom = () => {
+      const b = Math.max(1, Math.min(2500, Math.round(Number(state.adsBudgetUsd) || 25)));
+      const d = Math.max(1, Math.min(30, Math.round(Number(state.adsDurationDays) || 3)));
+      state.adsBudgetUsd = b;
+      state.adsDurationDays = d;
+      const reach = b * 500;
+      const inp = dlg.querySelector('#coAdCustomUsd');
+      const rng = dlg.querySelector('#coAdCustomRange');
+      if (inp && Number(inp.value) !== b) inp.value = String(b);
+      if (rng) rng.value = String(Math.min(1000, b));
+      dlg.querySelectorAll('[data-co-ad-preset]').forEach((chip) => {
+        chip.classList.toggle('is-active', Number(chip.dataset.coAdPreset) === b);
+      });
+      const usdEl = dlg.querySelector('#coAdSummaryUsd');
+      if (usdEl) usdEl.textContent = `$${b.toLocaleString('en-US')} USD`;
+      const dayEl = dlg.querySelector('#coAdSummaryDaily');
+      if (dayEl) dayEl.textContent = `~$${(b / d).toFixed(2)} USD / día`;
+      const durSel = dlg.querySelector('#coAdDurationDays');
+      if (durSel) {
+        Array.from(durSel.options).forEach((opt) => {
+          const od = Math.max(1, Number(opt.value) || 1);
+          opt.textContent = `${od} día${od === 1 ? '' : 's'} (~$${(b / od).toFixed(2)} USD/día)`;
+        });
+      }
+      const rchEl = dlg.querySelector('#coAdSummaryReach');
+      if (rchEl) rchEl.textContent = `${reach.toLocaleString('es-DO')} personas`;
+      const btnTxt = dlg.querySelector('#coLaunchSelfServeAdTxt');
+      if (btnTxt) btnTxt.textContent = `Diseñar mi anuncio con $${b.toLocaleString('en-US')} USD (${reach.toLocaleString('es-DO')} pers.)`;
+    };
+
+    dlg.querySelectorAll('[data-co-ad-preset]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.adsBudgetUsd = Number(chip.dataset.coAdPreset) || 25;
+        syncAdsCalcDom();
+      });
+    });
+    dlg.querySelector('#coAdCustomUsd')?.addEventListener('input', (e) => {
+      state.adsBudgetUsd = Math.max(1, Math.min(2500, Math.round(Number(e.target.value) || 1)));
+      syncAdsCalcDom();
+    });
+    dlg.querySelector('#coAdCustomRange')?.addEventListener('input', (e) => {
+      state.adsBudgetUsd = Math.max(1, Math.min(2500, Math.round(Number(e.target.value) || 1)));
+      syncAdsCalcDom();
+    });
+    dlg.querySelector('#coAdDurationDays')?.addEventListener('change', (e) => {
+      state.adsDurationDays = Math.max(1, Math.min(30, Math.round(Number(e.target.value) || 3)));
+      syncAdsCalcDom();
+    });
+    dlg.querySelector('#coLaunchSelfServeAdBtn')?.addEventListener('click', () => {
+      const targetHash = `#/publicidad?budget=${state.adsBudgetUsd}&days=${state.adsDurationDays}`;
+      closeSheet();
+      if (!app.user) {
+        location.hash = targetHash;
+        app.openAuthModal();
+        return;
+      }
+      location.hash = targetHash;
+    });
+    dlg.querySelector('#coOpenExistingAdsBtn')?.addEventListener('click', () => {
+      closeSheet();
+      if (!app.user) {
+        location.hash = '#/studio/campaigns';
+        app.openAuthModal();
+        return;
+      }
+      location.hash = '#/studio/campaigns';
+    });
+
     // Wire Billing Cycle Toggle (Mensual | Anual)
     dlg.querySelectorAll('[data-co-cycle]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1973,12 +2215,25 @@ export function createCredoOneController(app) {
       });
     });
 
+    // Wire Payment Engine Tabs (Whop | PayPal)
+    dlg.querySelectorAll('[data-co-engine]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.coEngine;
+        if (next && next !== state.paymentEngine) {
+          state.paymentEngine = next;
+          state.mountSeq += 1;
+          renderSheet();
+        }
+      });
+    });
+
     // Wire Checkout Flow Tabs (Subscription | Direct/Card/Wallets)
     dlg.querySelectorAll('[data-co-flow]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.coFlow;
         if (next && next !== state.checkoutFlow) {
           state.checkoutFlow = next;
+          state.mountSeq += 1;
           renderSheet();
         }
       });
@@ -1989,7 +2244,13 @@ export function createCredoOneController(app) {
       btn.addEventListener('click', () => {
         const sku = btn.dataset.choosePlan;
         state.selectedPlan = state.plans.find((p) => p.sku === sku) || null;
-        state.checkoutFlow = state.paypal.subscriptions_ready ? 'subscription' : 'direct';
+        if (state.whop.checkout_ready) {
+          state.paymentEngine = 'whop';
+          state.checkoutFlow = 'subscription';
+        } else {
+          state.paymentEngine = 'paypal';
+          state.checkoutFlow = state.paypal.subscriptions_ready ? 'subscription' : 'direct';
+        }
         state.view = 'checkout';
         renderSheet();
       });
@@ -2003,6 +2264,14 @@ export function createCredoOneController(app) {
         state.view = 'enterprise';
         renderSheet();
       });
+    });
+
+    dlg.querySelector('#coEntInstantWhopBtn')?.addEventListener('click', () => {
+      state.selectedPlan = state.plans.find((p) => p.sku === 'biz_one_enterprise') || state.selectedPlan;
+      state.paymentEngine = 'whop';
+      state.checkoutFlow = 'subscription';
+      state.view = 'checkout';
+      renderSheet();
     });
 
     // Open Billing & Movements View
@@ -2063,49 +2332,133 @@ export function createCredoOneController(app) {
       loadMyBilling();
     });
 
-    // Whop Checkout (Tarjeta, Apple Pay, Google Pay, Crypto via Whop Checkout Configurations)
-    const whopPayBtn = dlg.querySelector('#coWhopPayBtn');
-    if (whopPayBtn && state.selectedPlan && app.user) {
-      whopPayBtn.addEventListener('click', async () => {
-        const plan = state.selectedPlan;
-        const errBox = dlg.querySelector('#coPayPalError');
-        const statusBox = dlg.querySelector('#coPayPalStatus');
-        const orgName = dlg.querySelector('#coOrgName')?.value?.trim() || '';
+    // Native Embedded Whop Payment Engine (@whop/elements 1.10+ official hosted Checkout Element)
+    async function mountWhopEmbeddedCheckout() {
+      const host = dlg.querySelector('#coWhopEmbedHost');
+      const errBox = dlg.querySelector('#coPayPalError');
+      const statusBox = dlg.querySelector('#coPayPalStatus');
+      const sdkBadge = dlg.querySelector('#coSdkBadge');
+      const fallbackLink = dlg.querySelector('#coWhopHostedFallback');
+      const plan = state.selectedPlan;
+      if (!host || !plan || !app.user) return;
 
-        if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
-        const termsCb = dlg.querySelector('#coCheckoutTerms');
-        if (termsCb && !termsCb.checked) {
-          if (errBox) {
-            errBox.textContent = 'Debes marcar la casilla de Términos y Condiciones y Política de Pagos antes de continuar con Whop.';
-            errBox.hidden = false;
-          }
-          termsCb.focus();
+      const seq = ++state.mountSeq;
+      destroyWhopInstance();
+      if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+      host.innerHTML = `<div class="co-paypal-loading">Conectando con el motor oficial de Whop Elements…</div>`;
+      if (sdkBadge) {
+        sdkBadge.textContent = state.whop.mode === 'sandbox' ? 'Whop Sandbox' : 'Whop Live';
+        sdkBadge.className = `co-sdk-pill ${state.whop.mode === 'sandbox' ? 'is-sandbox' : 'is-live'}`;
+      }
+
+      try {
+        const orgName = dlg.querySelector('#coOrgName')?.value?.trim() || '';
+        const res = await app.api('/api/v1/credo-one/whop/checkout', {
+          method: 'POST',
+          body: {
+            plan_sku: plan.sku,
+            billing_cycle: state.cycle,
+            payment_mode: state.checkoutFlow === 'subscription' ? 'subscription' : 'one_time',
+            organization_name: orgName,
+            terms_accepted: true,
+          },
+        });
+        if (seq !== state.mountSeq) return;
+
+        if (!res?.checkout_id) {
+          throw new Error('Whop no devolvió checkout_id para el motor embebido.');
+        }
+
+        savePendingReturnMeta(plan, state.cycle, orgName, 'whop');
+        if (fallbackLink && res.purchase_url) {
+          fallbackLink.href = res.purchase_url;
+          fallbackLink.hidden = false;
+        }
+
+        const inst = await mountWhopCheckoutElement({
+          hostEl: host,
+          checkoutId: res.checkout_id,
+          planId: res.plan_id || '',
+          returnUrl: res.return_url || '',
+          mode: state.whop.mode || 'live',
+          themeMode: 'dark',
+          locale: app.locale || 'es',
+          buyerEmail: app.user.email || '',
+          buyerName: app.user.full_name || app.user.username || '',
+          sdkUrl: state.whop.embed_loader_url || 'https://cdn.whop.com/elements/amber/elements.js',
+          onComplete: async (payload) => {
+            if (payload?.result && payload.result !== 'payment') return;
+            const paymentId = String(payload?.paymentId || payload?.receipt_id || '').trim();
+            if (statusBox) {
+              statusBox.textContent = 'Pago recibido en Whop. Activando tus beneficios de Credo One…';
+              statusBox.hidden = false;
+            }
+            let confirmed = null;
+            if (paymentId) {
+              for (let attempt = 0; attempt < 3; attempt += 1) {
+                try {
+                  confirmed = await app.api('/api/v1/credo-one/whop/confirm', {
+                    method: 'POST',
+                    body: {
+                      payment_id: paymentId,
+                      plan_sku: plan.sku,
+                      billing_cycle: state.cycle,
+                      organization_name: orgName,
+                    },
+                  });
+                  break;
+                } catch (confirmErr) {
+                  if (attempt < 2) {
+                    await new Promise((r) => setTimeout(r, 1200));
+                  } else {
+                    console.warn('[whop/confirm]', confirmErr?.message || confirmErr);
+                  }
+                }
+              }
+            }
+            await finalizeActivationSuccess(plan, confirmed?.subscription || null);
+          },
+          onError: (e) => {
+            if (seq !== state.mountSeq) return;
+            if (errBox && e?.message) {
+              errBox.textContent = e.message;
+              errBox.hidden = false;
+            }
+          },
+        });
+
+        if (seq !== state.mountSeq) {
+          inst.destroy();
           return;
         }
-        if (statusBox) { statusBox.textContent = 'Creando sesión segura en Whop…'; statusBox.hidden = false; }
-        whopPayBtn.disabled = true;
-        try {
-          const res = await app.api('/api/v1/credo-one/whop/checkout', {
-            method: 'POST',
-            body: {
-              plan_sku: plan.sku,
-              billing_cycle: state.cycle,
-              organization_name: orgName,
-              terms_accepted: true,
-            },
-          });
-          if (!res?.purchase_url) {
-            throw new Error('Whop no devolvió la URL de checkout.');
-          }
-          savePendingReturnMeta(plan, state.cycle, orgName, 'whop');
-          window.location.href = res.purchase_url;
-        } catch (err) {
-          if (statusBox) { statusBox.hidden = true; statusBox.textContent = ''; }
-          if (errBox) { errBox.textContent = err?.message || 'No se pudo iniciar el pago con Whop.'; errBox.hidden = false; }
-          whopPayBtn.disabled = false;
+        state.whopInstance = inst;
+      } catch (err) {
+        if (seq !== state.mountSeq) return;
+        host.innerHTML = `<div style="padding:16px;text-align:center;color:#FCA5A5;font-size:0.84rem">No se pudo montar el formulario integrado de Whop.</div>`;
+        if (errBox) {
+          errBox.textContent = err?.message || 'Error iniciando el motor de pagos de Whop.';
+          errBox.hidden = false;
         }
-      });
+      }
     }
+
+    const termsCheckoutCb = dlg.querySelector('#coCheckoutTerms');
+    termsCheckoutCb?.addEventListener('change', () => {
+      state.termsAcceptedInSession = Boolean(termsCheckoutCb.checked);
+      if (dlg.querySelector('#coWhopEmbedHost')) {
+        if (state.termsAcceptedInSession) {
+          mountWhopEmbeddedCheckout();
+        } else {
+          renderSheet();
+        }
+      }
+    });
+
+    dlg.querySelector('#coUnlockWhopEngineBtn')?.addEventListener('click', () => {
+      state.termsAcceptedInSession = true;
+      if (termsCheckoutCb) termsCheckoutCb.checked = true;
+      mountWhopEmbeddedCheckout();
+    });
 
     // Direct hosted PayPal.com redirect fallback (works even with strict popup/ad-blockers)
     const directPayBtn = dlg.querySelector('#coDirectHostedPayBtn');
@@ -2156,9 +2509,23 @@ export function createCredoOneController(app) {
       });
     }
 
-    // Mount PayPal SDK v6 (or Live Smart Checkout fallback) if on checkout view
-    if (state.view === 'checkout' && app.user && state.paypal.client_id) {
-      mountPayPalCheckout(dlg);
+    // Mount active payment engine if on checkout view
+    if (state.view === 'checkout' && app.user) {
+      const hasWhop = Boolean(state.whop.checkout_ready);
+      const hasPayPal = Boolean(state.paypal.client_id);
+      const activeEngine =
+        state.paymentEngine === 'whop' && hasWhop
+          ? 'whop'
+          : hasPayPal
+            ? 'paypal'
+            : hasWhop
+              ? 'whop'
+              : 'none';
+      if (activeEngine === 'whop' && state.termsAcceptedInSession) {
+        mountWhopEmbeddedCheckout();
+      } else if (activeEngine === 'paypal' && state.paypal.client_id) {
+        mountPayPalCheckout(dlg);
+      }
     }
 
     // Wire Enterprise Executive Form with MWG post-interaction validation
@@ -2214,7 +2581,7 @@ export function createCredoOneController(app) {
     const dlg = getDialog();
     if (!dlg) return;
 
-    if (audience === 'user' || audience === 'business') state.audience = audience;
+    if (audience === 'user' || audience === 'business' || audience === 'ads') state.audience = audience;
     if (cycle === 'monthly' || cycle === 'annual') state.cycle = cycle;
     const defaultView = view === 'billing' ? 'billing' : 'plans';
     state.view = defaultView;

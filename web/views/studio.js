@@ -1,9 +1,11 @@
 // views/studio.js — Credo One Studio (/studio/overview, /campaigns, /team, /billing)
-// Clean Adaptive Light/Dark UI (Zero muddy shadows) · Pay-Per-Campaign Reach ($1 USD/day = 500 reach, max $1,000 USD)
+// Clean Adaptive Light/Dark UI (Zero muddy shadows) · Pay-Per-Campaign Reach ($1 USD = 500 reach, $1–$2,500 USD)
+
+import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=66';
 
 const REACH_PER_USD = 500;
 const MIN_CAMPAIGN_USD = 1;
-const MAX_CAMPAIGN_USD = 1000;
+const MAX_CAMPAIGN_USD = 2500;
 
 const ROLE_DESCRIPTIONS = {
   owner: 'Control absoluto, facturación PayPal, eliminación de cuenta y gestión de Admins.',
@@ -164,15 +166,31 @@ export async function mount({ root, app, signal, params }) {
 
   const hashQuery = location.hash.includes('?') ? new URLSearchParams(location.hash.split('?')[1]) : null;
   const initialSectionRaw = (params?.section || 'overview').split('?')[0];
+  const initialBudgetParam = Number(hashQuery?.get('budget') || 0);
+  const initialDaysParam = Number(hashQuery?.get('days') || 0);
+  const openCreatorInitially = Boolean(
+    params?.newAd ||
+    hashQuery?.get('new') === '1' ||
+    initialBudgetParam > 0
+  );
+  const startDays = initialDaysParam >= 1 && initialDaysParam <= 30 ? Math.round(initialDaysParam) : 3;
+  const startTotalUsd =
+    initialBudgetParam >= MIN_CAMPAIGN_USD && initialBudgetParam <= MAX_CAMPAIGN_USD
+      ? Math.round(initialBudgetParam)
+      : 15;
 
   const state = {
-    section: ['overview', 'campaigns', 'team', 'billing'].includes(initialSectionRaw) ? initialSectionRaw : 'overview',
+    section: openCreatorInitially
+      ? 'campaigns'
+      : ['overview', 'campaigns', 'team', 'billing'].includes(initialSectionRaw)
+        ? initialSectionRaw
+        : 'overview',
     orgs: [],
     activeOrgId: null,
     range: 30,
     campStatusFilter: 'all',
     campSearch: '',
-    creatorOpen: false,
+    creatorOpen: openCreatorInitially,
     teamSubtab: 'members',
     overviewData: null,
     campaignsData: null,
@@ -191,8 +209,9 @@ export async function mount({ root, app, signal, params }) {
       target_country: 'DO',
       target_city: 'Santo Domingo',
       target_category: 'general',
-      daily_budget_usd: 5,
-      duration_days: 3,
+      total_budget_usd: startTotalUsd,
+      daily_budget_usd: Math.max(1, Math.round(startTotalUsd / startDays)),
+      duration_days: startDays,
       comp_activate: false,
     },
   };
@@ -201,12 +220,14 @@ export async function mount({ root, app, signal, params }) {
 
   const getDraftTotals = () => {
     const days = Math.max(1, Math.min(30, Math.round(Number(state.draft.duration_days) || 1)));
-    const maxDailyForDays = Math.max(1, Math.floor(MAX_CAMPAIGN_USD / days));
-    const daily = Math.max(MIN_CAMPAIGN_USD, Math.min(maxDailyForDays, Math.round(Number(state.draft.daily_budget_usd) || 1)));
-    const totalUsd = daily * days;
-    const dailyReach = daily * REACH_PER_USD;
+    const totalUsd = Math.max(
+      MIN_CAMPAIGN_USD,
+      Math.min(MAX_CAMPAIGN_USD, Math.round(Number(state.draft.total_budget_usd) || 15))
+    );
+    const daily = Number((totalUsd / days).toFixed(2));
+    const dailyReach = Math.round(daily * REACH_PER_USD);
     const totalReach = totalUsd * REACH_PER_USD;
-    return { daily, days, maxDailyForDays, totalUsd, dailyReach, totalReach };
+    return { daily, days, maxDailyForDays: MAX_CAMPAIGN_USD, totalUsd, dailyReach, totalReach };
   };
 
   async function loadContext() {
@@ -276,7 +297,7 @@ export async function mount({ root, app, signal, params }) {
       <div class="studio-glass-panel" style="padding:20px;display:flex;flex-direction:column;gap:16px;max-width:640px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div>
-            <span class="co-badge-popular">Pago Seguro · PayPal Live</span>
+            <span class="co-badge-popular">Pago Seguro · Whop &amp; PayPal</span>
             <h2 style="margin:6px 0 2px;font-size:1.18rem;font-weight:800;color:var(--st-ink)">Pagar y Activar Campaña</h2>
           </div>
           <button type="button" class="co-back-btn" style="margin:0" id="campPayBackBtn">← Volver a Campañas</button>
@@ -299,6 +320,11 @@ export async function mount({ root, app, signal, params }) {
           </div>
         </div>
 
+        <div id="campEngineTabs" class="co-flow-tabs" hidden style="margin-bottom:2px">
+          <button type="button" class="co-flow-tab is-active" data-camp-engine="whop">Whop (Tarjeta / Apple Pay / Crypto)</button>
+          <button type="button" class="co-flow-tab" data-camp-engine="paypal">PayPal</button>
+        </div>
+
         <div class="credo-legal-box">
           <label class="credo-legal-check">
             <input type="checkbox" id="campPayTerms" />
@@ -312,14 +338,26 @@ export async function mount({ root, app, signal, params }) {
         <div id="campPayStatus" class="co-pp-status" hidden></div>
         <div id="campPayErr" class="co-inline-error" hidden role="alert"></div>
 
-        <div id="campPayPalSdkHost" style="min-height:96px;padding:12px;border-radius:12px;background:#FFFFFF;border:1px solid var(--st-border)">
-          <div style="text-align:center;color:#475569;font-size:0.84rem;padding:18px 0">Cargando botones oficiales de PayPal y Tarjeta…</div>
+        <div id="campWhopEnginePane" hidden style="display:flex;flex-direction:column;gap:8px">
+          <div id="campWhopEmbedHost" style="min-height:130px;border-radius:12px;overflow:hidden;border:1px solid var(--st-border);background:var(--st-card-2)">
+            <div style="padding:18px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px">
+              <p style="margin:0;font-size:0.84rem;color:var(--st-muted);line-height:1.45">
+                Acepta los Términos y Condiciones para cargar aquí mismo el formulario integrado de <strong>Whop Checkout</strong> ($${totalUsd} USD).
+              </p>
+              <button type="button" class="co-cta-btn co-cta-sapphire" id="campUnlockWhopBtn" style="width:auto;padding-inline:18px;min-height:40px">
+                <span>Aceptar términos y abrir motor Whop</span>
+              </button>
+            </div>
+          </div>
+          <a id="campWhopFallbackLink" href="#" target="_self" hidden class="co-cta-btn co-cta-glass" style="min-height:40px;font-size:0.82rem;text-decoration:none">
+            <span>¿No carga el formulario embebido? Abrir pago en Whop.com ($${totalUsd} USD) ↗</span>
+          </a>
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--st-border)">
-          <button type="button" class="co-cta-btn" id="campWhopPayBtn" hidden style="min-height:44px;font-size:0.86rem;background:linear-gradient(135deg,#FA4616,#FF6B2C);color:#FFFFFF;border:1px solid rgba(255,107,44,0.45);font-weight:800">
-            <span>Pagar campaña con Whop ($${totalUsd} USD) ↗</span>
-          </button>
+        <div id="campPayPalEnginePane" style="display:flex;flex-direction:column;gap:8px">
+          <div id="campPayPalSdkHost" style="min-height:96px;padding:12px;border-radius:12px;background:#FFFFFF;border:1px solid var(--st-border)">
+            <div style="text-align:center;color:#475569;font-size:0.84rem;padding:18px 0">Cargando botones oficiales de PayPal y Tarjeta…</div>
+          </div>
           <button type="button" class="co-cta-btn co-cta-glass" id="campDirectRedirectBtn" style="min-height:42px;font-size:0.84rem">
             <span>Abrir pago en ventana directa de PayPal ($${totalUsd} USD) ↗</span>
           </button>
@@ -332,10 +370,121 @@ export async function mount({ root, app, signal, params }) {
 
     const errBox = mainEl.querySelector('#campPayErr');
     const statusBox = mainEl.querySelector('#campPayStatus');
+    const engineTabs = mainEl.querySelector('#campEngineTabs');
+    const whopPane = mainEl.querySelector('#campWhopEnginePane');
+    const whopHost = mainEl.querySelector('#campWhopEmbedHost');
+    const whopFallback = mainEl.querySelector('#campWhopFallbackLink');
+    const ppPane = mainEl.querySelector('#campPayPalEnginePane');
     const sdkHost = mainEl.querySelector('#campPayPalSdkHost');
     const redirectBtn = mainEl.querySelector('#campDirectRedirectBtn');
-    const whopBtn = mainEl.querySelector('#campWhopPayBtn');
     const confirmBtn = mainEl.querySelector('#campConfirmPaypalBtn');
+    const termsCbEl = mainEl.querySelector('#campPayTerms');
+    let activeCampEngine = 'paypal';
+    let whopMounted = false;
+    let activeCampWhopCtrl = null;
+    let whopLoaderUrl = 'https://cdn.whop.com/elements/amber/elements.js';
+    let whopMode = 'live';
+
+    const destroyCampWhop = () => {
+      if (activeCampWhopCtrl) {
+        try { activeCampWhopCtrl.destroy(); } catch {}
+        activeCampWhopCtrl = null;
+      }
+      whopMounted = false;
+    };
+
+    const syncCampEngineUI = () => {
+      if (whopPane) whopPane.hidden = activeCampEngine !== 'whop';
+      if (ppPane) ppPane.hidden = activeCampEngine !== 'paypal';
+      engineTabs?.querySelectorAll('[data-camp-engine]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.campEngine === activeCampEngine);
+      });
+    };
+
+    const mountCampaignWhopEmbed = async () => {
+      if (!whopHost || whopMounted) return;
+      setErr('');
+      whopHost.innerHTML = `<div style="padding:20px;text-align:center;color:var(--st-muted);font-size:0.84rem">Conectando con el motor oficial de Whop Elements…</div>`;
+      try {
+        const res = await app.api(`/api/v1/studio/campaigns/${campaign.id}/whop-checkout`, {
+          method: 'POST',
+          body: { org_id: org.id, terms_accepted: true },
+        });
+        if (!res?.checkout_id) throw new Error('Whop no devolvió checkout_id.');
+        whopMounted = true;
+        if (whopFallback && res.purchase_url) {
+          whopFallback.href = res.purchase_url;
+          whopFallback.hidden = false;
+        }
+        const isDarkTheme =
+          document.documentElement.dataset.theme === 'dark' ||
+          (!document.documentElement.dataset.theme && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+
+        activeCampWhopCtrl = await mountWhopCheckoutElement({
+          hostEl: whopHost,
+          checkoutId: res.checkout_id,
+          planId: res.plan_id || '',
+          returnUrl: res.return_url || '',
+          mode: whopMode || 'live',
+          themeMode: isDarkTheme ? 'dark' : 'light',
+          locale: app.locale || 'es',
+          buyerEmail: app.user?.email || '',
+          buyerName: app.user?.full_name || app.user?.username || '',
+          sdkUrl: whopLoaderUrl,
+          onComplete: async (payload) => {
+            if (payload?.result && payload.result !== 'payment') return;
+            const payId = String(payload?.paymentId || payload?.receipt_id || '').trim();
+            setStatus('Pago confirmado en Whop. Activando tu campaña en el feed…');
+            if (payId) {
+              for (let i = 0; i < 3; i += 1) {
+                try {
+                  await app.api(`/api/v1/studio/campaigns/${campaign.id}/whop-confirm`, {
+                    method: 'POST',
+                    body: { org_id: org.id, payment_id: payId },
+                  });
+                  break;
+                } catch (e) {
+                  if (i < 2) await new Promise((r) => setTimeout(r, 1200));
+                }
+              }
+            }
+            destroyCampWhop();
+            await loadContext();
+            await loadSectionData();
+            renderStudio();
+            app.toast('¡Pago confirmado con Whop! Tu campaña ya está activa en el feed.');
+          },
+          onError: (e) => {
+            if (e?.message) setErr(e.message);
+          },
+        });
+      } catch (err) {
+        destroyCampWhop();
+        whopHost.innerHTML = `<div style="padding:16px;text-align:center;color:#EF4444;font-size:0.84rem">No se pudo cargar el formulario integrado de Whop.</div>`;
+        setErr(err.message || 'No se pudo iniciar Whop Checkout.');
+      }
+    };
+
+    engineTabs?.querySelectorAll('[data-camp-engine]').forEach((b) => {
+      b.addEventListener('click', () => {
+        activeCampEngine = b.dataset.campEngine;
+        syncCampEngineUI();
+        if (activeCampEngine === 'whop' && termsCbEl?.checked && !whopMounted) {
+          mountCampaignWhopEmbed();
+        }
+      });
+    });
+
+    termsCbEl?.addEventListener('change', () => {
+      if (termsCbEl.checked && activeCampEngine === 'whop' && !whopMounted) {
+        mountCampaignWhopEmbed();
+      }
+    });
+
+    mainEl.querySelector('#campUnlockWhopBtn')?.addEventListener('click', () => {
+      if (termsCbEl) termsCbEl.checked = true;
+      mountCampaignWhopEmbed();
+    });
 
     const setStatus = (msg) => {
       if (!statusBox) return;
@@ -348,7 +497,10 @@ export async function mount({ root, app, signal, params }) {
       errBox.hidden = !msg;
     };
 
-    mainEl.querySelector('#campPayBackBtn')?.addEventListener('click', () => renderStudio());
+    mainEl.querySelector('#campPayBackBtn')?.addEventListener('click', () => {
+      destroyCampWhop();
+      renderStudio();
+    });
 
     const createCampaignOrder = async () => {
       const termsCb = mainEl.querySelector('#campPayTerms');
@@ -380,74 +532,58 @@ export async function mount({ root, app, signal, params }) {
       app.toast('¡Pago confirmado! Tu campaña ya está activa en el feed.');
     };
 
-    // Mount official PayPal Smart Buttons (PayPal Wallet + Debit/Credit Card) & enable Whop button if ready
+    // Mount official PayPal Smart Buttons & activate embedded Whop Engine if configured
     try {
       const plansRes = await app.api('/api/v1/credo-one/plans', { noCache: true });
-      if (whopBtn && plansRes?.whop?.checkout_ready) {
-        whopBtn.hidden = false;
-      }
+      const whopReady = Boolean(plansRes?.whop?.checkout_ready);
       const clientId = plansRes?.paypal?.client_id || '';
-      const paypal = await ensurePayPalSmartSdk(clientId);
-      if (sdkHost) sdkHost.innerHTML = '';
+      if (plansRes?.whop?.embed_loader_url) whopLoaderUrl = plansRes.whop.embed_loader_url;
+      if (plansRes?.whop?.mode) whopMode = plansRes.whop.mode;
 
-      const buttons = paypal.Buttons({
-        style: { shape: 'pill', color: 'blue', layout: 'vertical', label: 'pay', height: 44 },
-        onClick: () => {
-          setErr('');
-          setStatus('Conectando con PayPal seguro…');
-        },
-        createOrder: async () => {
-          const res = await createCampaignOrder();
-          return res.order_id || res.orderId;
-        },
-        onApprove: async (data) => {
-          try {
-            await captureAndActivate(data.orderID || data.orderId);
-          } catch (err) {
+      if (whopReady) {
+        activeCampEngine = 'whop';
+        if (engineTabs && clientId) engineTabs.hidden = false;
+      } else {
+        activeCampEngine = 'paypal';
+      }
+      syncCampEngineUI();
+
+      if (clientId) {
+        const paypal = await ensurePayPalSmartSdk(clientId);
+        if (sdkHost) sdkHost.innerHTML = '';
+
+        const buttons = paypal.Buttons({
+          style: { shape: 'pill', color: 'blue', layout: 'vertical', label: 'pay', height: 44 },
+          onClick: () => {
+            setErr('');
+            setStatus('Conectando con PayPal seguro…');
+          },
+          createOrder: async () => {
+            const res = await createCampaignOrder();
+            return res.order_id || res.orderId;
+          },
+          onApprove: async (data) => {
+            try {
+              await captureAndActivate(data.orderID || data.orderId);
+            } catch (err) {
+              setStatus('');
+              setErr(err.message || 'No se pudo capturar el pago de la campaña.');
+            }
+          },
+          onCancel: () => setStatus(''),
+          onError: (err) => {
             setStatus('');
-            setErr(err.message || 'No se pudo capturar el pago de la campaña.');
-          }
-        },
-        onCancel: () => setStatus(''),
-        onError: (err) => {
-          setStatus('');
-          setErr(err?.message || 'Error procesando PayPal. Puedes usar el botón directo debajo.');
-        },
-      });
-      await buttons.render(sdkHost);
+            setErr(err?.message || 'Error procesando PayPal. Puedes usar el botón directo debajo.');
+          },
+        });
+        await buttons.render(sdkHost);
+      }
     } catch (sdkErr) {
       if (sdkHost) {
         sdkHost.innerHTML = `<div style="text-align:center;color:#64748B;font-size:0.82rem;padding:12px">Usa el botón directo de PayPal debajo para completar tu pago.</div>`;
       }
       console.warn('[studio/paypal-sdk]', sdkErr?.message || sdkErr);
     }
-
-    whopBtn?.addEventListener('click', async () => {
-      setErr('');
-      const termsCb = mainEl.querySelector('#campPayTerms');
-      if (termsCb && !termsCb.checked) {
-        setErr('Debes aceptar los Términos y Condiciones y la Política de Pagos antes de pagar con Whop.');
-        termsCb.focus();
-        return;
-      }
-      whopBtn.disabled = true;
-      setStatus('Creando sesión segura de pago en Whop…');
-      try {
-        const res = await app.api(`/api/v1/studio/campaigns/${campaign.id}/whop-checkout`, {
-          method: 'POST',
-          body: { org_id: org.id, terms_accepted: true },
-        });
-        if (res?.purchase_url) {
-          window.location.href = res.purchase_url;
-          return;
-        }
-        throw new Error('Whop no devolvió el enlace de pago.');
-      } catch (err) {
-        setStatus('');
-        setErr(err.message || 'No se pudo iniciar el pago de la campaña en Whop.');
-        whopBtn.disabled = false;
-      }
-    });
 
     redirectBtn?.addEventListener('click', async () => {
       setErr('');
@@ -634,8 +770,8 @@ export async function mount({ root, app, signal, params }) {
         <div class="studio-glass-panel" style="padding:18px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;flex-wrap:wrap">
             <div>
-              <h2 style="margin:0;font-size:1.12rem;font-weight:800;color:var(--st-ink)">Nueva Campaña Pagada por Alcance</h2>
-              <p style="margin:4px 0 0;font-size:0.8rem;color:var(--st-muted)">\$1 USD diario alcanza a 500 personas reales en Credo · Inversión máxima \$1,000 USD por campaña.</p>
+              <h2 style="margin:0;font-size:1.12rem;font-weight:800;color:var(--st-ink)">Publicidad Independiente · Tú Eliges Cuánto Invertir</h2>
+              <p style="margin:4px 0 0;font-size:0.8rem;color:var(--st-muted)">Sin suscripción obligatoria · \$1 USD alcanza a 500 personas reales en Credo (desde \$1 hasta \$2,500 USD).</p>
             </div>
             <button type="button" class="co-back-btn" style="margin:0" id="closeCreatorBtn">← Volver</button>
           </div>
@@ -707,18 +843,29 @@ export async function mount({ root, app, signal, params }) {
                 </div>
               </div>
 
-              <!-- Pay-Per-Campaign Reach Pricing Card ($1 USD/day = 500 reach, max $1,000 USD) -->
+              <!-- Independent Custom-Budget Reach Pricing Card ($1 USD = 500 reach, $1 – $5,000 USD) -->
               <div class="studio-budget-card">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                  <strong style="font-size:0.86rem;color:var(--st-ink)">Presupuesto y Alcance Garantizado</strong>
-                  <span style="font-size:0.72rem;font-weight:700;color:var(--st-accent)">\$1 USD/día = 500 pers. · Máx \$1,000 USD</span>
+                  <strong style="font-size:0.88rem;color:var(--st-ink)">¿Cuánto deseas invertir en tu anuncio?</strong>
+                  <span style="font-size:0.72rem;font-weight:700;color:var(--st-accent)">\$1 USD = 500 personas · Desde \$1 hasta \$2,500 USD</span>
+                </div>
+
+                <div style="display:flex;flex-wrap:wrap;gap:6px" role="group" aria-label="Montos rápidos">
+                  ${[5, 15, 30, 50, 100, 250, 500, 1000]
+                    .map(
+                      (amt) => `
+                    <button type="button" class="co-cycle-btn${totals.totalUsd === amt ? ' is-active' : ''}" data-camp-preset-usd="${amt}" style="padding:5px 11px;font-size:0.78rem">
+                      \$${amt}
+                    </button>`
+                    )
+                    .join('')}
                 </div>
 
                 <div class="co-form-grid">
                   <div class="co-field">
-                    <label for="campDailyUsd">Presupuesto Diario (USD): <strong id="campDailyLabel">\$${totals.daily} USD/día</strong></label>
-                    <input id="campDailyUsd" name="daily_budget_usd" type="number" min="1" max="${totals.maxDailyForDays}" step="1" value="${totals.daily}" />
-                    <input id="campDailyRange" type="range" min="1" max="${Math.min(200, totals.maxDailyForDays)}" step="1" value="${Math.min(200, totals.daily)}" style="padding:0;accent-color:#0A84FF;margin-top:4px" />
+                    <label for="campTotalUsdInput">Inversión Total (USD): <strong id="campDailyLabel">\$${totals.totalUsd} USD</strong></label>
+                    <input id="campTotalUsdInput" name="total_budget_usd" type="number" min="1" max="2500" step="1" value="${totals.totalUsd}" />
+                    <input id="campDailyRange" type="range" min="1" max="1000" step="1" value="${Math.min(1000, totals.totalUsd)}" style="padding:0;accent-color:#0A84FF;margin-top:4px" />
                   </div>
 
                   <div class="co-field">
@@ -726,17 +873,17 @@ export async function mount({ root, app, signal, params }) {
                     <select id="campDurationDays" name="duration_days">
                       ${[1, 2, 3, 5, 7, 10, 14, 21, 30].map((dd) => `<option value="${dd}"${totals.days === dd ? ' selected' : ''}>${dd} día${dd === 1 ? '' : 's'}</option>`).join('')}
                     </select>
-                    <small style="font-size:0.72rem;color:var(--st-muted);margin-top:4px">Tope diario con ${totals.days}d: hasta \$${totals.maxDailyForDays} USD/día</small>
+                    <small id="campDailyAvgHint" style="font-size:0.72rem;color:var(--st-muted);margin-top:4px">Promedio diario: ~\$${totals.daily} USD/día</small>
                   </div>
                 </div>
 
                 <div class="studio-budget-summary">
                   <div class="studio-budget-metric">
-                    <span>Total a pagar (PayPal)</span>
+                    <span>Inversión total (Whop / PayPal)</span>
                     <strong id="campTotalUsdVal">\$${totals.totalUsd} USD</strong>
                   </div>
                   <div class="studio-budget-metric">
-                    <span>Alcance total estimado</span>
+                    <span>Alcance garantizado</span>
                     <strong id="campTotalReachVal" style="color:var(--st-accent)">${fmtNum(totals.totalReach)} personas</strong>
                   </div>
                 </div>
@@ -1204,20 +1351,24 @@ export async function mount({ root, app, signal, params }) {
     if (campForm) {
       const syncBudgetUI = () => {
         const totals = getDraftTotals();
-        state.draft.daily_budget_usd = totals.daily;
+        state.draft.total_budget_usd = totals.totalUsd;
+        state.draft.daily_budget_usd = Math.max(1, Math.round(totals.daily));
         state.draft.duration_days = totals.days;
-        const dailyInp = campForm.querySelector('#campDailyUsd');
+        const totInp = campForm.querySelector('#campTotalUsdInput');
         const dailyRng = campForm.querySelector('#campDailyRange');
-        if (dailyInp) {
-          dailyInp.max = String(totals.maxDailyForDays);
-          if (Number(dailyInp.value) !== totals.daily) dailyInp.value = String(totals.daily);
+        if (totInp && Number(totInp.value) !== totals.totalUsd) {
+          totInp.value = String(totals.totalUsd);
         }
         if (dailyRng) {
-          dailyRng.max = String(Math.min(200, totals.maxDailyForDays));
-          dailyRng.value = String(Math.min(200, totals.daily));
+          dailyRng.value = String(Math.min(1000, totals.totalUsd));
         }
+        campForm.querySelectorAll('[data-camp-preset-usd]').forEach((chip) => {
+          chip.classList.toggle('is-active', Number(chip.dataset.campPresetUsd) === totals.totalUsd);
+        });
         const lbl = campForm.querySelector('#campDailyLabel');
-        if (lbl) lbl.textContent = `\$${totals.daily} USD/día`;
+        if (lbl) lbl.textContent = `\$${totals.totalUsd} USD`;
+        const avgHint = campForm.querySelector('#campDailyAvgHint');
+        if (avgHint) avgHint.textContent = `Promedio diario: ~\$${totals.daily} USD/día`;
         const totEl = campForm.querySelector('#campTotalUsdVal');
         if (totEl) totEl.textContent = `\$${totals.totalUsd} USD`;
         const reachEl = campForm.querySelector('#campTotalReachVal');
@@ -1260,12 +1411,18 @@ export async function mount({ root, app, signal, params }) {
       bindField('#campCtaUrl', 'cta_url');
       bindField('#campCity', 'target_city');
 
-      campForm.querySelector('#campDailyUsd')?.addEventListener('input', (e) => {
-        state.draft.daily_budget_usd = Number(e.target.value) || 1;
+      campForm.querySelectorAll('[data-camp-preset-usd]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          state.draft.total_budget_usd = Number(chip.dataset.campPresetUsd) || 15;
+          syncBudgetUI();
+        });
+      });
+      campForm.querySelector('#campTotalUsdInput')?.addEventListener('input', (e) => {
+        state.draft.total_budget_usd = Number(e.target.value) || 1;
         syncBudgetUI();
       });
       campForm.querySelector('#campDailyRange')?.addEventListener('input', (e) => {
-        state.draft.daily_budget_usd = Number(e.target.value) || 1;
+        state.draft.total_budget_usd = Number(e.target.value) || 1;
         syncBudgetUI();
       });
       campForm.querySelector('#campDurationDays')?.addEventListener('change', (e) => {
@@ -1310,7 +1467,8 @@ export async function mount({ root, app, signal, params }) {
             cta_url: fd.get('cta_url'),
             target_country: fd.get('target_country'),
             target_city: fd.get('target_city'),
-            daily_budget_usd: totals.daily,
+            total_budget_usd: totals.totalUsd,
+            daily_budget_usd: Math.max(1, Math.round(totals.daily)),
             duration_days: totals.days,
             comp_activate: Boolean(state.draft.comp_activate && isExecutive),
           };

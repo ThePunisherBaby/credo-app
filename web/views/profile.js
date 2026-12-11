@@ -483,12 +483,15 @@ export async function mount({ root, app, signal }) {
           <button type="button" class="btn btn-soft btn-sm" id="igEditProfBtn">Editar perfil</button>
           <button type="button" class="btn btn-soft btn-sm" id="igShareProfBtn">Compartir perfil</button>
         </div>
-        ${profile.studio_eligible ? `
-          <div style="margin-top:8px">
-            <a href="#/studio/overview" class="co-cta-btn ${profile.active_plan_sku === 'biz_one_enterprise' || profile.is_ceo ? 'co-cta-gold' : 'co-cta-sapphire'}" style="min-height:40px;font-size:0.84rem">
-              <span>✦ Abrir Credo One Studio</span>
-            </a>
-          </div>` : ''}
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <a href="#/publicidad" class="co-cta-btn co-cta-sapphire" style="flex:1;min-height:40px;font-size:0.84rem">
+            <span>Publicidad · Crear Anuncio</span>
+          </a>
+          ${profile.studio_eligible ? `
+            <a href="#/studio/overview" class="co-cta-btn ${profile.active_plan_sku === 'biz_one_enterprise' || profile.is_ceo ? 'co-cta-gold' : 'co-cta-glass'}" style="flex:1;min-height:40px;font-size:0.84rem">
+              <span>Credo One Studio</span>
+            </a>` : ''}
+        </div>
       `;
 
     root.innerHTML = `

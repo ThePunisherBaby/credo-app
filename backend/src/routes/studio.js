@@ -16,22 +16,34 @@ const router = express.Router();
 const VALID_ROLES = ['owner', 'admin', 'editor', 'moderator', 'analyst'];
 const VALID_CTAS = ['whatsapp', 'web', 'offering', 'event_register', 'lead_form'];
 
-// GET /api/v1/studio/context — User's organizations, roles, active plan, impression pool & feature flags
+// GET /api/v1/studio/context — User's organizations, roles, active plan, impression pool & independent self-serve ads workspace
 router.get('/context', requireAuth, async (req, res) => {
   try {
-    // Auto-provision official workspace for CEO/Admin if they don't own one yet
-    if (req.user.is_ceo || req.user.is_admin) {
-      const ownCheck = await pool.query(
-        'SELECT id FROM organizations WHERE owner_user_id = $1 LIMIT 1',
-        [req.user.id]
-      );
-      if (ownCheck.rows.length === 0) {
+    // Auto-provision an advertiser / personal workspace for ANY logged-in user if they don't own or belong to one yet
+    // (Independent Advertising System: any user can invest in ads without requiring a monthly subscription!)
+    const existingAccess = await pool.query(
+      `SELECT o.id
+         FROM organizations o
+         LEFT JOIN organization_members m
+           ON m.organization_id = o.id AND m.user_id = $1 AND m.status = 'active'
+        WHERE o.owner_user_id = $1 OR m.id IS NOT NULL
+        LIMIT 1`,
+      [req.user.id]
+    );
+    if (existingAccess.rows.length === 0) {
+      if (req.user.is_ceo || req.user.is_admin) {
         const { rows: entPlan } = await pool.query(
           "SELECT * FROM subscription_plans WHERE sku = 'biz_one_enterprise'"
         );
         if (entPlan[0]) {
           await ensureOrgForSubscription(req.user, entPlan[0]);
         }
+      } else {
+        await ensureOrgForSubscription(req.user, {
+          audience: 'user',
+          is_enterprise: false,
+          badge_type: 'verified_personal',
+        });
       }
     }
 
@@ -55,7 +67,20 @@ router.get('/context', requireAuth, async (req, res) => {
     const enrichedOrgs = [];
     for (const org of orgRows) {
       const plan = await getOrganizationPlan(org.id);
-      if (!plan && !req.user.is_ceo && !req.user.is_admin) continue;
+      const effectivePlan = plan || {
+        plan_sku: 'self_serve_ads',
+        display_name: 'Publicidad Independiente (Pago por Campaña)',
+        audience: 'user',
+        max_seats: 1,
+        monthly_impressions: 0,
+        impressions_quota: 0,
+        impressions_used: 0,
+        max_active_campaigns: 50,
+        is_enterprise: false,
+        is_self_serve: true,
+        approval_workflow: false,
+        audit_logs_enabled: false,
+      };
 
       const [seatRes, campRes, subAccountsRes] = await Promise.all([
         pool.query(
@@ -78,20 +103,20 @@ router.get('/context', requireAuth, async (req, res) => {
         ),
       ]);
 
-      const quota = Number(plan?.impressions_quota || plan?.monthly_impressions || 0);
+      const quota = Number(effectivePlan?.impressions_quota || effectivePlan?.monthly_impressions || 0);
       const used = Math.min(
         quota,
-        Math.max(Number(plan?.impressions_used || 0), Number(campRes.rows[0]?.total_served || 0))
+        Math.max(Number(effectivePlan?.impressions_used || 0), Number(campRes.rows[0]?.total_served || 0))
       );
 
       enrichedOrgs.push({
         ...org,
-        plan: plan || null,
+        plan: effectivePlan,
         impressions_quota: quota,
         impressions_used: used,
         impressions_available: Math.max(0, quota - used),
         seats_used: seatRes.rows[0]?.cnt || 1,
-        max_seats: plan?.max_seats ?? 1,
+        max_seats: effectivePlan?.max_seats ?? 1,
         active_campaigns: campRes.rows[0]?.active_campaigns || 0,
         pending_approvals: campRes.rows[0]?.pending_approvals || 0,
         sub_accounts: subAccountsRes.rows,
@@ -347,7 +372,7 @@ router.get('/campaigns', requireAuth, requireOrgRole(['owner', 'admin', 'editor'
 
 const REACH_PER_USD = 500;
 const MIN_CAMPAIGN_USD = 1;
-const MAX_CAMPAIGN_USD = 1000;
+const MAX_CAMPAIGN_USD = 2500;
 
 router.post('/campaigns', requireAuth, requireOrgRole(['owner', 'admin', 'editor'], 'campaign:draft'), async (req, res) => {
   try {
@@ -365,6 +390,7 @@ router.post('/campaigns', requireAuth, requireOrgRole(['owner', 'admin', 'editor
       target_country = 'ALL',
       target_city = '',
       target_category = 'general',
+      total_budget_usd = null,
       daily_budget_usd = 5,
       duration_days = 1,
       comp_activate = false,
@@ -379,26 +405,25 @@ router.post('/campaigns', requireAuth, requireOrgRole(['owner', 'admin', 'editor
       return res.status(400).json({ error: 'Tipo de botón CTA no válido.' });
     }
 
-    const dailyUsd = Math.round(Number(daily_budget_usd));
-    const days = Math.round(Number(duration_days));
-    if (!Number.isFinite(dailyUsd) || dailyUsd < MIN_CAMPAIGN_USD || dailyUsd > MAX_CAMPAIGN_USD) {
-      return res.status(400).json({
-        error: `El presupuesto diario debe estar entre $${MIN_CAMPAIGN_USD} y $${MAX_CAMPAIGN_USD} USD ($1 USD = ${REACH_PER_USD} personas/día).`,
-      });
-    }
+    const days = Math.round(Number(duration_days) || 1);
     if (!Number.isFinite(days) || days < 1 || days > 30) {
       return res.status(400).json({ error: 'La duración de la campaña debe ser entre 1 y 30 días.' });
     }
 
-    const totalUsd = dailyUsd * days;
-    if (totalUsd > MAX_CAMPAIGN_USD) {
+    const hasExplicitTotal = total_budget_usd !== null && total_budget_usd !== undefined && total_budget_usd !== '';
+    const totalUsd = hasExplicitTotal
+      ? Math.round(Number(total_budget_usd))
+      : Math.round(Number(daily_budget_usd)) * days;
+
+    if (!Number.isFinite(totalUsd) || totalUsd < MIN_CAMPAIGN_USD || totalUsd > MAX_CAMPAIGN_USD) {
       return res.status(400).json({
-        error: `El presupuesto total ($${totalUsd} USD) supera el máximo permitido de $${MAX_CAMPAIGN_USD} USD por campaña.`,
+        error: `La inversión total debe estar entre $${MIN_CAMPAIGN_USD} y $${MAX_CAMPAIGN_USD} USD ($1 USD = ${REACH_PER_USD} personas).`,
       });
     }
 
-    const dailyCents = dailyUsd * 100;
     const totalCents = totalUsd * 100;
+    const dailyCents = Math.max(100, Math.round(totalCents / days));
+    const dailyUsd = Number((dailyCents / 100).toFixed(2));
     const allocatedReach = totalUsd * REACH_PER_USD;
     const startDate = starts_at ? new Date(starts_at) : new Date();
     const endDate = new Date(startDate.getTime() + days * 86400 * 1000);
@@ -680,17 +705,20 @@ router.post('/campaigns/:id/whop-checkout', requireAuth, requireOrgRole(['owner'
 
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'credoapp.tech').split(',')[0].trim();
     const origin = host.includes('localhost') ? `http://${host}` : `https://${host}`;
+    const snap = getWhopStatusSnapshot();
+    const returnUrl = `${origin}/?whop_campaign_return=1&campaign_id=${camp.id}&org_id=${req.org.id}#/studio/campaigns`;
     const session = await createCheckoutConfiguration({
       inlinePlan: {
         plan_type: 'one_time',
         amount_cents: totalCents,
         currency: 'usd',
-        title: `Campaña Credo #${camp.id}: ${String(camp.title || '').slice(0, 65)}`,
-        product_title: 'Credo One Studio · Campaña Patrocinada',
+        product_id: snap.studio_product_id || '',
+        title: `Publicidad Credo #${camp.id}`,
+        product_title: 'Credo Publicidad',
         product_external_id: 'credo_studio_campaigns',
         description: `Alcance garantizado: ${Number(camp.impressions_allocated || 0).toLocaleString('en-US')} personas`,
       },
-      redirectUrl: `${origin}/?whop_campaign_return=1&campaign_id=${camp.id}&org_id=${req.org.id}#/studio/campaigns`,
+      redirectUrl: returnUrl,
       metadata: {
         source: 'studio_campaign',
         campaign_id: String(camp.id),
@@ -702,10 +730,13 @@ router.post('/campaigns/:id/whop-checkout', requireAuth, requireOrgRole(['owner'
     await pool.query('UPDATE campaigns SET whop_checkout_id = $2, updated_at = NOW() WHERE id = $1', [camp.id, session.id]);
     return res.json({
       checkout_id: session.id,
+      plan_id: session.plan_id,
       purchase_url: session.purchase_url,
+      return_url: returnUrl,
       total_usd: totalUsd,
       reach: camp.impressions_allocated,
-      mode: getWhopStatusSnapshot().mode,
+      mode: snap.mode,
+      embed_loader_url: snap.embed_loader_url,
     });
   } catch (err) {
     console.error('[studio/campaigns/whop-checkout]', err);

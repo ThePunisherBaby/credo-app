@@ -332,7 +332,9 @@ async function pauseOrganizationCampaigns(organizationId, reason = 'subscription
   await pool.query(
     `UPDATE campaigns
         SET status = 'paused', updated_at = NOW()
-      WHERE organization_id = $1 AND status IN ('active', 'scheduled')`,
+      WHERE organization_id = $1
+        AND status IN ('active', 'scheduled')
+        AND COALESCE(payment_status, 'unpaid') NOT IN ('paid', 'comped')`,
     [organizationId]
   );
   await writeAuditLog({

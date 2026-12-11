@@ -5,7 +5,7 @@ import { detectLocale, getDict } from './i18n.js?v=23';
 import { attachDismissableSheet, createSpringPill, attachSpringPress, attachSegSpringPills } from './springs.mjs?v=23';
 import { enhanceLiquidGlass } from './glass.js?v=23';
 import { audioEngine } from './audio-engine.js?v=23';
-import { createCredoOneController } from './credo-one-sheet.js?v=62';
+import { createCredoOneController } from './credo-one-sheet.js?v=66';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -411,7 +411,7 @@ class CredoApp {
       // Preload core ES view modules silently so dock switching never waits for JS parsing
       import('./views/explore.js?v=62').catch(() => {});
       import('./views/prayer.js?v=62').catch(() => {});
-      import('./views/profile.js?v=62').catch(() => {});
+      import('./views/profile.js?v=64').catch(() => {});
       import('./views/vids.js?v=43').catch(() => {});
     };
     if ('requestIdleCallback' in window) {
@@ -492,8 +492,10 @@ class CredoApp {
       });
     }
 
-    // Support clean /studio URL paths seamlessly in hash router
-    if (location.pathname.startsWith('/studio') && !location.hash.startsWith('#/studio')) {
+    // Support clean /studio and /publicidad URL paths seamlessly in hash router
+    if ((location.pathname === '/publicidad' || location.pathname === '/ads') && !location.hash.startsWith('#/publicidad')) {
+      history.replaceState(null, '', '/#/publicidad');
+    } else if (location.pathname.startsWith('/studio') && !location.hash.startsWith('#/studio')) {
       const sub = location.pathname.replace(/^\/studio\/?/, '') || 'overview';
       history.replaceState(null, '', `/#/studio/${sub}`);
     }
@@ -787,7 +789,7 @@ class CredoApp {
           this.api('/api/v1/prayers/intentions?filter=recent', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'profile') {
-        import('./views/profile.js?v=62').catch(() => {});
+        import('./views/profile.js?v=64').catch(() => {});
         if (this.user?.id) {
           const uPath = `/api/v1/posts?author_id=${this.user.id}&limit=24`;
           if (!this._isFresh(uPath, 20_000)) {
@@ -1161,6 +1163,9 @@ class CredoApp {
     const [raw, qs = ''] = rawFull.split('?');
     const sp = new URLSearchParams(qs);
     const [seg, arg] = raw.split('/');
+    if (seg === 'publicidad' || seg === 'ads') {
+      return { route: 'studio', tab: 'profile', params: { section: 'campaigns', newAd: true } };
+    }
     if (seg === 'studio') return { route: 'studio', tab: 'profile', params: { section: arg || 'overview' } };
     if (seg === 'vids' || seg === 'reels') return { route: 'vids', tab: 'vids', params: {} };
     if (seg === 'explore') return { route: 'explore', tab: 'explore', params: { filter: arg || sp.get('filter') || 'all' } };
@@ -1231,13 +1236,13 @@ class CredoApp {
     let mod;
     try {
       if (route === 'feed') mod = await import('./views/feed.js?v=62');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=62');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=66');
       else if (route === 'vids') mod = await import('./views/vids.js?v=43');
       else if (route === 'explore') mod = await import('./views/explore.js?v=62');
       else if (route === 'prayer') mod = await import('./views/prayer.js?v=62');
       else if (route === 'user') mod = await import('./views/parishes.js?v=62');
-      else if (route === 'settings') mod = await import('./views/settings.js?v=59');
-      else if (route === 'profile') mod = await import('./views/profile.js?v=62');
+      else if (route === 'settings') mod = await import('./views/settings.js?v=66');
+      else if (route === 'profile') mod = await import('./views/profile.js?v=64');
       else mod = await import('./views/feed.js?v=62');
     } catch (err) {
       root.innerHTML = `<div class="empty-box">Error cargando vista: ${this.esc(err.message)}</div>`;
@@ -3219,6 +3224,14 @@ class CredoApp {
     this.clearLocalCache();
     this.toast('Sesión cerrada');
     this.renderChrome();
+  }
+
+  setAuth(token, user) {
+    if (!token) {
+      this.logout();
+      return;
+    }
+    this._applySession({ token, user: user || { full_name: 'Usuario' } });
   }
 
   async uploadMediaFast(fileOrBlob, { onProgress = null, maxImageSide = 1600 } = {}) {

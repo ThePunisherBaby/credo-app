@@ -2516,6 +2516,43 @@ router.post('/whop/test', async (_req, res) => {
   }
 });
 
+router.post('/whop/sync', async (req, res) => {
+  try {
+    const { bootstrapWhopAutomation, getWhopStatusSnapshot } = require('../services/whop');
+    const result = await bootstrapWhopAutomation();
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'whop.catalog_synced',
+      targetType: 'whop_catalog',
+      targetId: String(result?.catalog?.company_id || 'whop'),
+      after: { ok: result.ok, plans_count: result?.catalog?.plans?.length || 0 },
+      ip: getClientIp(req),
+    });
+    return res.status(result.ok ? 200 : 400).json({ ...result, snapshot: getWhopStatusSnapshot() });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/whop/catalog', async (_req, res) => {
+  try {
+    const { getWhopStatusSnapshot, getLastCatalogSyncSummary } = require('../services/whop');
+    const { rows } = await pool.query(
+      `SELECT sku, display_name, audience, price_monthly_cents, price_annual_cents,
+              whop_product_id, whop_plan_id_monthly, whop_plan_id_annual
+         FROM subscription_plans
+        ORDER BY sort_order ASC`
+    );
+    return res.json({
+      snapshot: getWhopStatusSnapshot(),
+      plans: rows,
+      last_sync: getLastCatalogSyncSummary(),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // Enterprise CRM Pipeline
 router.get('/enterprise-leads', async (_req, res) => {
   const { rows } = await pool.query(
@@ -2748,6 +2785,7 @@ router.put('/settings', async (req, res) => {
           incoming.whop_config.company_id !== undefined
             ? String(incoming.whop_config.company_id || '').trim()
             : curW.company_id || '',
+        studio_product_id: curW.studio_product_id || '',
         api_key: incoming.whop_config.clear_api_key
           ? ''
           : String(incoming.whop_config.api_key || '').trim() || curW.api_key || '',

@@ -1215,6 +1215,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_used_step BIGINT NOT NULL D
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enrolled_at TIMESTAMPTZ;
 
 -- Whop Payments, Subscriptions & Webhooks Support (Credo One + Credo One Studio)
+ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS whop_product_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS whop_plan_id_monthly TEXT NOT NULL DEFAULT '';
 ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS whop_plan_id_annual TEXT NOT NULL DEFAULT '';
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS whop_checkout_id TEXT NOT NULL DEFAULT '';

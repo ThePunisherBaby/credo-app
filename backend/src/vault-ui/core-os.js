@@ -3474,7 +3474,10 @@ async function renderBroadcastView(vp) {
 }
 
 async function renderSettingsView(vp) {
-  const data = await api('/settings');
+  const [data, whopCat] = await Promise.all([
+    api('/settings'),
+    api('/whop/catalog').catch(() => ({ plans: [] })),
+  ]);
   const s = data.settings || {};
 
   const switches = [
@@ -3573,8 +3576,32 @@ async function renderSettingsView(vp) {
         <div class="core-actions-row">
           <button type="submit" class="btn-primary">Guardar Configuración Whop</button>
           <button type="button" class="btn-gold" id="testWhopConnBtn">Probar Conexión Whop</button>
+          <button type="button" class="btn-gold" id="syncWhopCatalogBtn">Sincronizar Productos y Suscripciones en Whop</button>
         </div>
       </form>
+      ${
+        (whopCat?.plans || []).length
+          ? `
+        <div class="core-table-wrap" style="margin-top:12px">
+          <table class="core-table">
+            <thead><tr><th>Plan Credo One</th><th>Producto Whop</th><th>Plan Mensual</th><th>Plan Anual</th></tr></thead>
+            <tbody>
+              ${whopCat.plans
+                .map(
+                  (p) => `
+                <tr>
+                  <th scope="row">${esc(p.display_name)} <span class="mono" style="font-size:11px;color:var(--c-muted)">(${esc(p.sku)})</span></th>
+                  <td data-label="Producto" class="mono">${esc(p.whop_product_id || '—')}</td>
+                  <td data-label="Mensual" class="mono">${esc(p.whop_plan_id_monthly || '—')} ($${(Number(p.price_monthly_cents || 0) / 100).toFixed(2)})</td>
+                  <td data-label="Anual" class="mono">${esc(p.whop_plan_id_annual || '—')} ($${(Number(p.price_annual_cents || 0) / 100).toFixed(2)})</td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`
+          : ''
+      }
     </div>
 
     <div class="core-panel">
@@ -3669,6 +3696,21 @@ async function renderSettingsView(vp) {
       toast(res.ok ? `Whop conectado: ${res.company_title || res.company_id}` : res.error || 'Error Whop', res.ok ? 'ok' : 'err');
     } catch (err) {
       toast(err.message, 'err');
+    }
+  });
+
+  $('syncWhopCatalogBtn')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Sincronizando en Whop…';
+    try {
+      const res = await api('/whop/sync', { method: 'POST' });
+      toast(res.ok ? `Catálogo sincronizado (${res.catalog?.plans?.length || 0} productos + suscripciones)` : res.error || 'Error sincronizando', res.ok ? 'ok' : 'err');
+      renderSettingsView(vp);
+    } catch (err) {
+      toast(err.message, 'err');
+      btn.disabled = false;
+      btn.textContent = 'Sincronizar Productos y Suscripciones en Whop';
     }
   });
 

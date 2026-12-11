@@ -350,7 +350,7 @@ dialog.co-sheet-dialog[open] {
   margin-top: 18px;
 }
 .co-seg-audience {
-  width: min(280px, 100%);
+  width: min(392px, 100%);
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.09);
   padding: 4px;
@@ -360,6 +360,10 @@ dialog.co-sheet-dialog[open] {
 .co-seg-audience .seg-tab {
   color: #9CA3AF;
   min-height: 36px;
+  padding: 0 12px;
+  font-size: 0.81rem;
+  overflow: visible;
+  text-overflow: clip;
 }
 .co-seg-audience .seg-tab.is-active {
   color: #FFFFFF;
@@ -1006,6 +1010,9 @@ paypal-basic-card-container.co-v6-el {
   font-weight: 600;
   font-size: 0.86rem;
 }
+#coWhopEmbedHost .co-paypal-loading {
+  color: #E2E8F0;
+}
 .co-paypal-pending,
 .co-auth-prompt {
   padding: 16px;
@@ -1131,10 +1138,14 @@ paypal-basic-card-container.co-v6-el {
   box-shadow: none !important;
 }
 
+body.is-studio-mode .app-shell {
+  max-width: 1440px;
+  gap: clamp(14px, 1.8vw, 24px);
+}
 body.is-studio-mode .main-stage {
-  max-width: 1200px;
+  max-width: 1160px;
   width: 100%;
-  padding-inline: clamp(10px, 2.4vw, 24px);
+  padding-inline: clamp(8px, 1.8vw, 20px);
   overflow-x: clip;
 }
 
@@ -1166,8 +1177,13 @@ body.is-studio-mode .main-stage {
 }
 @media (min-width: 960px) {
   .studio-shell {
-    grid-template-columns: 244px minmax(0, 1fr);
+    grid-template-columns: 214px minmax(0, 1fr);
     align-items: start;
+  }
+}
+@media (min-width: 1320px) {
+  .studio-shell {
+    grid-template-columns: 240px minmax(0, 1fr);
   }
 }
 
@@ -1258,6 +1274,8 @@ body.is-studio-mode .main-stage {
 .studio-main {
   min-width: 0;
   max-width: 100%;
+  container-type: inline-size;
+  container-name: studio-main;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1576,12 +1594,20 @@ body.is-studio-mode .main-stage {
 .studio-creator-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 18px;
 }
-@media (min-width: 860px) {
+@container studio-main (min-width: 680px) {
   .studio-creator-split {
-    grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
+    grid-template-columns: minmax(0, 1.55fr) minmax(268px, 310px);
     align-items: start;
+  }
+}
+@supports not (container-type: inline-size) {
+  @media (min-width: 1240px) {
+    .studio-creator-split {
+      grid-template-columns: minmax(0, 1.55fr) minmax(268px, 310px);
+      align-items: start;
+    }
   }
 }
 .studio-phone-frame {

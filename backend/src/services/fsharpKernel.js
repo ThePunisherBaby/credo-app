@@ -239,6 +239,7 @@ function validateCampaignCreation({
 module.exports = {
   getKernelCatalog,
   getPlanSpec,
+  getKernelPlan: getPlanSpec,
   verifyPayment,
   validateSeatInvite,
   validateCampaignCreation,

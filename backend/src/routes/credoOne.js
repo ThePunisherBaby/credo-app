@@ -32,6 +32,7 @@ const {
   getWhopStatusSnapshot,
   resolveMappedWhopPlanId,
   createCheckoutConfiguration: createWhopCheckoutConfig,
+  bootstrapWhopAutomation,
   getPayment: getWhopPayment,
   cancelMembership: cancelWhopMembership,
   extractWhopPaymentCents,
@@ -227,7 +228,7 @@ router.get('/plans', optionalAuth, async (req, res) => {
   try {
     const kernel = fsharpKernel.getKernelCatalog();
     const { rows: dbPlans } = await pool.query(
-      `SELECT sku, paypal_plan_id_monthly, paypal_plan_id_annual, whop_plan_id_monthly, whop_plan_id_annual FROM subscription_plans`
+      `SELECT sku, paypal_plan_id_monthly, paypal_plan_id_annual, whop_product_id, whop_plan_id_monthly, whop_plan_id_annual FROM subscription_plans`
     );
     const ppMap = new Map(dbPlans.map((r) => [r.sku, r]));
     // Authoritative prices, quotas, and limits come directly from the immutable F# kernel
@@ -235,6 +236,7 @@ router.get('/plans', optionalAuth, async (req, res) => {
       ...kp,
       paypal_plan_id_monthly: ppMap.get(kp.sku)?.paypal_plan_id_monthly || '',
       paypal_plan_id_annual: ppMap.get(kp.sku)?.paypal_plan_id_annual || '',
+      whop_product_id: ppMap.get(kp.sku)?.whop_product_id || '',
       whop_plan_id_monthly: resolveMappedWhopPlanId(kp.sku, 'monthly', ppMap.get(kp.sku)),
       whop_plan_id_annual: resolveMappedWhopPlanId(kp.sku, 'annual', ppMap.get(kp.sku)),
     }));
@@ -259,9 +261,15 @@ router.get('/plans', optionalAuth, async (req, res) => {
     const hasSyncedPlans = plans
       .filter((p) => !p.is_enterprise)
       .every((p) => Boolean(p.paypal_plan_id_monthly && p.paypal_plan_id_annual));
+    const hasSyncedWhopPlans = plans
+      .filter((p) => !p.is_enterprise)
+      .every((p) => Boolean(p.whop_plan_id_monthly && p.whop_plan_id_annual));
 
     const ppSnap = getPayPalStatusSnapshot();
-    const whopSnap = getWhopStatusSnapshot();
+    const whopSnap = {
+      ...getWhopStatusSnapshot(),
+      subscriptions_ready: Boolean(isWhopConfigured() && hasSyncedWhopPlans),
+    };
 
     return res.json({
       kernel: {
@@ -1464,7 +1472,7 @@ async function handlePayPalWebhook(req, res) {
 // WHOP CHECKOUT, SERVER-SIDE VERIFICATION & STANDARD WEBHOOKS
 // ============================================================================
 
-// POST /api/v1/credo-one/whop/checkout — Creates a Whop Checkout Configuration for Credo One
+// POST /api/v1/credo-one/whop/checkout — Creates an Embedded + Hosted Whop Checkout Session for Credo One
 router.post('/whop/checkout', requireAuth, async (req, res) => {
   try {
     const { getSetting } = require('../services/systemState');
@@ -1481,11 +1489,17 @@ router.post('/whop/checkout', requireAuth, async (req, res) => {
       });
     }
 
-    const { plan_sku, billing_cycle = 'monthly', organization_name = '' } = req.body || {};
+    const {
+      plan_sku,
+      billing_cycle = 'monthly',
+      payment_mode = 'subscription',
+      organization_name = '',
+    } = req.body || {};
     const safeCycle = billing_cycle === 'annual' ? 'annual' : 'monthly';
-    const kernelPlan = fsharpKernel.getKernelPlan(plan_sku);
-    if (!kernelPlan || kernelPlan.is_enterprise) {
-      return res.status(400).json({ error: 'Plan Credo One no válido para pago en línea.' });
+    const isOneTime = payment_mode === 'one_time' || payment_mode === 'direct';
+    const kernelPlan = fsharpKernel.getPlanSpec(plan_sku);
+    if (!kernelPlan) {
+      return res.status(400).json({ error: 'Plan Credo One no válido.' });
     }
 
     await recordLegalAcceptance({
@@ -1493,14 +1507,15 @@ router.post('/whop/checkout', requireAuth, async (req, res) => {
       userId: req.user.id,
       email: req.user.email || '',
       actionType: 'credo_one_whop_checkout',
-      metadata: { plan_sku: kernelPlan.sku, billing_cycle: safeCycle },
+      metadata: { plan_sku: kernelPlan.sku, billing_cycle: safeCycle, payment_mode: isOneTime ? 'one_time' : 'subscription' },
     });
 
     const { rows: dbPlanRows } = await pool.query(
-      `SELECT sku, whop_plan_id_monthly, whop_plan_id_annual FROM subscription_plans WHERE sku = $1 LIMIT 1`,
+      `SELECT sku, whop_product_id, whop_plan_id_monthly, whop_plan_id_annual FROM subscription_plans WHERE sku = $1 LIMIT 1`,
       [kernelPlan.sku]
     );
-    const mappedPlanId = resolveMappedWhopPlanId(kernelPlan.sku, safeCycle, dbPlanRows[0] || null);
+    const dbPlan = dbPlanRows[0] || null;
+    const mappedPlanId = !isOneTime ? resolveMappedWhopPlanId(kernelPlan.sku, safeCycle, dbPlan) : '';
     const expectedCents = safeCycle === 'annual' ? kernelPlan.price_annual_cents : kernelPlan.price_monthly_cents;
     const origin = resolveOrigin(req);
     const qs = new URLSearchParams({
@@ -1509,43 +1524,64 @@ router.post('/whop/checkout', requireAuth, async (req, res) => {
       billing_cycle: safeCycle,
       ...(organization_name ? { org_name: String(organization_name).slice(0, 80) } : {}),
     }).toString();
+    const returnUrl = `${origin}/?${qs}#/feed`;
 
     const session = await createWhopCheckoutConfig({
       planId: mappedPlanId || '',
       inlinePlan: mappedPlanId
         ? null
         : {
-            plan_type: 'renewal',
+            plan_type: isOneTime ? 'one_time' : 'renewal',
             amount_cents: expectedCents,
             currency: 'usd',
             billing_period: safeCycle === 'annual' ? 365 : 30,
-            title: `${kernelPlan.display_name} (${safeCycle === 'annual' ? 'Anual' : 'Mensual'})`,
+            product_id: dbPlan?.whop_product_id || '',
+            title: `${kernelPlan.display_name} (${safeCycle === 'annual' ? 'Anual' : 'Mensual'}${isOneTime ? ' · Pago único' : ''})`,
             product_title: kernelPlan.display_name,
             product_external_id: `credo_${kernelPlan.sku}`,
             description: kernelPlan.subtitle || 'Suscripción Credo One',
           },
-      redirectUrl: `${origin}/?${qs}#/feed`,
+      redirectUrl: returnUrl,
       metadata: {
         source: 'credo_one',
         user_id: String(req.user.id),
         plan_sku: kernelPlan.sku,
         billing_cycle: safeCycle,
+        payment_mode: isOneTime ? 'one_time' : 'subscription',
         organization_name: String(organization_name || '').slice(0, 80),
       },
     });
 
+    const snap = getWhopStatusSnapshot();
     return res.status(201).json({
       checkout_id: session.id,
       purchase_url: session.purchase_url,
       plan_id: session.plan_id,
+      return_url: returnUrl,
       amount_cents: expectedCents,
-      mode: getWhopStatusSnapshot().mode,
+      mode: snap.mode,
+      embed_loader_url: snap.embed_loader_url,
     });
   } catch (err) {
     console.error('[credo-one/whop/checkout]', err);
     return res.status(err.status && err.status < 500 ? err.status : 500).json({
       error: err.message || 'No se pudo iniciar la sesión de pago en Whop.',
     });
+  }
+});
+
+// POST /api/v1/credo-one/admin/sync-whop — Admin trigger to provision all Official Credo One Products, Subscription Plans & Webhook on Whop
+router.post('/admin/sync-whop', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const result = await bootstrapWhopAutomation();
+    if (!result.ok) {
+      return res.status(503).json({ synced: false, ...result });
+    }
+    apiCache.invalidate('posts:');
+    return res.json({ synced: true, ...result });
+  } catch (err) {
+    console.error('[credo-one/sync-whop]', err);
+    return res.status(500).json({ error: err.message });
   }
 });
 
@@ -1577,8 +1613,8 @@ router.post('/whop/confirm', requireAuth, async (req, res) => {
 
     const resolvedSku = String(meta.plan_sku || plan_sku || '').trim();
     const resolvedCycle = (meta.billing_cycle || billing_cycle) === 'annual' ? 'annual' : 'monthly';
-    const kernelPlan = fsharpKernel.getKernelPlan(resolvedSku);
-    if (!kernelPlan || kernelPlan.is_enterprise) {
+    const kernelPlan = fsharpKernel.getPlanSpec(resolvedSku);
+    if (!kernelPlan) {
       return res.status(400).json({ error: 'No se pudo identificar el plan Credo One asociado al pago Whop.' });
     }
 
@@ -1769,8 +1805,8 @@ async function handleWhopWebhook(req, res) {
       }
 
       // Initial activation via webhook
-      const kernelPlan = meta.plan_sku ? fsharpKernel.getKernelPlan(meta.plan_sku) : null;
-      if (user && kernelPlan && !kernelPlan.is_enterprise) {
+      const kernelPlan = meta.plan_sku ? fsharpKernel.getPlanSpec(meta.plan_sku) : null;
+      if (user && kernelPlan) {
         const safeCycle = meta.billing_cycle === 'annual' ? 'annual' : 'monthly';
         const subKey = membershipId ? `WHOP-${membershipId}` : `WHOP-${paymentId}`;
         await activateCapturedOrder({
