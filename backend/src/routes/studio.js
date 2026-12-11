@@ -431,14 +431,18 @@ router.post('/campaigns', requireAuth, requireOrgRole(['owner', 'admin', 'editor
     const canComp = Boolean(comp_activate && (isUserSuperAdmin(req.user) || req.user.is_ceo));
     const initialStatus = canComp ? 'active' : 'pending_payment';
     const paymentStatus = canComp ? 'comped' : 'unpaid';
+    const adminApprovalStatus = canComp ? 'approved' : 'pending';
+    const adminReviewedBy = canComp ? req.user.id : null;
+    const adminReviewedAt = canComp ? new Date().toISOString() : null;
 
     const { rows } = await pool.query(
       `INSERT INTO campaigns (
          organization_id, creator_user_id, post_id, title, body, media_url, media_kind,
          objective, cta_type, cta_label, cta_url, target_country, target_city, target_category,
          impressions_allocated, daily_budget_cents, duration_days, total_budget_cents,
-         payment_status, status, starts_at, ends_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+         payment_status, status, starts_at, ends_at,
+         admin_approval_status, admin_reviewed_by, admin_reviewed_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
        RETURNING *`,
       [
         req.org.id,
@@ -463,6 +467,9 @@ router.post('/campaigns', requireAuth, requireOrgRole(['owner', 'admin', 'editor
         initialStatus,
         startDate.toISOString(),
         endDate.toISOString(),
+        adminApprovalStatus,
+        adminReviewedBy,
+        adminReviewedAt,
       ]
     );
 
@@ -626,19 +633,23 @@ router.post('/campaigns/:id/paypal-capture', requireAuth, requireOrgRole(['owner
       return res.status(402).json({ error: 'El pago en PayPal no fue completado o el monto es insuficiente.' });
     }
 
-    const needsApproval = req.orgRole === 'editor' && Boolean(req.org.approval_required);
-    const nextStatus = needsApproval ? 'pending_approval' : 'active';
+    // Mandatory Credo Core OS moderation gate: paid ads go to 'pending_approval' until approved in /diosesmiguia/ad-approvals
+    const alreadyAdminApproved = camp.admin_approval_status === 'approved';
+    const nextStatus = alreadyAdminApproved ? 'active' : 'pending_approval';
+    const nextAdminStatus = alreadyAdminApproved ? 'approved' : 'pending';
     const upd = await pool.query(
       `UPDATE campaigns
           SET payment_status = 'paid',
               paypal_order_id = $2,
               paypal_capture_id = $3,
               status = $4,
+              admin_approval_status = $5,
               updated_at = NOW()
         WHERE id = $1
         RETURNING *`,
-      [camp.id, orderId, captureId, nextStatus]
+      [camp.id, orderId, captureId, nextStatus, nextAdminStatus]
     );
+    try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
 
     await pool.query(
       `INSERT INTO billing_transactions (
@@ -786,18 +797,22 @@ router.post('/campaigns/:id/whop-confirm', requireAuth, requireOrgRole(['owner',
       return res.status(402).json({ error: 'El pago en Whop no fue completado o el monto es insuficiente.' });
     }
 
-    const needsApproval = req.orgRole === 'editor' && Boolean(req.org.approval_required);
-    const nextStatus = needsApproval ? 'pending_approval' : 'active';
+    // Mandatory Credo Core OS moderation gate: paid ads go to 'pending_approval' until approved in /diosesmiguia/ad-approvals
+    const alreadyAdminApproved = camp.admin_approval_status === 'approved';
+    const nextStatus = alreadyAdminApproved ? 'active' : 'pending_approval';
+    const nextAdminStatus = alreadyAdminApproved ? 'approved' : 'pending';
     const upd = await pool.query(
       `UPDATE campaigns
           SET payment_status = 'paid',
               whop_payment_id = $2,
               status = $3,
+              admin_approval_status = $4,
               updated_at = NOW()
         WHERE id = $1
         RETURNING *`,
-      [camp.id, paymentId, nextStatus]
+      [camp.id, paymentId, nextStatus, nextAdminStatus]
     );
+    try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
 
     await pool.query(
       `INSERT INTO billing_transactions (
@@ -834,10 +849,19 @@ router.patch('/campaigns/:id/toggle', requireAuth, requireOrgRole(['owner', 'adm
 
     const camp = rows[0];
     if (camp.status === 'pending_payment' || camp.payment_status === 'unpaid' || camp.payment_status === 'refunded') {
-      return res.status(402).json({ error: 'Completa el pago de esta campaña en PayPal antes de activarla.' });
+      return res.status(402).json({ error: 'Completa el pago de esta campaña antes de activarla.' });
     }
-    if (camp.status === 'pending_approval') {
-      return res.status(409).json({ error: 'Aprueba primero esta campaña en la Cola de Aprobación.' });
+    if (camp.status === 'rejected' || camp.admin_approval_status === 'rejected') {
+      return res.status(409).json({
+        error: camp.admin_review_note
+          ? `Esta campaña no fue aprobada por Credo OS: ${camp.admin_review_note}`
+          : 'Esta campaña no fue aprobada por moderación de Credo OS.',
+      });
+    }
+    if (camp.status === 'pending_approval' || camp.admin_approval_status !== 'approved') {
+      return res.status(409).json({
+        error: 'Esta campaña está pendiente de aprobación por Credo Core OS antes de publicarse en el feed.',
+      });
     }
     if (camp.impressions_served >= camp.impressions_allocated && camp.status !== 'active') {
       return res.status(409).json({ error: 'Esta campaña ya consumió el 100% de sus impresiones asignadas.' });
@@ -1101,7 +1125,11 @@ router.post('/approvals/:id/decide', requireAuth, requireOrgRole(['owner', 'admi
       if (decision === 'approve') {
         await pool.query(
           `UPDATE campaigns
-              SET status = CASE WHEN payment_status IN ('paid', 'comped') THEN 'active' ELSE 'pending_payment' END,
+              SET status = CASE
+                    WHEN payment_status NOT IN ('paid', 'comped') THEN 'pending_payment'
+                    WHEN COALESCE(admin_approval_status, 'pending') = 'approved' THEN 'active'
+                    ELSE 'pending_approval'
+                  END,
                   updated_at = NOW()
             WHERE id = $1`,
           [reqRow.campaign_id]

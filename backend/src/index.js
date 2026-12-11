@@ -78,9 +78,13 @@ app.use(
           'https://whop.com',
           'https://*.whop.com',
           'https://cdn.whop.com',
+          'https://js.whop.cloud',
+          'https://*.whop.cloud',
           'https://content.whop.com',
           'https://js.whop.com',
           'https://t.whop.tw',
+          'https://sdk.nsureapi.com',
+          'https://sandbox-sdk.nsureapi.com',
           'https://cdn.plaid.com',
           'https://static.cloudflareinsights.com',
         ],
@@ -91,6 +95,8 @@ app.use(
           'https://*.paypal.com',
           'https://*.paypalobjects.com',
           'https://cdn.whop.com',
+          'https://js.whop.cloud',
+          'https://*.whop.cloud',
         ],
         fontSrc: [
           "'self'",
@@ -100,6 +106,8 @@ app.use(
           'https://*.paypalobjects.com',
           'https://applepay.cdn-apple.com',
           'https://cdn.whop.com',
+          'https://js.whop.cloud',
+          'https://*.whop.cloud',
         ],
         imgSrc: [
           "'self'",
@@ -145,6 +153,8 @@ app.use(
           'https://whop.com',
           'https://*.whop.com',
           'https://cdn.whop.com',
+          'https://js.whop.cloud',
+          'https://*.whop.cloud',
           'https://content.whop.com',
           'https://sandbox.whop.com',
           'https://cdn.plaid.com',
@@ -189,11 +199,15 @@ app.use(
           'https://whop.com',
           'https://*.whop.com',
           'https://cdn.whop.com',
+          'https://js.whop.cloud',
+          'https://*.whop.cloud',
           'https://content.whop.com',
           'https://js.whop.com',
           'https://t.whop.tw',
           'https://api.whop.com',
           'https://sandbox-api.whop.com',
+          'https://segapi.whop.com',
+          'https://*.nsureapi.com',
           'https://cloudflareinsights.com',
         ],
         formAction: [
@@ -456,6 +470,91 @@ app.get('/api/v1/stats', async (_req, res) => {
 
 // Mount Exclusive Quantum-Obfuscated Vault Router (accessible ONLY via single-use encrypted tickets from voxon.cloud/diosesmiguia)
 mountQuantumVaultRoutes(app);
+
+// First-party RAM-cached Whop Elements CDN mirror (/whop-elements/elements/*)
+// Guarantees Whop Elements loads even if a mobile carrier/DNS/AdGuard blocks cdn.whop.com or an old cached CSP only permits 'self'.
+const whopElementsMirrorCache = new Map();
+const MAX_WHOP_MIRROR_ENTRIES = 180;
+app.get('/whop-elements/elements/*', async (req, res) => {
+  try {
+    const subPath = String(req.params[0] || '').trim();
+    if (!subPath || subPath.includes('..') || !/^[A-Za-z0-9._/-]+$/.test(subPath)) {
+      return res.status(400).type('text/plain').send('Invalid Whop Elements asset path');
+    }
+    const isMutableEntry = subPath.endsWith('elements.js');
+    const ttlMs = isMutableEntry ? 60 * 1000 : 60 * 60 * 1000;
+    const now = Date.now();
+    const hit = whopElementsMirrorCache.get(subPath);
+
+    res.removeHeader('Content-Security-Policy');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+
+    if (hit && now - hit.ts < ttlMs) {
+      res.setHeader('Content-Type', hit.contentType);
+      res.setHeader(
+        'Cache-Control',
+        isMutableEntry ? 'public, max-age=60, stale-while-revalidate=600' : 'public, max-age=31536000, immutable'
+      );
+      return res.status(200).send(hit.body);
+    }
+
+    const upstreams = [
+      `https://cdn.whop.com/elements/${subPath}`,
+      `https://js.whop.cloud/elements/${subPath}`,
+    ];
+    let upstreamRes = null;
+    for (const u of upstreams) {
+      try {
+        const r = await fetch(u, {
+          headers: { Accept: req.headers.accept || '*/*', 'User-Agent': 'CredoWhopMirror/1.0' },
+          signal: AbortSignal.timeout(9000),
+        });
+        if (r.ok) {
+          upstreamRes = r;
+          break;
+        }
+      } catch {}
+    }
+
+    if (!upstreamRes) {
+      if (hit) {
+        res.setHeader('Content-Type', hit.contentType);
+        return res.status(200).send(hit.body);
+      }
+      return res.status(502).type('text/plain').send('Whop Elements upstream unavailable');
+    }
+
+    const buf = Buffer.from(await upstreamRes.arrayBuffer());
+    const contentType =
+      upstreamRes.headers.get('content-type') ||
+      (subPath.endsWith('.js')
+        ? 'text/javascript; charset=utf-8'
+        : subPath.endsWith('.css')
+          ? 'text/css; charset=utf-8'
+          : subPath.endsWith('.html')
+            ? 'text/html; charset=utf-8'
+            : 'application/octet-stream');
+
+    if (buf.length < 2_500_000) {
+      whopElementsMirrorCache.set(subPath, { body: buf, contentType, ts: now });
+      if (whopElementsMirrorCache.size > MAX_WHOP_MIRROR_ENTRIES) {
+        const oldestKey = whopElementsMirrorCache.keys().next().value;
+        if (oldestKey) whopElementsMirrorCache.delete(oldestKey);
+      }
+    }
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader(
+      'Cache-Control',
+      isMutableEntry ? 'public, max-age=60, stale-while-revalidate=600' : 'public, max-age=31536000, immutable'
+    );
+    return res.status(200).send(buf);
+  } catch (err) {
+    console.warn('[whop-elements-mirror]', err.message);
+    return res.status(502).type('text/plain').send('Whop Elements proxy error');
+  }
+});
 
 // Serve ultra-fast Apple-grade Credo PWA from ./public
 const publicDir = path.join(__dirname, '..', 'public');

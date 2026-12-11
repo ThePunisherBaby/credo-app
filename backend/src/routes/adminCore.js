@@ -715,6 +715,9 @@ function classifyHighImpactAction(req) {
   if (m === 'DELETE' && /^\/content\/\d+$/.test(p)) return 'Eliminar publicación y archivos multimedia permanentemente';
   if (m === 'POST' && /^\/live\/\d+\/cut$/.test(p)) return 'Cortar o restaurar señal de transmisión en vivo';
   if (m === 'PATCH' && /^\/campaigns\/\d+$/.test(p)) return 'Modificar estado financiero u operativo de campaña';
+  if (m === 'POST' && /^\/campaigns\/\d+\/review$/.test(p) && req.body?.comp_if_unpaid === true) {
+    return 'Aprobar y publicar campaña publicitaria sin pago (Cortesía institucional)';
+  }
   if (m === 'POST' && /^\/enterprise-leads\/\d+\/activate$/.test(p)) return 'Activar suscripción corporativa Enterprise';
   if (m === 'POST' && p === '/broadcasts') return 'Enviar notificación Push masiva a la comunidad';
   if (m === 'PUT' && p === '/settings') return 'Modificar Kill Switches o configuración crítica del servidor';
@@ -2402,17 +2405,209 @@ router.get('/finance/export.csv', async (_req, res) => {
   }
 });
 
-// Client Campaigns Monitor (Credo One Studio Paid Campaigns)
-router.get('/campaigns', async (_req, res) => {
-  const { rows } = await pool.query(
-    `SELECT c.*, o.name AS org_name, u.username AS creator_username, u.email AS creator_email,
-            CASE WHEN c.impressions_served > 0 THEN ROUND((c.clicks_count::numeric / c.impressions_served::numeric) * 100, 2) ELSE 0 END AS ctr
-       FROM campaigns c
-       LEFT JOIN organizations o ON o.id = c.organization_id
-       LEFT JOIN users u ON u.id = c.creator_user_id
-      ORDER BY c.created_at DESC LIMIT 150`
-  );
-  return res.json({ campaigns: rows });
+// Client Campaigns Monitor & Credo Core OS Advertising Approval Queue
+router.get('/campaigns', async (req, res) => {
+  try {
+    const { filter = 'all', q = '' } = req.query || {};
+    const clauses = [];
+    const params = [];
+
+    if (filter === 'pending_paid') {
+      clauses.push(`(c.payment_status IN ('paid', 'comped') AND (COALESCE(c.admin_approval_status, 'pending') = 'pending' OR c.status = 'pending_approval'))`);
+    } else if (filter === 'active') {
+      clauses.push(`(c.status = 'active' AND COALESCE(c.admin_approval_status, 'pending') = 'approved')`);
+    } else if (filter === 'rejected') {
+      clauses.push(`(COALESCE(c.admin_approval_status, 'pending') = 'rejected' OR c.status = 'rejected')`);
+    } else if (filter === 'unpaid') {
+      clauses.push(`c.payment_status = 'unpaid'`);
+    } else if (filter === 'paused') {
+      clauses.push(`c.status = 'paused'`);
+    }
+
+    if (String(q || '').trim()) {
+      params.push(`%${String(q).trim()}%`);
+      const idx = params.length;
+      clauses.push(
+        `(c.title ILIKE $${idx} OR c.body ILIKE $${idx} OR o.name ILIKE $${idx} OR u.username ILIKE $${idx} OR u.full_name ILIKE $${idx} OR c.whop_payment_id ILIKE $${idx} OR c.paypal_capture_id ILIKE $${idx})`
+      );
+    }
+
+    const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+
+    const [listRes, summaryRes] = await Promise.all([
+      pool.query(
+        `SELECT c.*,
+                o.name AS org_name, o.slug AS org_slug, o.avatar_url AS org_avatar_url,
+                o.avatar_color AS org_avatar_color, o.badge_type AS org_badge_type,
+                u.username AS creator_username, u.full_name AS creator_full_name,
+                u.email AS creator_email, u.avatar_url AS creator_avatar_url,
+                rev.username AS reviewer_username, rev.full_name AS reviewer_full_name,
+                CASE WHEN c.impressions_served > 0
+                     THEN ROUND((c.clicks_count::numeric / c.impressions_served::numeric) * 100, 2)
+                     ELSE 0 END AS ctr
+           FROM campaigns c
+           LEFT JOIN organizations o ON o.id = c.organization_id
+           LEFT JOIN users u ON u.id = c.creator_user_id
+           LEFT JOIN users rev ON rev.id = c.admin_reviewed_by
+           ${whereSql}
+          ORDER BY
+            CASE
+              WHEN c.payment_status IN ('paid', 'comped') AND COALESCE(c.admin_approval_status, 'pending') = 'pending' THEN 0
+              WHEN c.status = 'pending_approval' THEN 1
+              WHEN c.status = 'active' THEN 2
+              ELSE 3
+            END ASC,
+            c.created_at DESC
+          LIMIT 200`,
+        params
+      ),
+      pool.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE payment_status IN ('paid', 'comped') AND (COALESCE(admin_approval_status, 'pending') = 'pending' OR status = 'pending_approval'))::int AS pending_paid,
+          COUNT(*) FILTER (WHERE status = 'active' AND COALESCE(admin_approval_status, 'pending') = 'approved')::int AS active_live,
+          COUNT(*) FILTER (WHERE COALESCE(admin_approval_status, 'pending') = 'rejected' OR status = 'rejected')::int AS rejected,
+          COUNT(*) FILTER (WHERE payment_status = 'unpaid')::int AS unpaid_drafts,
+          COUNT(*)::int AS total_all,
+          COALESCE(SUM(total_budget_cents) FILTER (WHERE payment_status = 'paid'), 0)::bigint AS paid_revenue_cents
+        FROM campaigns
+      `),
+    ]);
+
+    const s = summaryRes.rows[0] || {};
+    return res.json({
+      campaigns: listRes.rows,
+      summary: {
+        pending_paid: Number(s.pending_paid || 0),
+        active_live: Number(s.active_live || 0),
+        rejected: Number(s.rejected || 0),
+        unpaid_drafts: Number(s.unpaid_drafts || 0),
+        total_all: Number(s.total_all || 0),
+        paid_revenue_usd: Number((Number(s.paid_revenue_cents || 0) / 100).toFixed(2)),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Dedicated Credo Core OS Advertising Moderation Decision (Approve & Publish / Reject with Reason / Pause)
+router.post('/campaigns/:id/review', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const prev = await pool.query('SELECT * FROM campaigns WHERE id = $1 LIMIT 1', [id]);
+    const camp = prev.rows[0];
+    if (!camp) return res.status(404).json({ error: 'Campaña publicitaria no encontrada.' });
+
+    const decision = String(req.body?.decision || '').trim().toLowerCase();
+    const cleanNote = String(req.body?.note || '').trim().slice(0, 500);
+    const compIfUnpaid = req.body?.comp_if_unpaid === true;
+
+    if (!['approve', 'reject', 'pause'].includes(decision)) {
+      return res.status(400).json({ error: 'Decisión inválida. Usa approve, reject o pause.' });
+    }
+
+    let updatedRow = null;
+
+    if (decision === 'approve') {
+      const isPaidOrComped = camp.payment_status === 'paid' || camp.payment_status === 'comped';
+      if (!isPaidOrComped && !compIfUnpaid) {
+        return res.status(400).json({
+          error: 'Esta campaña aún no registra pago confirmado en Whop ni PayPal. Si deseas publicarla sin cobro, activa Cortesía Institucional.',
+        });
+      }
+      const durationDays = Math.max(1, Math.min(90, Number(camp.duration_days || 1)));
+      const upd = await pool.query(
+        `UPDATE campaigns
+            SET admin_approval_status = 'approved',
+                status = 'active',
+                payment_status = CASE WHEN payment_status IN ('paid', 'comped') THEN payment_status ELSE 'comped' END,
+                admin_reviewed_by = $2,
+                admin_reviewed_at = NOW(),
+                admin_review_note = $3,
+                starts_at = GREATEST(COALESCE(starts_at, NOW()), NOW()),
+                ends_at = GREATEST(COALESCE(starts_at, NOW()), NOW()) + ($4::int * INTERVAL '1 day'),
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, req.admin.id, cleanNote || 'Aprobado por Credo Core OS', durationDays]
+      );
+      updatedRow = upd.rows[0];
+
+      if (camp.creator_user_id) {
+        await pool
+          .query(
+            `INSERT INTO user_notifications (user_id, kind, title, body, deep_link)
+             VALUES ($1, 'campaign_approved', $2, $3, '#/studio/campaigns')`,
+            [
+              camp.creator_user_id,
+              '¡Tu anuncio fue aprobado por Credo OS!',
+              `Tu campaña "${String(camp.title || '').slice(0, 80)}" ya está activa en el feed público con ${Number(camp.impressions_allocated || 0).toLocaleString('es-DO')} personas de alcance garantizado.${cleanNote ? ` Nota: ${cleanNote}` : ''}`,
+            ]
+          )
+          .catch(() => {});
+      }
+    } else if (decision === 'reject') {
+      if (!cleanNote) {
+        return res.status(400).json({ error: 'Indica el motivo de rechazo para informar al anunciante.' });
+      }
+      const upd = await pool.query(
+        `UPDATE campaigns
+            SET admin_approval_status = 'rejected',
+                status = 'rejected',
+                admin_reviewed_by = $2,
+                admin_reviewed_at = NOW(),
+                admin_review_note = $3,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, req.admin.id, cleanNote]
+      );
+      updatedRow = upd.rows[0];
+
+      if (camp.creator_user_id) {
+        await pool
+          .query(
+            `INSERT INTO user_notifications (user_id, kind, title, body, deep_link)
+             VALUES ($1, 'campaign_rejected', $2, $3, '#/studio/campaigns')`,
+            [
+              camp.creator_user_id,
+              'Anuncio no aprobado por Credo OS',
+              `Tu campaña "${String(camp.title || '').slice(0, 80)}" no superó la revisión editorial. Motivo: ${cleanNote}`,
+            ]
+          )
+          .catch(() => {});
+      }
+    } else if (decision === 'pause') {
+      const upd = await pool.query(
+        `UPDATE campaigns
+            SET status = 'paused',
+                admin_reviewed_by = $2,
+                admin_reviewed_at = NOW(),
+                admin_review_note = COALESCE(NULLIF($3, ''), admin_review_note),
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [id, req.admin.id, cleanNote]
+      );
+      updatedRow = upd.rows[0];
+    }
+
+    apiCache.invalidate('posts:');
+    try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
+    await writeAdminAudit({
+      admin: req.admin,
+      action: `campaign.credo_os_${decision}`,
+      targetType: 'campaign',
+      targetId: String(id),
+      before: { status: camp.status, admin_approval_status: camp.admin_approval_status, payment_status: camp.payment_status },
+      after: { status: updatedRow?.status, admin_approval_status: updatedRow?.admin_approval_status, note: cleanNote, comp_if_unpaid: compIfUnpaid },
+      ip: getClientIp(req),
+    });
+
+    return res.json({ ok: true, campaign: updatedRow });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 router.patch('/campaigns/:id', async (req, res) => {
@@ -2420,17 +2615,56 @@ router.patch('/campaigns/:id', async (req, res) => {
     const id = Number(req.params.id);
     const prev = await pool.query('SELECT * FROM campaigns WHERE id = $1', [id]);
     if (!prev.rows[0]) return res.status(404).json({ error: 'Campaña no encontrada' });
-    const { status, impressions_allocated, payment_status } = req.body || {};
+    const {
+      status,
+      impressions_allocated,
+      payment_status,
+      admin_approval_status,
+      admin_review_note,
+      title,
+      body,
+      media_url,
+      cta_label,
+      cta_url,
+    } = req.body || {};
+
+    const nextAdminApproval =
+      admin_approval_status ||
+      (status === 'active' ? 'approved' : status === 'rejected' ? 'rejected' : prev.rows[0].admin_approval_status || 'pending');
+
     const { rows } = await pool.query(
       `UPDATE campaigns SET
          status = COALESCE($2, status),
          impressions_allocated = COALESCE($3, impressions_allocated),
          payment_status = COALESCE($4, payment_status),
+         admin_approval_status = COALESCE($5, admin_approval_status),
+         admin_review_note = COALESCE($6, admin_review_note),
+         title = COALESCE($7, title),
+         body = COALESCE($8, body),
+         media_url = COALESCE($9, media_url),
+         cta_label = COALESCE($10, cta_label),
+         cta_url = COALESCE($11, cta_url),
+         admin_reviewed_by = $12,
+         admin_reviewed_at = NOW(),
          updated_at = NOW()
        WHERE id = $1 RETURNING *`,
-      [id, status || null, impressions_allocated ? Number(impressions_allocated) : null, payment_status || null]
+      [
+        id,
+        status || null,
+        impressions_allocated ? Number(impressions_allocated) : null,
+        payment_status || null,
+        nextAdminApproval || null,
+        admin_review_note !== undefined ? String(admin_review_note).slice(0, 500) : null,
+        title !== undefined ? String(title).trim().slice(0, 140) : null,
+        body !== undefined ? String(body).trim().slice(0, 1200) : null,
+        media_url !== undefined ? String(media_url).trim().slice(0, 500) : null,
+        cta_label !== undefined ? String(cta_label).trim().slice(0, 50) : null,
+        cta_url !== undefined ? String(cta_url).trim().slice(0, 500) : null,
+        req.admin.id,
+      ]
     );
     apiCache.invalidate('posts:');
+    try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
     await writeAdminAudit({ admin: req.admin, action: 'campaign.admin_updated', targetType: 'campaign', targetId: String(id), before: prev.rows[0], after: rows[0], ip: getClientIp(req) });
     return res.json({ campaign: rows[0] });
   } catch (err) {

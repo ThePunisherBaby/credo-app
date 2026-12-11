@@ -274,6 +274,7 @@ router.get('/', optionalAuth, async (req, res) => {
                  FROM campaigns c
                  JOIN organizations o ON o.id = c.organization_id
                 WHERE c.status = 'active'
+                  AND COALESCE(c.admin_approval_status, 'pending') = 'approved'
                   AND c.payment_status IN ('paid', 'comped')
                   AND c.impressions_served < c.impressions_allocated
                   AND (c.starts_at IS NULL OR c.starts_at <= NOW())

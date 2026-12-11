@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/diosesmiguia/core-os.css?v=54" />
+  <link rel="stylesheet" href="/diosesmiguia/core-os.css?v=55" />
 </head>
 <body>
   <!-- Super-Admin Dedicated Auth + Mandatory 2FA Gate -->
@@ -157,7 +157,7 @@
           <img src="/icons/credo-192.png" alt="" width="26" height="26" />
           <div class="core-brand-text">
             <strong>CREDO CORE OS</strong>
-            <span class="mono">v54 · 2FA MASTER</span>
+            <span class="mono">v55 · 2FA MASTER</span>
           </div>
         </a>
         <button type="button" class="btn-icon" id="coreCollapseBtn" title="Colapsar barra" aria-label="Colapsar barra">‹</button>
@@ -182,6 +182,10 @@
 
         <div class="core-nav-group">
           <span class="core-nav-heading">Monetización &amp; Ads</span>
+          <a href="/diosesmiguia/ad-approvals" data-route="/diosesmiguia/ad-approvals" class="core-nav-item">
+            <span class="core-nav-ico">✓</span><span class="core-nav-lbl">Aprobación Publicidad</span>
+            <span id="navBadgeAdApprovals" class="core-nav-badge" hidden>0</span>
+          </a>
           <a href="/diosesmiguia/ads" data-route="/diosesmiguia/ads" class="core-nav-item">
             <span class="core-nav-ico">▣</span><span class="core-nav-lbl">Publicidad Web / App</span>
           </a>
@@ -282,6 +286,6 @@
   <!-- Toast feedback -->
   <div id="coreToast" class="core-toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/diosesmiguia/core-os.js?v=54"></script>
+  <script type="module" src="/diosesmiguia/core-os.js?v=55"></script>
 </body>
 </html>

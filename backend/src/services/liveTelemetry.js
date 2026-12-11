@@ -228,6 +228,9 @@ function getActiveNetworkSnapshot() {
 }
 
 let cachedInventory = { ts: 0, data: null };
+function invalidateInventoryCache() {
+  cachedInventory.ts = 0;
+}
 async function getGlobalInventoryAndHealth() {
   const now = Date.now();
   const dbStart = Date.now();
@@ -256,7 +259,8 @@ async function getGlobalInventoryAndHealth() {
             (SELECT COUNT(*)::int FROM posts) AS total_posts,
             (SELECT COUNT(*)::int FROM prayer_intentions) AS total_prayers,
             (SELECT COUNT(*)::int FROM registration_requests WHERE status = 'pending') AS pending_requests,
-            (SELECT COUNT(*)::int FROM content_reports WHERE status = 'pending') AS pending_reports
+            (SELECT COUNT(*)::int FROM content_reports WHERE status = 'pending') AS pending_reports,
+            (SELECT COUNT(*)::int FROM campaigns WHERE status = 'pending_approval' OR (payment_status IN ('paid', 'comped') AND COALESCE(admin_approval_status, 'pending') = 'pending')) AS pending_ad_approvals
         `),
         pool.query(`
           SELECT COUNT(*)::int AS media_objects,
@@ -292,6 +296,7 @@ async function getGlobalInventoryAndHealth() {
           total_prayers: Number(i.total_prayers || 0),
           pending_requests: Number(i.pending_requests || 0),
           pending_reports: Number(i.pending_reports || 0),
+          pending_ad_approvals: Number(i.pending_ad_approvals || 0),
           media_objects: Number(m.media_objects || 0),
           storage_bytes: Number(m.storage_bytes || 0),
           storage_gb: Number((Number(m.storage_bytes || 0) / (1024 ** 3)).toFixed(3)),
@@ -417,4 +422,5 @@ module.exports = {
   buildLiveSnapshot,
   attachSseClient,
   evictSessionsForUserOrIp,
+  invalidateInventoryCache,
 };

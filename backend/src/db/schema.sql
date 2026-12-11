@@ -1221,6 +1221,19 @@ ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS whop_plan_id_annual TEXT
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS whop_checkout_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS whop_payment_id TEXT NOT NULL DEFAULT '';
 
+-- Mandatory Credo Core OS Advertising Moderation & Approval Gate
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS admin_approval_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS admin_reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS admin_reviewed_at TIMESTAMPTZ;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS admin_review_note TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_campaigns_admin_approval ON campaigns(admin_approval_status, status, created_at DESC);
+UPDATE campaigns
+   SET admin_approval_status = 'approved'
+ WHERE status = 'active'
+   AND payment_status = 'comped'
+   AND admin_reviewed_at IS NULL
+   AND admin_approval_status = 'pending';
+
 CREATE TABLE IF NOT EXISTS whop_webhook_events (
   id BIGSERIAL PRIMARY KEY,
   whop_event_id TEXT NOT NULL DEFAULT '',

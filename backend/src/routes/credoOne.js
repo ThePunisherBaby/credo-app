@@ -1273,11 +1273,17 @@ async function handlePayPalWebhook(req, res) {
                 SET payment_status = 'paid',
                     paypal_order_id = COALESCE(NULLIF(paypal_order_id, ''), $2),
                     paypal_capture_id = $3,
-                    status = CASE WHEN status IN ('draft', 'pending_payment') THEN 'active' ELSE status END,
+                    status = CASE
+                      WHEN COALESCE(admin_approval_status, 'pending') = 'approved' AND status IN ('draft', 'pending_payment', 'pending_approval') THEN 'active'
+                      WHEN status IN ('draft', 'pending_payment') THEN 'pending_approval'
+                      ELSE status
+                    END,
+                    admin_approval_status = CASE WHEN admin_approval_status = 'approved' THEN 'approved' ELSE 'pending' END,
                     updated_at = NOW()
               WHERE id = $1`,
             [camp.id, orderId, capId]
           );
+          try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
           await pool.query(
             `INSERT INTO billing_transactions (
                user_id, organization_id, paypal_event_id, paypal_sale_id,
@@ -1717,11 +1723,17 @@ async function handleWhopWebhook(req, res) {
               `UPDATE campaigns
                   SET payment_status = 'paid',
                       whop_payment_id = $2,
-                      status = CASE WHEN status = 'pending_payment' THEN 'active' ELSE status END,
+                      status = CASE
+                        WHEN COALESCE(admin_approval_status, 'pending') = 'approved' AND status IN ('draft', 'pending_payment', 'pending_approval') THEN 'active'
+                        WHEN status IN ('draft', 'pending_payment') THEN 'pending_approval'
+                        ELSE status
+                      END,
+                      admin_approval_status = CASE WHEN admin_approval_status = 'approved' THEN 'approved' ELSE 'pending' END,
                       updated_at = NOW()
                 WHERE id = $1`,
               [camp.id, paymentId]
             );
+            try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
             await pool.query(
               `INSERT INTO billing_transactions (
                  user_id, organization_id, paypal_event_id, paypal_sale_id,
@@ -1729,7 +1741,7 @@ async function handleWhopWebhook(req, res) {
                ) VALUES ($1,$2,$3,$4,'campaign_reach',$5,'USD','completed',$6,$7::jsonb)
                ON CONFLICT (paypal_event_id) DO NOTHING`,
               [
-                userId || camp.created_by || null,
+                userId || camp.creator_user_id || null,
                 camp.organization_id,
                 `whop-camp-${paymentId}`,
                 paymentId,

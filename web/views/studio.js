@@ -1,7 +1,7 @@
 // views/studio.js — Credo One Studio (/studio/overview, /campaigns, /team, /billing)
 // Clean Adaptive Light/Dark UI (Zero muddy shadows) · Pay-Per-Campaign Reach ($1 USD = 500 reach, $1–$2,500 USD)
 
-import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=66';
+import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=67';
 
 const REACH_PER_USD = 500;
 const MIN_CAMPAIGN_USD = 1;
@@ -26,11 +26,11 @@ const CTA_PRESETS = [
 const STATUS_LABELS = {
   active: 'Activa',
   pending_payment: 'Pend. Pago',
-  pending_approval: 'En Revisión',
+  pending_approval: 'En Revisión (Credo OS)',
   scheduled: 'Programada',
   paused: 'Pausada',
   completed: 'Finalizada',
-  rejected: 'Devuelta',
+  rejected: 'No Aprobada',
   draft: 'Borrador',
 };
 
@@ -321,36 +321,31 @@ export async function mount({ root, app, signal, params }) {
         </div>
 
         <div id="campEngineTabs" class="co-flow-tabs" hidden style="margin-bottom:2px">
-          <button type="button" class="co-flow-tab is-active" data-camp-engine="whop">Whop (Tarjeta / Apple Pay / Crypto)</button>
+          <button type="button" class="co-flow-tab is-active" data-camp-engine="whop">Tarjeta / Apple Pay</button>
           <button type="button" class="co-flow-tab" data-camp-engine="paypal">PayPal</button>
         </div>
 
-        <div class="credo-legal-box">
-          <label class="credo-legal-check">
-            <input type="checkbox" id="campPayTerms" />
-            <span>
-              Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la
-              <a href="/reembolsos" target="_blank" rel="noopener noreferrer">Política de Pagos y Publicidad</a>, y asumo responsabilidad exclusiva por la legalidad del contenido de esta campaña.
-            </span>
-          </label>
-        </div>
+        <label class="credo-legal-check" style="font-size:0.8rem">
+          <input type="checkbox" id="campPayTerms" />
+          <span>
+            Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos</a> y la
+            <a href="/reembolsos" target="_blank" rel="noopener noreferrer">Política de Publicidad</a>.
+          </span>
+        </label>
 
         <div id="campPayStatus" class="co-pp-status" hidden></div>
         <div id="campPayErr" class="co-inline-error" hidden role="alert"></div>
 
         <div id="campWhopEnginePane" hidden style="display:flex;flex-direction:column;gap:8px">
-          <div id="campWhopEmbedHost" style="min-height:130px;border-radius:12px;overflow:hidden;border:1px solid var(--st-border);background:var(--st-card-2)">
-            <div style="padding:18px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px">
-              <p style="margin:0;font-size:0.84rem;color:var(--st-muted);line-height:1.45">
-                Acepta los Términos y Condiciones para cargar aquí mismo el formulario integrado de <strong>Whop Checkout</strong> ($${totalUsd} USD).
-              </p>
-              <button type="button" class="co-cta-btn co-cta-sapphire" id="campUnlockWhopBtn" style="width:auto;padding-inline:18px;min-height:40px">
-                <span>Aceptar términos y abrir motor Whop</span>
+          <div id="campWhopEmbedHost" style="min-height:110px;border-radius:12px;overflow:hidden;border:1px solid var(--st-border);background:var(--st-card-2)">
+            <div style="padding:16px;text-align:center">
+              <button type="button" class="co-cta-btn co-cta-sapphire" id="campUnlockWhopBtn" style="width:auto;padding-inline:22px;min-height:40px">
+                <span>Continuar al pago</span>
               </button>
             </div>
           </div>
-          <a id="campWhopFallbackLink" href="#" target="_self" hidden class="co-cta-btn co-cta-glass" style="min-height:40px;font-size:0.82rem;text-decoration:none">
-            <span>¿No carga el formulario embebido? Abrir pago en Whop.com ($${totalUsd} USD) ↗</span>
+          <a id="campWhopFallbackLink" href="#" target="_self" hidden style="text-align:center;font-size:0.78rem;color:var(--st-muted);text-decoration:underline">
+            Abrir pago en pantalla completa ↗
           </a>
         </div>
 
@@ -404,13 +399,15 @@ export async function mount({ root, app, signal, params }) {
     const mountCampaignWhopEmbed = async () => {
       if (!whopHost || whopMounted) return;
       setErr('');
-      whopHost.innerHTML = `<div style="padding:20px;text-align:center;color:var(--st-muted);font-size:0.84rem">Conectando con el motor oficial de Whop Elements…</div>`;
+      whopHost.innerHTML = `<div style="padding:20px;text-align:center;color:var(--st-muted);font-size:0.84rem">Cargando formulario de pago…</div>`;
+      let checkoutRes = null;
       try {
         const res = await app.api(`/api/v1/studio/campaigns/${campaign.id}/whop-checkout`, {
           method: 'POST',
           body: { org_id: org.id, terms_accepted: true },
         });
         if (!res?.checkout_id) throw new Error('Whop no devolvió checkout_id.');
+        checkoutRes = res;
         whopMounted = true;
         if (whopFallback && res.purchase_url) {
           whopFallback.href = res.purchase_url;
@@ -429,12 +426,12 @@ export async function mount({ root, app, signal, params }) {
           themeMode: isDarkTheme ? 'dark' : 'light',
           locale: app.locale || 'es',
           buyerEmail: app.user?.email || '',
-          buyerName: app.user?.full_name || app.user?.username || '',
+          buyerName: '',
           sdkUrl: whopLoaderUrl,
           onComplete: async (payload) => {
             if (payload?.result && payload.result !== 'payment') return;
             const payId = String(payload?.paymentId || payload?.receipt_id || '').trim();
-            setStatus('Pago confirmado en Whop. Activando tu campaña en el feed…');
+            setStatus('Pago confirmado en Whop. Enviando campaña a revisión de Credo OS…');
             if (payId) {
               for (let i = 0; i < 3; i += 1) {
                 try {
@@ -452,7 +449,7 @@ export async function mount({ root, app, signal, params }) {
             await loadContext();
             await loadSectionData();
             renderStudio();
-            app.toast('¡Pago confirmado con Whop! Tu campaña ya está activa en el feed.');
+            app.toast('¡Pago confirmado con Whop! Tu anuncio está en revisión por Credo OS.');
           },
           onError: (e) => {
             if (e?.message) setErr(e.message);
@@ -460,8 +457,24 @@ export async function mount({ root, app, signal, params }) {
         });
       } catch (err) {
         destroyCampWhop();
-        whopHost.innerHTML = `<div style="padding:16px;text-align:center;color:#EF4444;font-size:0.84rem">No se pudo cargar el formulario integrado de Whop.</div>`;
-        setErr(err.message || 'No se pudo iniciar Whop Checkout.');
+        if (checkoutRes?.purchase_url) {
+          setErr('');
+          if (whopFallback) whopFallback.hidden = true;
+          whopHost.innerHTML = `
+            <div style="padding:20px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px">
+              <strong style="font-size:0.88rem;color:var(--st-ink)">Sesión segura de Whop Checkout lista</strong>
+              <p style="margin:0;font-size:0.8rem;color:var(--st-muted);line-height:1.45;max-width:400px">
+                Tu navegador restringió el formulario embebido. Completa tu pago en la pasarela cifrada oficial de Whop y volverás automáticamente a Studio.
+              </p>
+              <a href="${app.esc(checkoutRes.purchase_url)}" target="_self" class="co-cta-btn co-cta-sapphire" style="width:auto;padding-inline:20px;text-decoration:none">
+                <span>Continuar pago seguro en Whop Checkout →</span>
+              </a>
+            </div>
+          `;
+        } else {
+          whopHost.innerHTML = `<div style="padding:16px;text-align:center;color:#EF4444;font-size:0.84rem">No se pudo iniciar la sesión de pago en Whop.</div>`;
+          setErr(err.message || 'No se pudo iniciar Whop Checkout.');
+        }
       }
     };
 
@@ -521,7 +534,7 @@ export async function mount({ root, app, signal, params }) {
 
     const captureAndActivate = async (orderId) => {
       setErr('');
-      setStatus('Verificando y activando tu campaña en el feed…');
+      setStatus('Verificando pago y enviando tu campaña a revisión de Credo OS…');
       await app.api(`/api/v1/studio/campaigns/${campaign.id}/paypal-capture`, {
         method: 'POST',
         body: { org_id: org.id, order_id: orderId || currentOrderId },
@@ -529,7 +542,7 @@ export async function mount({ root, app, signal, params }) {
       await loadContext();
       await loadSectionData();
       renderStudio();
-      app.toast('¡Pago confirmado! Tu campaña ya está activa en el feed.');
+      app.toast('¡Pago confirmado! Tu anuncio está en revisión por Credo OS.');
     };
 
     // Mount official PayPal Smart Buttons & activate embedded Whop Engine if configured
@@ -894,6 +907,10 @@ export async function mount({ root, app, signal, params }) {
                     <span>Activar sin cobro PayPal (Cortesía institucional Super-Admin)</span>
                   </label>
                 ` : ''}
+
+                <div style="font-size:0.76rem;color:var(--st-muted);line-height:1.45;padding:10px 12px;border-radius:10px;background:var(--st-card);border:1px solid var(--st-border)">
+                  <strong>Moderación Credo Core OS:</strong> Tras confirmar tu pago, nuestro equipo verifica que el anuncio cumpla las normas editoriales. Los días contratados comienzan a correr en el instante exacto en que se aprueba.
+                </div>
               </div>
 
               <div id="studioCampErr" class="co-inline-error" hidden></div>
@@ -914,8 +931,10 @@ export async function mount({ root, app, signal, params }) {
     const filterTabs = [
       ['all', 'Todas'],
       ['active', 'Activas'],
+      ['pending_approval', 'En Revisión'],
       ['pending_payment', 'Pend. Pago'],
       ['paused', 'Pausadas'],
+      ['rejected', 'No Aprobadas'],
       ['completed', 'Finalizadas'],
     ];
 
@@ -953,7 +972,8 @@ export async function mount({ root, app, signal, params }) {
                 <tr><td colspan="6" style="text-align:center;color:var(--st-muted);padding:24px">No hay campañas en esta vista. Crea una desde \$1 USD/día (500 personas).</td></tr>
               ` : data.campaigns.map((c) => {
                 const pct = Math.min(100, Math.round((Number(c.impressions_served || 0) / Math.max(1, Number(c.impressions_allocated || 1))) * 100));
-                const canToggle = ['owner', 'admin'].includes(org.my_role) && ['active', 'paused', 'scheduled'].includes(c.status);
+                const isAdminApproved = c.admin_approval_status === 'approved';
+                const canToggle = ['owner', 'admin'].includes(org.my_role) && ['active', 'paused', 'scheduled'].includes(c.status) && isAdminApproved;
                 const needsPay = c.status === 'pending_payment' || c.payment_status === 'unpaid';
                 const totalUsdStr = ((Number(c.total_budget_cents || 0) / 100)).toFixed(0);
                 const dailyUsdStr = ((Number(c.daily_budget_cents || 0) / 100)).toFixed(0);
@@ -965,6 +985,7 @@ export async function mount({ root, app, signal, params }) {
                         <div>
                           <div>${app.esc(c.title)}</div>
                           <small style="color:var(--st-muted);font-weight:500">${app.esc(c.cta_label || c.cta_type)}</small>
+                          ${c.admin_review_note && (c.status === 'rejected' || c.admin_approval_status === 'rejected') ? `<div style="margin-top:3px;font-size:0.73rem;color:#EF4444;font-weight:600">Motivo Credo OS: ${app.esc(c.admin_review_note)}</div>` : ''}
                         </div>
                       </div>
                     </th>
@@ -988,7 +1009,7 @@ export async function mount({ root, app, signal, params }) {
                       ` : canToggle ? `
                         <button type="button" class="co-cycle-btn is-active" data-toggle-camp="${c.id}">
                           ${c.status === 'active' ? 'Pausar' : 'Activar'}
-                        </button>` : '<span style="color:var(--st-muted);font-size:0.76rem">—</span>'}
+                        </button>` : c.status === 'pending_approval' ? `<span style="color:var(--st-gold);font-size:0.75rem;font-weight:700">En cola Credo OS</span>` : '<span style="color:var(--st-muted);font-size:0.76rem">—</span>'}
                     </td>
                   </tr>`;
               }).join('')}
@@ -1650,6 +1671,13 @@ export async function mount({ root, app, signal, params }) {
         state.activeOrgId = returnOrgId;
       }
       const paypalOrderToken = searchQ.get('token') || searchQ.get('order_id') || hashQuery?.get('token') || '';
+      const whopPayId =
+        searchQ.get('receipt_id') ||
+        searchQ.get('payment_id') ||
+        hashQuery?.get('receipt_id') ||
+        hashQuery?.get('payment_id') ||
+        '';
+      const isWhopCampReturn = searchQ.get('whop_campaign_return') === '1' || hashQuery?.get('whop_campaign_return') === '1';
       const org = getActiveOrg();
       if (paidCampId && paypalOrderToken && org) {
         try {
@@ -1657,9 +1685,24 @@ export async function mount({ root, app, signal, params }) {
             method: 'POST',
             body: { org_id: returnOrgId || org.id, order_id: paypalOrderToken },
           });
-          app.toast('¡Pago de campaña verificado! Tu anuncio ya está activo');
+          app.toast('¡Pago verificado! Tu anuncio pasó a revisión editorial en Credo OS.');
         } catch (err) {
           app.toast(err.message || 'No se pudo verificar el pago de PayPal');
+        }
+        history.replaceState(null, '', `${window.location.pathname}#/studio/campaigns`);
+      } else if (paidCampId && (whopPayId || isWhopCampReturn) && org) {
+        if (whopPayId) {
+          try {
+            await app.api(`/api/v1/studio/campaigns/${paidCampId}/whop-confirm`, {
+              method: 'POST',
+              body: { org_id: returnOrgId || org.id, payment_id: whopPayId },
+            });
+            app.toast('¡Pago confirmado en Whop! Tu anuncio pasó a revisión editorial en Credo OS.');
+          } catch (err) {
+            app.toast(err.message || 'Pago recibido en Whop; sincronizando confirmación…');
+          }
+        } else {
+          app.toast('Pago procesado en Whop. Tu anuncio pasará a revisión editorial de Credo OS en segundos.');
         }
         history.replaceState(null, '', `${window.location.pathname}#/studio/campaigns`);
       }

@@ -25,6 +25,7 @@ const state = {
   },
   userFilters: { q: '', plan: '', status: '' },
   contentFilters: { kind: 'all', q: '' },
+  adApprovalFilters: { filter: 'auto', q: '' },
   auditFilter: '',
   dossierUserId: null,
 };
@@ -34,6 +35,7 @@ const ROUTE_TITLES = {
   '/diosesmiguia/network': 'Tráfico & IPs',
   '/diosesmiguia/security': 'Seguridad 360°',
   '/diosesmiguia/system-health': 'Salud del Servidor',
+  '/diosesmiguia/ad-approvals': 'Aprobación de Publicidad',
   '/diosesmiguia/ads': 'Publicidad Web / App',
   '/diosesmiguia/users': 'Usuarios God Mode',
   '/diosesmiguia/content': 'Contenido & Media',
@@ -477,8 +479,10 @@ function applySnapshotToChrome(snap) {
 
   const reqs = Number(snap.inventory?.pending_requests || 0);
   const reps = Number(snap.inventory?.pending_reports || 0);
+  const adAppr = Number(snap.inventory?.pending_ad_approvals || 0);
   const bReq = $('navBadgeReqs');
   const bRep = $('navBadgeReps');
+  const bAd = $('navBadgeAdApprovals');
   if (bReq) {
     bReq.textContent = String(reqs);
     bReq.hidden = reqs <= 0;
@@ -486,6 +490,10 @@ function applySnapshotToChrome(snap) {
   if (bRep) {
     bRep.textContent = String(reps);
     bRep.hidden = reps <= 0;
+  }
+  if (bAd) {
+    bAd.textContent = String(adAppr);
+    bAd.hidden = adAppr <= 0;
   }
 }
 
@@ -583,6 +591,9 @@ async function renderCurrentView() {
         break;
       case '/diosesmiguia/system-health':
         await renderSystemHealthView(vp);
+        break;
+      case '/diosesmiguia/ad-approvals':
+        await renderAdApprovalsView(vp);
         break;
       case '/diosesmiguia/ads':
         await renderAdsView(vp);
@@ -883,7 +894,8 @@ async function renderOverviewView(vp) {
         <p>Telemetría real de usuarios conectados, IPs activas, inventario global e infraestructura cada 3 segundos.</p>
       </div>
       <div class="core-actions-row">
-        <a href="/diosesmiguia/ads" data-route="/diosesmiguia/ads" class="btn-gold">Publicidad Global</a>
+        <a href="/diosesmiguia/ad-approvals" data-route="/diosesmiguia/ad-approvals" class="btn-gold">Aprobar Publicidad${inv.pending_ad_approvals ? ` (${fmtNum(inv.pending_ad_approvals)})` : ''}</a>
+        <a href="/diosesmiguia/ads" data-route="/diosesmiguia/ads" class="btn-ghost">Publicidad Global</a>
         <a href="/diosesmiguia/users" data-route="/diosesmiguia/users" class="btn-primary">Usuarios God Mode</a>
         <a href="/diosesmiguia/settings" data-route="/diosesmiguia/settings" class="btn-danger">Kill Switches</a>
       </div>
@@ -934,9 +946,9 @@ async function renderOverviewView(vp) {
         <div class="core-kpi-sub mono">${fmtNum(inv.media_objects)} objetos multimedia</div>
       </div>
       <div class="core-kpi">
-        <div class="core-kpi-lbl"><span>Colas Pendientes</span><i class="led ${inv.pending_requests || inv.pending_reports ? 'led--amber' : 'led--green'}"></i></div>
-        <div class="core-kpi-val mono">${fmtNum(inv.pending_requests)} / ${fmtNum(inv.pending_reports)}</div>
-        <div class="core-kpi-sub">Solicitudes Cédula / Reportes</div>
+        <div class="core-kpi-lbl"><span>Colas Pendientes</span><i class="led ${inv.pending_requests || inv.pending_ad_approvals || inv.pending_reports ? 'led--amber' : 'led--green'}"></i></div>
+        <div class="core-kpi-val mono">${fmtNum(inv.pending_requests)} / ${fmtNum(inv.pending_ad_approvals || 0)} / ${fmtNum(inv.pending_reports)}</div>
+        <div class="core-kpi-sub">Cédulas / Publicidad / Reportes</div>
       </div>
       <div class="core-kpi">
         <div class="core-kpi-lbl"><span>Salud VPS &amp; PG</span><i class="led led--green"></i></div>
@@ -1716,7 +1728,10 @@ async function renderAdsView(vp) {
         <h2>Motor de Publicidad Impuesta (Web &amp; App)</h2>
         <p>Inyecta anuncios oficiales en Feed, Banners Fijos, Intersticiales o Secciones con control de imposición total.</p>
       </div>
-      <button type="button" class="btn-gold" id="newPlatAdBtn">+ Crear Anuncio Plataforma</button>
+      <div class="core-actions-row">
+        <a href="/diosesmiguia/ad-approvals" data-route="/diosesmiguia/ad-approvals" class="btn-primary">Aprobación Campañas Clientes →</a>
+        <button type="button" class="btn-gold" id="newPlatAdBtn">+ Crear Anuncio Plataforma</button>
+      </div>
     </div>
 
     <div class="core-kpi-grid">
@@ -1809,6 +1824,494 @@ async function renderAdsView(vp) {
       } catch (err) {
         toast(err.message, 'err');
       }
+    })
+  );
+}
+
+/* ==================== MODULE 2B: CLIENT ADVERTISING APPROVAL CONSOLE ==================== */
+
+async function renderAdApprovalsView(vp) {
+  const f = state.adApprovalFilters || { filter: 'auto', q: '' };
+  const initialFilter = f.filter === 'auto' ? 'all' : f.filter;
+  const qs = new URLSearchParams({ filter: initialFilter, q: f.q || '' });
+  let data = await api(`/campaigns?${qs.toString()}`);
+  let summary = data.summary || {
+    pending_paid: 0,
+    active_live: 0,
+    rejected: 0,
+    unpaid_drafts: 0,
+    total_all: 0,
+    paid_revenue_usd: 0,
+  };
+
+  let effectiveFilter = f.filter;
+  if (effectiveFilter === 'auto') {
+    effectiveFilter = summary.pending_paid > 0 ? 'pending_paid' : 'all';
+    state.adApprovalFilters.filter = effectiveFilter;
+    if (effectiveFilter !== initialFilter) {
+      const qs2 = new URLSearchParams({ filter: effectiveFilter, q: f.q || '' });
+      data = await api(`/campaigns?${qs2.toString()}`);
+      summary = data.summary || summary;
+    }
+  }
+
+  const campaigns = data.campaigns || [];
+  const bAd = $('navBadgeAdApprovals');
+  if (bAd) {
+    bAd.textContent = String(summary.pending_paid || 0);
+    bAd.hidden = Number(summary.pending_paid || 0) <= 0;
+  }
+
+  const tabs = [
+    ['pending_paid', `Pendientes Pagadas (${fmtNum(summary.pending_paid)})`],
+    ['active', `Activas en Feed (${fmtNum(summary.active_live)})`],
+    ['rejected', `Rechazadas (${fmtNum(summary.rejected)})`],
+    ['paused', 'Pausadas'],
+    ['unpaid', `Sin Pagar (${fmtNum(summary.unpaid_drafts)})`],
+    ['all', `Todas (${fmtNum(summary.total_all)})`],
+  ];
+
+  const renderApprovalBadge = (c) => {
+    const appr = c.admin_approval_status || 'pending';
+    if (appr === 'approved' && c.status === 'active') {
+      return `<span class="led-badge led-badge--green"><i class="led led--green"></i>APROBADA · EN FEED</span>`;
+    }
+    if (appr === 'approved') {
+      return `<span class="led-badge led-badge--green">APROBADA (${esc(c.status)})</span>`;
+    }
+    if (appr === 'rejected' || c.status === 'rejected') {
+      return `<span class="led-badge led-badge--red"><i class="led led--red"></i>RECHAZADA</span>`;
+    }
+    if (c.payment_status === 'paid' || c.payment_status === 'comped') {
+      return `<span class="led-badge led-badge--gold"><i class="led led--gold led--pulse"></i>ESPERANDO CREDO OS</span>`;
+    }
+    return `<span class="led-badge">PENDIENTE DE PAGO</span>`;
+  };
+
+  const renderPaymentBadge = (c) => {
+    const usd = (Number(c.total_budget_cents || 0) / 100).toFixed(2);
+    if (c.payment_status === 'paid') {
+      const gw = c.whop_payment_id
+        ? `Whop · ${c.whop_payment_id}`
+        : c.paypal_capture_id
+        ? `PayPal · ${c.paypal_capture_id}`
+        : 'Pago verificado';
+      return `<span class="led-badge led-badge--green"><i class="led led--green"></i>PAGADA · $${esc(usd)} USD</span><div class="mono" style="font-size:11px;color:var(--c-muted);margin-top:3px">${esc(gw)}</div>`;
+    }
+    if (c.payment_status === 'comped') {
+      return `<span class="led-badge led-badge--gold">CORTESÍA · $${esc(usd)} USD</span>`;
+    }
+    if (c.payment_status === 'refunded') {
+      return `<span class="led-badge led-badge--red">REEMBOLSADA</span>`;
+    }
+    return `<span class="led-badge led-badge--amber">SIN PAGAR · $${esc(usd)} USD</span>`;
+  };
+
+  vp.innerHTML = `
+    <div class="core-page-head">
+      <div>
+        <h2>Aprobación de Publicidad · Credo Core OS</h2>
+        <p>Ninguna campaña pagada en Whop o PayPal sale al feed público hasta que la revises y apruebes desde aquí. Al aprobar, el contador de días inicia desde ese instante.</p>
+      </div>
+      <div class="core-actions-row">
+        <a href="/diosesmiguia/ads" data-route="/diosesmiguia/ads" class="btn-ghost">Anuncios Propios Plataforma</a>
+        <button type="button" class="btn-primary" id="refreshAdApprBtn">↻ Actualizar Cola</button>
+      </div>
+    </div>
+
+    <div class="core-kpi-grid">
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>Por Aprobar (Pagadas)</span><i class="led ${summary.pending_paid > 0 ? 'led--gold led--pulse' : 'led--green'}"></i></div>
+        <div class="core-kpi-val mono">${fmtNum(summary.pending_paid)}</div>
+        <div class="core-kpi-sub">Requieren decisión editorial</div>
+      </div>
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>Activas en Feed</span><i class="led led--green"></i></div>
+        <div class="core-kpi-val mono">${fmtNum(summary.active_live)}</div>
+        <div class="core-kpi-sub">Aprobadas por Credo OS</div>
+      </div>
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>Rechazadas</span><i class="led ${summary.rejected > 0 ? 'led--red' : 'led--green'}"></i></div>
+        <div class="core-kpi-val mono">${fmtNum(summary.rejected)}</div>
+        <div class="core-kpi-sub">Bloqueadas con motivo</div>
+      </div>
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>Ingresos Publicidad</span><i class="led led--gold"></i></div>
+        <div class="core-kpi-val mono">${fmtUsd(summary.paid_revenue_usd)}</div>
+        <div class="core-kpi-sub mono">${fmtNum(summary.unpaid_drafts)} borradores sin pagar</div>
+      </div>
+    </div>
+
+    ${
+      summary.pending_paid === 0
+        ? `<div class="core-alert" style="border-color:rgba(16,185,129,0.42);color:#6EE7B7;font-size:12.5px">
+            <strong>✓ Cola de publicidad al día:</strong> No hay anuncios pagados esperando aprobación en este momento.
+          </div>`
+        : ''
+    }
+
+    <div class="core-panel">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
+        <div class="core-tabs" style="margin-bottom:0">
+          ${tabs
+            .map(
+              ([id, lbl]) =>
+                `<button type="button" class="core-tab ${effectiveFilter === id ? 'is-active' : ''}" data-ad-appr-tab="${id}">${lbl}</button>`
+            )
+            .join('')}
+        </div>
+        <form id="adApprSearchForm" style="display:flex;gap:6px;align-items:center">
+          <input id="adApprSearchInput" type="search" value="${esc(f.q || '')}" placeholder="Buscar título, @usuario, pago ID…" style="min-width:230px;padding:7px 11px;border-radius:7px;background:var(--c-card-2);border:1px solid var(--c-border);color:var(--c-ink);font-size:12.5px" />
+          <button type="submit" class="action-pill action-pill--primary">Filtrar</button>
+        </form>
+      </div>
+
+      ${
+        campaigns.length === 0
+          ? `<div style="padding:32px 16px;text-align:center;color:var(--c-muted);font-size:13px">No hay campañas publicitarias en este filtro.</div>`
+          : `<div style="display:flex;flex-direction:column;gap:14px">
+              ${campaigns
+                .map((c) => {
+                  const isPaidOrComped = c.payment_status === 'paid' || c.payment_status === 'comped';
+                  const isApproved = c.admin_approval_status === 'approved';
+                  const isRejected = c.admin_approval_status === 'rejected' || c.status === 'rejected';
+                  const pct = Math.min(
+                    100,
+                    Math.round(
+                      (Number(c.impressions_served || 0) / Math.max(1, Number(c.impressions_allocated || 1))) * 100
+                    )
+                  );
+                  return `
+                  <article class="core-ad-appr-card" style="border:1px solid ${
+                    isPaidOrComped && !isApproved && !isRejected
+                      ? 'rgba(212,175,55,0.55)'
+                      : isRejected
+                      ? 'rgba(239,68,68,0.35)'
+                      : 'var(--c-border)'
+                  }">
+                    <!-- Visual Feed Preview Card -->
+                    <div style="border-radius:10px;background:#09090C;border:1px solid var(--c-border);overflow:hidden;display:flex;flex-direction:column">
+                      <div style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--c-border)">
+                        <div style="min-width:0">
+                          <div style="font-size:12.5px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.org_name || 'Anunciante Credo')}</div>
+                          <div class="mono" style="font-size:10.5px;color:var(--c-gold)">Patrocinado · ${esc(c.target_country === 'ALL' ? 'Global' : c.target_country || 'ALL')}</div>
+                        </div>
+                        <span class="mono" style="font-size:10.5px;color:var(--c-muted)">#${c.id}</span>
+                      </div>
+                      ${
+                        c.media_url
+                          ? c.media_kind === 'video'
+                            ? `<video src="${esc(c.media_url)}" controls preload="metadata" style="width:100%;max-height:210px;object-fit:cover;background:#000"></video>`
+                            : `<a href="${esc(c.media_url)}" target="_blank" rel="noopener noreferrer" title="Abrir imagen completa en pestaña nueva"><img src="${esc(c.media_url)}" alt="${esc(c.title)}" style="width:100%;max-height:210px;object-fit:cover;display:block;background:#000" /></a>`
+                          : `<div style="padding:22px 12px;text-align:center;font-size:11.5px;color:var(--c-muted);background:#050507;border-bottom:1px solid var(--c-border)">Anuncio de texto (sin imagen adjunta)</div>`
+                      }
+                      <div style="padding:12px;display:flex;flex-direction:column;gap:6px;flex:1">
+                        <strong style="font-size:13.5px;color:#F8FAFC;line-height:1.35">${esc(c.title || '(Sin título)')}</strong>
+                        ${c.body ? `<p style="margin:0;font-size:12px;color:#A1A1AA;line-height:1.45;white-space:pre-wrap">${esc(c.body)}</p>` : ''}
+                        <div style="margin-top:auto;padding-top:8px">
+                          ${
+                            c.cta_url
+                              ? `<a href="${esc(c.cta_url)}" target="_blank" rel="noopener noreferrer" class="action-pill action-pill--primary" style="display:inline-flex;width:100%;justify-content:center;text-decoration:none;font-weight:700" title="${esc(c.cta_url)}">${esc(c.cta_label || 'Más información')} ↗</a>`
+                              : `<span class="action-pill" style="display:inline-flex;width:100%;justify-content:center">${esc(c.cta_label || c.cta_type || 'CTA')}</span>`
+                          }
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Moderation Details & 1-Click Controls -->
+                    <div style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-width:0">
+                      <div style="display:flex;flex-direction:column;gap:10px">
+                        <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px">
+                          <div>${renderApprovalBadge(c)}</div>
+                          <div style="text-align:right">${renderPaymentBadge(c)}</div>
+                        </div>
+
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(175px, 1fr));gap:10px;padding:10px 12px;border-radius:8px;background:var(--c-surface);border:1px solid var(--c-border);font-size:12px">
+                          <div>
+                            <div style="font-size:10.5px;color:var(--c-muted);text-transform:uppercase;font-weight:700">Anunciante</div>
+                            ${
+                              c.creator_user_id
+                                ? `<a href="/diosesmiguia/users/${c.creator_user_id}" data-route="/diosesmiguia/users/${c.creator_user_id}" style="color:var(--c-blue-hi);font-weight:700;text-decoration:none">@${esc(c.creator_username || `uid_${c.creator_user_id}`)}</a>`
+                                : `<strong>${esc(c.org_name || '—')}</strong>`
+                            }
+                            <div class="mono" style="font-size:11px;color:var(--c-muted)">${esc(c.creator_email || '')}</div>
+                          </div>
+                          <div>
+                            <div style="font-size:10.5px;color:var(--c-muted);text-transform:uppercase;font-weight:700">Alcance Contratado</div>
+                            <div class="mono"><strong>${fmtNum(c.impressions_served)} / ${fmtNum(c.impressions_allocated)}</strong> (${pct}%)</div>
+                            <div class="mono" style="font-size:11px;color:var(--c-muted)">${Number(c.duration_days || 1)} día(s) · ${fmtNum(c.clicks_count)} clics (${esc(c.ctr)}%)</div>
+                          </div>
+                          <div>
+                            <div style="font-size:10.5px;color:var(--c-muted);text-transform:uppercase;font-weight:700">URL Destino</div>
+                            ${
+                              c.cta_url
+                                ? `<a href="${esc(c.cta_url)}" target="_blank" rel="noopener noreferrer" class="mono" style="color:#93C5FD;font-size:11px;word-break:break-all">${esc(c.cta_url.slice(0, 68))}${c.cta_url.length > 68 ? '…' : ''}</a>`
+                                : `<span style="color:var(--c-muted)">Sin URL externa</span>`
+                            }
+                            <div class="mono" style="font-size:10.5px;color:var(--c-muted);margin-top:2px">Creada: ${esc(fmtDate(c.created_at))}</div>
+                          </div>
+                        </div>
+
+                        ${
+                          c.admin_review_note || c.admin_reviewed_at
+                            ? `<div style="padding:8px 11px;border-radius:7px;background:rgba(255,255,255,0.03);border:1px solid var(--c-border);font-size:11.5px;color:var(--c-ink-2)">
+                                <strong>Dictamen Credo OS${c.reviewer_username ? ` (@${esc(c.reviewer_username)})` : ''}:</strong>
+                                ${esc(c.admin_review_note || 'Revisado')}
+                                ${c.admin_reviewed_at ? `<span class="mono" style="color:var(--c-muted)"> · ${esc(fmtDate(c.admin_reviewed_at))}</span>` : ''}
+                              </div>`
+                            : ''
+                        }
+                      </div>
+
+                      <div class="core-actions-row" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--c-border)">
+                        <button type="button" class="action-pill" data-ad-edit="${c.id}">✎ Editar Anuncio</button>
+                        ${
+                          c.status === 'active'
+                            ? `<button type="button" class="action-pill action-pill--gold" data-ad-pause="${c.id}">⏸ Pausar Entrega</button>`
+                            : ''
+                        }
+                        ${
+                          !isRejected
+                            ? `<button type="button" class="action-pill action-pill--danger" data-ad-reject="${c.id}">✕ Rechazar con Motivo</button>`
+                            : ''
+                        }
+                        ${
+                          !isApproved || c.status !== 'active'
+                            ? `<button type="button" class="${isPaidOrComped ? 'btn-gold' : 'action-pill action-pill--green'}" data-ad-approve="${c.id}" data-ad-paid="${isPaidOrComped ? '1' : '0'}">
+                                ✓ ${isPaidOrComped ? 'Aprobar y Publicar en Feed' : 'Aprobar por Cortesía (Sin cobro)'}
+                              </button>`
+                            : ''
+                        }
+                      </div>
+                    </div>
+                  </article>`;
+                })
+                .join('')}
+            </div>`
+      }
+    </div>
+  `;
+
+  $('refreshAdApprBtn')?.addEventListener('click', () => renderAdApprovalsView(vp));
+
+  vp.querySelectorAll('a[data-route]').forEach((a) =>
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      navigate(a.dataset.route);
+    })
+  );
+
+  vp.querySelectorAll('[data-ad-appr-tab]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.adApprovalFilters.filter = b.dataset.adApprTab;
+      renderAdApprovalsView(vp);
+    })
+  );
+
+  $('adApprSearchForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    state.adApprovalFilters.q = $('adApprSearchInput')?.value?.trim() || '';
+    renderAdApprovalsView(vp);
+  });
+
+  vp.querySelectorAll('[data-ad-approve]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const id = Number(b.dataset.adApprove);
+      const isPaid = b.dataset.adPaid === '1';
+      if (!isPaid) {
+        if (
+          !confirm(
+            'Esta campaña aún NO registra pago en Whop ni PayPal. ¿Deseas aprobarla y publicarla gratuitamente como Cortesía Institucional?'
+          )
+        ) {
+          return;
+        }
+      }
+      b.disabled = true;
+      try {
+        await api(`/campaigns/${id}/review`, {
+          method: 'POST',
+          body: {
+            decision: 'approve',
+            comp_if_unpaid: !isPaid,
+            note: isPaid ? 'Aprobado y publicado por Credo Core OS' : 'Aprobado por Cortesía Institucional en Credo Core OS',
+          },
+        });
+        toast(`Campaña #${id} aprobada y activa en el feed público`, 'ok');
+        renderAdApprovalsView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+        b.disabled = false;
+      }
+    })
+  );
+
+  vp.querySelectorAll('[data-ad-pause]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const id = Number(b.dataset.adPause);
+      b.disabled = true;
+      try {
+        await api(`/campaigns/${id}/review`, {
+          method: 'POST',
+          body: { decision: 'pause', note: 'Pausada temporalmente desde Credo Core OS' },
+        });
+        toast(`Campaña #${id} pausada`, 'info');
+        renderAdApprovalsView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+        b.disabled = false;
+      }
+    })
+  );
+
+  vp.querySelectorAll('[data-ad-reject]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const c = campaigns.find((x) => x.id === Number(b.dataset.adReject));
+      if (!c) return;
+      const presets = [
+        'El enlace de destino no pudo ser verificado o presenta riesgos para los usuarios.',
+        'El contenido o imagen no cumple con las normas editoriales y comunitarias de Credo.',
+        'La imagen o el texto promocional resulta confuso o engañoso. Por favor ajústalo.',
+        'Contenido duplicado o categoría no permitida en el feed general.',
+      ];
+      openModal(
+        `Rechazar Campaña #${c.id} · ${c.title || ''}`,
+        `
+        <form id="rejectCampForm" class="core-form">
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            ${presets
+              .map(
+                (p, idx) =>
+                  `<button type="button" class="action-pill" data-rej-preset="${idx}">${esc(p.slice(0, 44))}…</button>`
+              )
+              .join('')}
+          </div>
+          <div class="core-field">
+            <label for="rejCampNote">Motivo de rechazo (se enviará notificación al anunciante) *</label>
+            <textarea id="rejCampNote" name="note" rows="3" required placeholder="Explica brevemente qué debe corregir o por qué fue rechazado…">${esc(c.admin_review_note || '')}</textarea>
+          </div>
+          <div class="core-actions-row" style="justify-content:flex-end">
+            <button type="submit" class="btn-danger">Confirmar Rechazo y Bloquear del Feed</button>
+          </div>
+        </form>
+      `,
+        (body) => {
+          body.querySelectorAll('[data-rej-preset]').forEach((chip) =>
+            chip.addEventListener('click', () => {
+              const ta = body.querySelector('#rejCampNote');
+              if (ta) ta.value = presets[Number(chip.dataset.rejPreset)] || '';
+            })
+          );
+          body.querySelector('#rejectCampForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const note = body.querySelector('#rejCampNote')?.value?.trim() || '';
+            if (!note) return;
+            try {
+              await api(`/campaigns/${c.id}/review`, {
+                method: 'POST',
+                body: { decision: 'reject', note },
+              });
+              toast(`Campaña #${c.id} rechazada y anunciante notificado`, 'ok');
+              closeModal();
+              renderAdApprovalsView(vp);
+            } catch (err) {
+              toast(err.message, 'err');
+            }
+          });
+        }
+      );
+    })
+  );
+
+  vp.querySelectorAll('[data-ad-edit]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const c = campaigns.find((x) => x.id === Number(b.dataset.adEdit));
+      if (!c) return;
+      openModal(
+        `Editar Campaña #${c.id} · ${c.title || ''}`,
+        `
+        <form id="editApprCampForm" class="core-form">
+          <div class="core-field">
+            <label>Título del Anuncio</label>
+            <input name="title" required value="${esc(c.title || '')}" />
+          </div>
+          <div class="core-field">
+            <label>Texto / Copy</label>
+            <textarea name="body" rows="3">${esc(c.body || '')}</textarea>
+          </div>
+          <div class="core-form-grid">
+            <div class="core-field">
+              <label>URL Imagen / Video</label>
+              <input name="media_url" value="${esc(c.media_url || '')}" />
+            </div>
+            <div class="core-field">
+              <label>Texto Botón CTA</label>
+              <input name="cta_label" value="${esc(c.cta_label || '')}" />
+            </div>
+          </div>
+          <div class="core-field">
+            <label>URL Destino CTA</label>
+            <input name="cta_url" value="${esc(c.cta_url || '')}" class="mono" />
+          </div>
+          <div class="core-form-grid">
+            <div class="core-field">
+              <label>Estado Operativo</label>
+              <select name="status">
+                ${['pending_approval', 'active', 'paused', 'pending_payment', 'completed', 'rejected']
+                  .map((s) => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div class="core-field">
+              <label>Estado Pago</label>
+              <select name="payment_status">
+                ${['paid', 'comped', 'unpaid', 'refunded']
+                  .map((s) => `<option value="${s}" ${c.payment_status === s ? 'selected' : ''}>${s}</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div class="core-field">
+              <label>Alcance Asignado</label>
+              <input name="impressions_allocated" type="number" min="500" value="${Number(c.impressions_allocated || 500)}" class="mono" />
+            </div>
+          </div>
+          <div class="core-field">
+            <label>Nota de Revisión Credo OS</label>
+            <input name="admin_review_note" value="${esc(c.admin_review_note || '')}" />
+          </div>
+          <div class="core-actions-row" style="justify-content:flex-end">
+            <button type="submit" class="btn-gold">Guardar Cambios (Requiere Step-Up 2FA)</button>
+          </div>
+        </form>
+      `,
+        (body) => {
+          body.querySelector('#editApprCampForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            try {
+              await api(`/campaigns/${c.id}`, {
+                method: 'PATCH',
+                body: {
+                  title: fd.get('title'),
+                  body: fd.get('body'),
+                  media_url: fd.get('media_url'),
+                  cta_label: fd.get('cta_label'),
+                  cta_url: fd.get('cta_url'),
+                  status: fd.get('status'),
+                  payment_status: fd.get('payment_status'),
+                  impressions_allocated: Number(fd.get('impressions_allocated') || 500),
+                  admin_review_note: fd.get('admin_review_note'),
+                },
+              });
+              toast(`Campaña #${c.id} actualizada`, 'ok');
+              closeModal();
+              renderAdApprovalsView(vp);
+            } catch (err) {
+              toast(err.message, 'err');
+            }
+          });
+        }
+      );
     })
   );
 }
@@ -3864,8 +4367,8 @@ function bindGlobalEvents() {
       if (kind === 'user') navigate(`/diosesmiguia/users/${cmdBtn.dataset.id}`);
       else if (kind === 'ip') openIpHistoryModal(cmdBtn.dataset.ip);
       else if (kind === 'campaign') {
-        state.activeTabs.finance = 'campaigns';
-        navigate('/diosesmiguia/finance');
+        state.adApprovalFilters = { filter: 'all', q: '' };
+        navigate('/diosesmiguia/ad-approvals');
       } else if (kind === 'ad') {
         navigate('/diosesmiguia/ads');
       } else if (kind === 'post') {

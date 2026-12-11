@@ -1,11 +1,88 @@
-// whop-elements-helper.js — Official Whop Elements (@whop/elements 1.10+) Vanilla JS Mount Helper
-// Loads https://cdn.whop.com/elements/amber/elements.js and mounts the native Spanish Checkout Element
-// directly inside Credo One & Credo Publicidad containers with clean lifecycle destruction.
+// whop-elements-helper.js — Official Whop Elements (@whop/elements 1.10+) Resilient Multi-Origin Loader
+// Cascade order:
+//   1. https://cdn.whop.com/elements/amber/elements.js (Primary Whop CDN)
+//   2. https://js.whop.cloud/elements/amber/elements.js (Official Whop Backup CDN — bypasses whop.com DNS blocks)
+//   3. /whop-elements/elements/amber/elements.js (First-party Credo mirror — bypasses AdBlockers & stale cached 'self' CSP)
 
-const DEFAULT_WHOP_ELEMENTS_URL = 'https://cdn.whop.com/elements/amber/elements.js';
+const WHOP_ELEMENTS_SOURCES = [
+  'https://cdn.whop.com/elements/amber/elements.js',
+  'https://js.whop.cloud/elements/amber/elements.js',
+  '/whop-elements/elements/amber/elements.js',
+];
+
 let whopElementsPromise = null;
 
-export function loadWhopElements(sdkUrl = DEFAULT_WHOP_ELEMENTS_URL) {
+function buildCandidateList(preferredUrl) {
+  const list = [];
+  const clean = String(preferredUrl || '').trim();
+  if (
+    clean &&
+    (clean.includes('/elements/amber/elements.js') || clean.startsWith('/whop-elements/'))
+  ) {
+    list.push(clean);
+  }
+  for (const src of WHOP_ELEMENTS_SOURCES) {
+    if (!list.includes(src)) list.push(src);
+  }
+  return list;
+}
+
+function tryLoadSingleScript(src, timeoutMs = 8500) {
+  return new Promise((resolve, reject) => {
+    if (typeof window.WhopElements === 'function') {
+      resolve(window.WhopElements);
+      return;
+    }
+
+    document.querySelectorAll('script[data-whop-elements]').forEach((el) => el.remove());
+
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.crossOrigin = 'anonymous';
+    s.setAttribute('data-whop-elements', src);
+
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { s.remove(); } catch {}
+      reject(new Error(`Timeout (${src})`));
+    }, timeoutMs);
+
+    s.addEventListener(
+      'load',
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (typeof window.WhopElements === 'function') {
+          resolve(window.WhopElements);
+        } else {
+          try { s.remove(); } catch {}
+          reject(new Error(`window.WhopElements ausente (${src})`));
+        }
+      },
+      { once: true }
+    );
+
+    s.addEventListener(
+      'error',
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { s.remove(); } catch {}
+        reject(new Error(`Bloqueado o sin red (${src})`));
+      },
+      { once: true }
+    );
+
+    document.head.appendChild(s);
+  });
+}
+
+export function loadWhopElements(sdkUrl = WHOP_ELEMENTS_SOURCES[0]) {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('WhopElements requiere navegador.'));
   }
@@ -16,64 +93,32 @@ export function loadWhopElements(sdkUrl = DEFAULT_WHOP_ELEMENTS_URL) {
     return whopElementsPromise;
   }
 
-  whopElementsPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[data-whop-elements]');
-    if (existing && existing.__whopFailed) {
-      existing.remove();
-    } else if (existing && typeof window.WhopElements === 'function') {
-      resolve(window.WhopElements);
-      return;
-    }
+  // Trigger silent Service Worker update in case an old cached document CSP blocked cdn.whop.com
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => regs.forEach((r) => r.update().catch(() => {})))
+      .catch(() => {});
+  }
 
-    const s = existing || document.createElement('script');
-    if (!existing) {
-      s.src = sdkUrl && sdkUrl.includes('cdn.whop.com/elements') ? sdkUrl : DEFAULT_WHOP_ELEMENTS_URL;
-      s.async = true;
-      s.setAttribute('data-whop-elements', '');
-    }
+  const candidates = buildCandidateList(sdkUrl);
 
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      s.__whopFailed = true;
-      whopElementsPromise = null;
-      reject(new Error('Tiempo de espera agotado cargando Whop Elements (cdn.whop.com).'));
-    }, 14000);
-
-    const finishOk = () => {
-      if (settled) return;
-      if (typeof window.WhopElements === 'function') {
-        settled = true;
-        clearTimeout(timer);
-        resolve(window.WhopElements);
-      } else {
-        settled = true;
-        clearTimeout(timer);
-        s.__whopFailed = true;
-        whopElementsPromise = null;
-        reject(new Error('Whop Elements cargó pero no inicializó window.WhopElements.'));
+  whopElementsPromise = (async () => {
+    const errors = [];
+    for (const candidate of candidates) {
+      try {
+        const fn = await tryLoadSingleScript(candidate, 8500);
+        if (typeof fn === 'function') return fn;
+      } catch (err) {
+        errors.push(err?.message || String(candidate));
+        console.warn('[whop-elements] Fallback from', candidate, '->', err?.message || err);
       }
-    };
-
-    const finishErr = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      s.__whopFailed = true;
-      whopElementsPromise = null;
-      reject(new Error('No se pudo cargar el motor oficial de Whop Elements (cdn.whop.com).'));
-    };
-
-    s.addEventListener('load', finishOk, { once: true });
-    s.addEventListener('error', finishErr, { once: true });
-
-    if (!existing) {
-      document.head.appendChild(s);
-    } else if (typeof window.WhopElements === 'function') {
-      finishOk();
     }
-  });
+    whopElementsPromise = null;
+    throw new Error(
+      `No se pudo inicializar el formulario integrado de Whop (${errors.join(' · ')}). Usa el botón directo de pago seguro.`
+    );
+  })();
 
   return whopElementsPromise;
 }
@@ -88,7 +133,7 @@ export async function mountWhopCheckoutElement({
   locale = 'es',
   buyerEmail = '',
   buyerName = '',
-  sdkUrl = DEFAULT_WHOP_ELEMENTS_URL,
+  sdkUrl = WHOP_ELEMENTS_SOURCES[0],
   onReady = null,
   onComplete = null,
   onError = null,
@@ -97,7 +142,9 @@ export async function mountWhopCheckoutElement({
   if (!checkoutId && !planId) throw new Error('Se requiere checkoutId o planId para iniciar Whop Checkout.');
 
   const WhopElements = await loadWhopElements(sdkUrl);
-  const safeLocale = ['es', 'en', 'pt', 'fr', 'it', 'de'].includes(String(locale || '').slice(0, 2).toLowerCase())
+  const safeLocale = ['es', 'en', 'pt', 'fr', 'it', 'de'].includes(
+    String(locale || '').slice(0, 2).toLowerCase()
+  )
     ? String(locale).slice(0, 2).toLowerCase()
     : 'es';
 

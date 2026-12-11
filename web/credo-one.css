@@ -614,8 +614,63 @@ dialog.co-sheet-dialog[open] {
 
 /* --- Internal Checkout & Enterprise Slides --- */
 .co-subview {
-  max-width: 920px;
+  max-width: 880px;
   margin: 0 auto;
+}
+.co-subview--narrow {
+  max-width: 520px;
+  margin: 0 auto;
+}
+.co-clean-checkout-card {
+  padding: 20px;
+  border-radius: 22px;
+  background: rgba(20, 22, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.co-clean-plan-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.co-clean-plan-name {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  letter-spacing: -0.015em;
+}
+.co-clean-plan-cycle {
+  font-size: 0.79rem;
+  color: #9CA3AF;
+  margin-top: 2px;
+}
+.co-clean-plan-price {
+  text-align: right;
+  flex-shrink: 0;
+}
+.co-clean-plan-price strong {
+  display: block;
+  font-size: 1.22rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  letter-spacing: -0.02em;
+}
+.co-clean-plan-price span {
+  font-size: 0.74rem;
+  color: #9CA3AF;
+}
+
+/* Prevent Chromium color-scheme mismatch from painting an opaque canvas on Whop's transparent _toaster/_root iframes */
+iframe[src*="whop."],
+iframe[src*="/whop-elements/"],
+.credo-whop-elements-slot iframe {
+  color-scheme: normal !important;
+  background: transparent !important;
 }
 @media (prefers-reduced-motion: no-preference) {
   .co-slide-in {

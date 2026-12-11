@@ -1087,3 +1087,17 @@ dialog.core-dialog:modal {
   .core-cmd-trigger { flex: 0 0 auto; padding: 0 8px; }
   .core-viewport { padding: 12px; }
 }
+
+.core-ad-appr-card {
+  display: grid;
+  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--c-card);
+}
+@media (max-width: 780px) {
+  .core-ad-appr-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,15 +1,15 @@
-// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v66)
-const SHELL_CACHE = 'credo-shell-v66';
+// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v68)
+const SHELL_CACHE = 'credo-shell-v68';
 const IMG_CACHE = 'credo-img-v2';
 const MAX_IMG_ENTRIES = 160;
 
 const SHELL_ASSETS = [
   '/',
   '/styles.css?v=59',
-  '/credo-one.css?v=41',
-  '/app.js?v=66',
-  '/credo-one-sheet.js?v=66',
-  '/whop-elements-helper.js?v=66',
+  '/credo-one.css?v=43',
+  '/app.js?v=68',
+  '/credo-one-sheet.js?v=68',
+  '/whop-elements-helper.js?v=67',
   '/springs.mjs?v=23',
   '/glass.js?v=23',
   '/audio-engine.js?v=23',
@@ -18,7 +18,7 @@ const SHELL_ASSETS = [
   '/views/explore.js?v=62',
   '/views/prayer.js?v=62',
   '/views/profile.js?v=64',
-  '/views/studio.js?v=66',
+  '/views/studio.js?v=67',
   '/views/vids.js?v=43',
   '/views/parishes.js?v=62',
   '/views/settings.js?v=66',
@@ -71,9 +71,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept Credo Core OS (/diosesmiguia), Admin API, /admin 404 trap, Legal pages, or robots.txt
+  // Never intercept Credo Core OS (/diosesmiguia), Whop Elements Mirror, Admin API, /admin 404 trap, Legal pages, or robots.txt
   if (
     url.pathname.startsWith('/_qvault-') ||
+    url.pathname.startsWith('/whop-elements/') ||
     url.pathname === '/diosesmiguia' ||
     url.pathname.startsWith('/diosesmiguia/') ||
     url.pathname.startsWith('/api/admin') ||
@@ -113,12 +114,15 @@ self.addEventListener('fetch', (event) => {
   // Never intercept JSON API calls (handled by app.js 2-tier Memory + localStorage SWR cache)
   if (url.pathname.startsWith('/api/')) return;
 
-  // 2. Navigation / HTML -> Network-First (instant updates on first open, offline cache fallback)
+  // 2. Navigation / HTML -> Network-First (ALWAYS fetch by URL string — fetch(navigateReq, init) throws TypeError in Chromium!)
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         try {
-          const net = await fetch(req, { cache: 'no-cache' });
+          const net = await fetch(url.pathname + url.search, {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          });
           if (net && net.ok) cache.put('/', net.clone());
           return net;
         } catch {

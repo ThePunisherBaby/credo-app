@@ -211,6 +211,7 @@ async function createCheckoutConfiguration({
       currency: String(inlinePlan.currency || 'usd').toLowerCase(),
       billing_type: isRenewal ? 'renewal' : 'one_time',
       initial_price: isRenewal ? '0.00' : priceStr,
+      three_ds_level: 'mandate_if_required',
       ...(inlinePlan.title ? { title: safeWhopTitle(inlinePlan.title) } : {}),
       ...(isRenewal
         ? {
@@ -342,6 +343,11 @@ async function setupWhopProductsAndPlans() {
           Math.abs(Number(matchById.renewal_price) - expectedUsd) < 0.01 &&
           Number(matchById.initial_price || 0) === 0
         ) {
+          if (matchById.three_ds_level !== 'mandate_if_required') {
+            await whopRequest('PATCH', `/plans/${encodeURIComponent(matchById.id)}`, {
+              three_ds_level: 'mandate_if_required',
+            }).catch(() => {});
+          }
           return matchById.id;
         }
       }
@@ -355,6 +361,11 @@ async function setupWhopProductsAndPlans() {
           Number(pl.initial_price || 0) === 0
       );
       if (matchExisting) {
+        if (matchExisting.three_ds_level !== 'mandate_if_required') {
+          await whopRequest('PATCH', `/plans/${encodeURIComponent(matchExisting.id)}`, {
+            three_ds_level: 'mandate_if_required',
+          }).catch(() => {});
+        }
         return matchExisting.id;
       }
 
@@ -370,6 +381,7 @@ async function setupWhopProductsAndPlans() {
         currency: 'usd',
         initial_price: 0,
         renewal_price: expectedUsd,
+        three_ds_level: 'mandate_if_required',
         visibility: 'visible',
       });
       existingPlans.push(createdPlan);
@@ -474,13 +486,19 @@ async function setupWhopProductsAndPlans() {
   ];
   for (const pack of AD_PACKS) {
     const packTitle = safeWhopTitle(`Publicidad · $${pack.usd} USD`);
-    const already = existingPlans.some(
+    const existingPack = existingPlans.find(
       (pl) =>
         (pl.product?.id === studioProdId || pl.product_id === studioProdId) &&
         pl.billing_type === 'one_time' &&
         Math.abs(Number(pl.initial_price) - pack.usd) < 0.01
     );
-    if (!already && studioProdId) {
+    if (existingPack) {
+      if (existingPack.three_ds_level !== 'mandate_if_required') {
+        await whopRequest('PATCH', `/plans/${encodeURIComponent(existingPack.id)}`, {
+          three_ds_level: 'mandate_if_required',
+        }).catch(() => {});
+      }
+    } else if (studioProdId) {
       const createdPack = await whopRequest('POST', '/plans', {
         company_id: cfg.companyId,
         account_id: cfg.companyId,
@@ -491,6 +509,7 @@ async function setupWhopProductsAndPlans() {
         billing_type: 'one_time',
         currency: 'usd',
         initial_price: pack.usd,
+        three_ds_level: 'mandate_if_required',
         visibility: 'visible',
       }).catch(() => null);
       if (createdPack) existingPlans.push(createdPack);

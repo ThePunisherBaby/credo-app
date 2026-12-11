@@ -61,11 +61,13 @@ function classifyThreat(req, ip) {
     };
   }
 
-  // Never interfere with health checks or verified PayPal webhook endpoints
+  // Never interfere with health checks or verified PayPal / Whop webhook endpoints
   if (
     pathOnly === '/health' ||
     pathOnly === '/api/webhooks/paypal' ||
-    pathOnly === '/api/v1/webhooks/paypal'
+    pathOnly === '/api/v1/webhooks/paypal' ||
+    pathOnly === '/api/webhooks/whop' ||
+    pathOnly === '/api/v1/webhooks/whop'
   ) {
     return null;
   }

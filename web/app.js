@@ -5,7 +5,7 @@ import { detectLocale, getDict } from './i18n.js?v=23';
 import { attachDismissableSheet, createSpringPill, attachSpringPress, attachSegSpringPills } from './springs.mjs?v=23';
 import { enhanceLiquidGlass } from './glass.js?v=23';
 import { audioEngine } from './audio-engine.js?v=23';
-import { createCredoOneController } from './credo-one-sheet.js?v=66';
+import { createCredoOneController } from './credo-one-sheet.js?v=68';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -500,9 +500,14 @@ class CredoApp {
       history.replaceState(null, '', `/#/studio/${sub}`);
     }
 
-    // Register Offline-First Service Worker (caches app shell & all feed/profile images locally in 0ms)
+    // Register Offline-First Service Worker (force immediate update check so fresh CSP & shell activate immediately)
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('/sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => {});
+        })
+        .catch(() => {});
     }
 
     // Wire top-layer dialogs (credoOneDialog uses non-top-layer backdrop so PayPal v6/v5 modals & 3DS sit cleanly above)
@@ -1236,7 +1241,7 @@ class CredoApp {
     let mod;
     try {
       if (route === 'feed') mod = await import('./views/feed.js?v=62');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=66');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=67');
       else if (route === 'vids') mod = await import('./views/vids.js?v=43');
       else if (route === 'explore') mod = await import('./views/explore.js?v=62');
       else if (route === 'prayer') mod = await import('./views/prayer.js?v=62');
