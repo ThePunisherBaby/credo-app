@@ -348,7 +348,7 @@ export async function mount({ root, app, signal }) {
           <div class="post-author-info">
             <div class="post-author-row">
               <a href="${isPlatformAd ? '#/feed' : `#/user/${author.id}`}" class="post-author-name">${app.esc(authorDisplay)}</a>
-              ${author.is_ceo ? '<span class="rank-tag">CEO</span>' : ''}
+              ${author.is_ceo ? '<span class="rank-tag" title="Dirección Administrativa">DA</span>' : ''}
               ${app.renderCtoInsignia(author)}
               ${app.renderPlanInsignia(author)}
               ${isPlatformAd ? '<span class="co-badge-gold" style="padding:1px 7px;font-size:0.64rem">✦ Oficial</span>' : isEntSponsor ? '<span class="co-badge-gold" style="padding:1px 7px;font-size:0.64rem">✦ Enterprise</span>' : ''}
@@ -800,7 +800,7 @@ function openPostDetailModal(post, app, d, onCountChange) {
         <div>
           <div class="post-author-row">
             <strong>${app.esc(author.title_prefix ? `${author.title_prefix} ` : '')}${app.esc(author.full_name)}</strong>
-            ${author.is_ceo ? '<span class="rank-tag">CEO</span>' : ''}
+            ${author.is_ceo ? '<span class="rank-tag" title="Dirección Administrativa">DA</span>' : ''}
             ${app.renderCtoInsignia(author)}
           </div>
           <span class="t-footnote">${app.esc(post.channel_name || post.scope_unit?.name || '')} · ${app.relTime(post.created_at)}</span>

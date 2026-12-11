@@ -432,7 +432,7 @@
           </div>
           <div class="summary-tile">
             <strong>Sin almacenamiento de tarjetas</strong>
-            <span>Todos los pagos son procesados directamente por PayPal bajo estándares PCI-DSS.</span>
+            <span>Todos los pagos son procesados directamente por PayPal o Whop bajo estándares PCI-DSS.</span>
           </div>
         </div>
 
@@ -441,7 +441,7 @@
           <li><strong>Datos de cuenta y perfil:</strong> nombre completo, nombre de usuario, correo electrónico, número telefónico, país, idioma preferido, fotografía de perfil, biografía y, en cuentas del clero/instituciones, cargo o parroquia.</li>
           <li><strong>Datos de verificación de identidad y biometría (con consentimiento expreso):</strong> fotografía frontal del documento de identidad seleccionado por país, texto extraído mediante OCR local, fotografía tipo selfie para comprobación de titularidad, vector facial matemático (embedding 128-D cifrado con AES-256-GCM) y porcentaje de similitud biométrica.</li>
           <li><strong>Datos de seguridad y auditoría:</strong> dirección IP, agente de navegador, registros de inicio de sesión, eventos de protección WAF y prueba de aceptación de Términos y Condiciones (versión, fecha e IP).</li>
-          <li><strong>Datos de facturación y suscripciones:</strong> identificador de orden/suscripción de PayPal, plan contratado, monto y estado del pago. <strong>Credo nunca recibe ni almacena números completos de tarjetas de crédito/débito ni códigos CVV.</strong></li>
+          <li><strong>Datos de facturación y suscripciones:</strong> identificador de orden, pago o suscripción en PayPal o Whop, plan contratado, monto y estado del pago. <strong>Credo nunca recibe ni almacena números completos de tarjetas de crédito/débito ni códigos CVV.</strong></li>
           <li><strong>Contenido voluntario del usuario:</strong> publicaciones, comentarios, audios, videos, intenciones de oración, mensajes y campañas publicitarias creadas en Studio.</li>
         </ul>
 
@@ -464,7 +464,7 @@
         <h3>4. Terceros y Proveedores de Infraestructura</h3>
         <p>Credo no vende ni alquila datos personales a terceros. Solo interactúa con proveedores técnicos esenciales bajo acuerdos de seguridad:</p>
         <ul>
-          <li><strong>PayPal:</strong> procesamiento seguro de pagos y suscripciones digitales.</li>
+          <li><strong>PayPal y Whop:</strong> procesamiento seguro de pagos, tarjetas, billeteras digitales y suscripciones recurrentes bajo certificación PCI-DSS.</li>
           <li><strong>Cloudflare:</strong> seguridad perimetral, cifrado TLS y mitigación de ataques DDoS.</li>
           <li><strong>Infraestructura de alojamiento y almacenamiento de medios (Hostinger VPS / InterServer):</strong> operación del servidor, base de datos y entrega de archivos multimedia públicos subidos a publicaciones.</li>
         </ul>
@@ -513,7 +513,7 @@
 
         <h3>1. Procesamiento de Pagos y Moneda</h3>
         <p>
-          Todos los precios se expresan en Dólares Estadounidenses (USD) salvo indicación distinta. Los pagos en línea se procesan a través de <strong>PayPal</strong> (saldo PayPal, tarjetas de débito/crédito, Pay Later y billeteras compatibles). Al confirmar un pago, usted acepta igualmente los términos de servicio de PayPal y autoriza el cargo correspondiente.
+          Todos los precios se expresan en Dólares Estadounidenses (USD) salvo indicación distinta. Los pagos en línea se procesan a través de <strong>PayPal</strong> o <strong>Whop</strong> (tarjetas de débito/crédito, Apple Pay, Google Pay, saldo PayPal y métodos compatibles). Al confirmar un pago, usted acepta igualmente los términos de servicio de la pasarela seleccionada y autoriza el cargo correspondiente.
         </p>
 
         <h3>2. Suscripciones Recurrentes (Credo One) y Cancelación</h3>

@@ -9,6 +9,15 @@ const DEFAULT_SETTINGS = {
   pause_live_streams: { enabled: false },
   pause_global_ads: { enabled: false },
   pause_paypal_checkout: { enabled: false },
+  pause_whop_checkout: { enabled: false },
+  whop_config: {
+    enabled: true,
+    mode: 'live',
+    company_id: '',
+    api_key: '',
+    webhook_secret: '',
+    plan_map: {},
+  },
   min_mobile_version: { version: '1.0.0', force_update: false },
   banned_words: { words: [] },
   cedula_providers: {

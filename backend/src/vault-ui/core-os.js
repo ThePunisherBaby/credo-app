@@ -1085,6 +1085,36 @@ async function renderNetworkView(vp) {
             </tbody>
           </table>
         </div>`
+          : tab === 'whop_webhooks'
+          ? `
+        <div class="core-table-wrap">
+          <table class="core-table">
+            <thead><tr><th>Fecha</th><th>Evento Whop</th><th>Event ID</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              ${
+                (whopWhRes.events || []).length
+                  ? whopWhRes.events
+                      .map(
+                        (w) => `
+                  <tr>
+                    <th scope="row" class="mono">${esc(fmtDate(w.created_at))}</th>
+                    <td data-label="Tipo" class="mono">${esc(w.event_type)}</td>
+                    <td data-label="Event ID" class="mono">${esc(w.whop_event_id || `#${w.id}`)}</td>
+                    <td data-label="Estado">${statusBadge(w.status)} ${w.error_message ? `<div style="font-size:11px;color:var(--c-red)">${esc(w.error_message)}</div>` : ''}</td>
+                    <td data-label="Acciones">
+                      <div class="core-table-actions">
+                        <button type="button" class="action-pill" data-whop-view="${w.id}">Ver JSON</button>
+                        <button type="button" class="action-pill action-pill--gold" data-whop-replay="${w.id}">Reprocesar</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join('')
+                  : `<tr><td colspan="5" style="text-align:center;color:var(--c-muted);padding:20px">Aún no se han recibido webhooks de Whop. URL: <code>https://credoapp.tech/api/webhooks/whop</code></td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>`
           : `
         <div class="core-table-wrap">
           <table class="core-table">
@@ -1225,7 +1255,7 @@ async function renderSecurityView(vp) {
                     ? `<span class="led-badge led-badge--green"><i class="led led--green"></i>2FA ACTIVO</span>`
                     : `<span class="led-badge led-badge--amber"><i class="led led--amber"></i>AL ENTRAR</span>`
                 }</td>
-                <td><span class="led-badge led-badge--gold"><i class="led led--gold"></i>${a.is_cto ? 'CTO · SUPER_ADMIN' : a.is_ceo ? 'CEO · SUPER_ADMIN' : 'SUPER_ADMIN'}</span></td>
+                <td><span class="led-badge led-badge--gold"><i class="led led--gold"></i>${a.is_cto ? 'CTO · SUPER_ADMIN' : a.is_ceo ? 'DA · SUPER_ADMIN' : 'SUPER_ADMIN'}</span></td>
                 <td class="mono">${esc(a.last_ip || '—')}</td>
                 <td class="mono">${esc(fmtDate(a.last_seen_at))}</td>
               </tr>`
@@ -1835,7 +1865,7 @@ function openQuickPlanModal(user, onSaved) {
           <input type="checkbox" name="is_cto" ${user.is_cto ? 'checked' : ''} /> Insignia Exclusiva CTO
         </label>
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" name="is_ceo" ${user.is_ceo ? 'checked' : ''} /> Insignia Exclusiva CEO
+          <input type="checkbox" name="is_ceo" ${user.is_ceo ? 'checked' : ''} /> Insignia Exclusiva DA (Dirección Administrativa)
         </label>
       </div>
 
@@ -2028,7 +2058,7 @@ async function renderUsersView(vp) {
                         const modSt = u.moderation_status && u.moderation_status !== 'active' ? u.moderation_status : u.account_status || 'active';
                         const badges = [
                           u.is_cto ? '<span class="led-badge led-badge--gold">CTO</span>' : '',
-                          u.is_ceo ? '<span class="led-badge led-badge--gold">CEO</span>' : '',
+                          u.is_ceo ? '<span class="led-badge led-badge--gold" title="Dirección Administrativa">DA</span>' : '',
                           u.role === 'super_admin' ? '<span class="led-badge led-badge--red">SUPER</span>' : '',
                         ].join(' ');
                         return `
@@ -2059,6 +2089,36 @@ async function renderUsersView(vp) {
                       })
                       .join('')
                   : `<tr><td colspan="6" style="text-align:center;color:var(--c-muted);padding:24px">No se encontraron usuarios con esos filtros.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>`
+          : tab === 'whop_webhooks'
+          ? `
+        <div class="core-table-wrap">
+          <table class="core-table">
+            <thead><tr><th>Fecha</th><th>Evento Whop</th><th>Event ID</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              ${
+                (whopWhRes.events || []).length
+                  ? whopWhRes.events
+                      .map(
+                        (w) => `
+                  <tr>
+                    <th scope="row" class="mono">${esc(fmtDate(w.created_at))}</th>
+                    <td data-label="Tipo" class="mono">${esc(w.event_type)}</td>
+                    <td data-label="Event ID" class="mono">${esc(w.whop_event_id || `#${w.id}`)}</td>
+                    <td data-label="Estado">${statusBadge(w.status)} ${w.error_message ? `<div style="font-size:11px;color:var(--c-red)">${esc(w.error_message)}</div>` : ''}</td>
+                    <td data-label="Acciones">
+                      <div class="core-table-actions">
+                        <button type="button" class="action-pill" data-whop-view="${w.id}">Ver JSON</button>
+                        <button type="button" class="action-pill action-pill--gold" data-whop-replay="${w.id}">Reprocesar</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join('')
+                  : `<tr><td colspan="5" style="text-align:center;color:var(--c-muted);padding:20px">Aún no se han recibido webhooks de Whop. URL: <code>https://credoapp.tech/api/webhooks/whop</code></td></tr>`
               }
             </tbody>
           </table>
@@ -2342,6 +2402,36 @@ async function renderUserDossierView(vp, userId) {
             </tbody>
           </table>
         </div>`
+          : tab === 'whop_webhooks'
+          ? `
+        <div class="core-table-wrap">
+          <table class="core-table">
+            <thead><tr><th>Fecha</th><th>Evento Whop</th><th>Event ID</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              ${
+                (whopWhRes.events || []).length
+                  ? whopWhRes.events
+                      .map(
+                        (w) => `
+                  <tr>
+                    <th scope="row" class="mono">${esc(fmtDate(w.created_at))}</th>
+                    <td data-label="Tipo" class="mono">${esc(w.event_type)}</td>
+                    <td data-label="Event ID" class="mono">${esc(w.whop_event_id || `#${w.id}`)}</td>
+                    <td data-label="Estado">${statusBadge(w.status)} ${w.error_message ? `<div style="font-size:11px;color:var(--c-red)">${esc(w.error_message)}</div>` : ''}</td>
+                    <td data-label="Acciones">
+                      <div class="core-table-actions">
+                        <button type="button" class="action-pill" data-whop-view="${w.id}">Ver JSON</button>
+                        <button type="button" class="action-pill action-pill--gold" data-whop-replay="${w.id}">Reprocesar</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join('')
+                  : `<tr><td colspan="5" style="text-align:center;color:var(--c-muted);padding:20px">Aún no se han recibido webhooks de Whop. URL: <code>https://credoapp.tech/api/webhooks/whop</code></td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>`
           : `
         <div class="core-table-wrap">
           <table class="core-table">
@@ -2553,6 +2643,36 @@ async function renderContentView(vp) {
                       )
                       .join('')
                   : `<tr><td colspan="6" style="text-align:center;color:var(--c-muted);padding:20px">Sin intenciones de oración.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>`
+          : tab === 'whop_webhooks'
+          ? `
+        <div class="core-table-wrap">
+          <table class="core-table">
+            <thead><tr><th>Fecha</th><th>Evento Whop</th><th>Event ID</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              ${
+                (whopWhRes.events || []).length
+                  ? whopWhRes.events
+                      .map(
+                        (w) => `
+                  <tr>
+                    <th scope="row" class="mono">${esc(fmtDate(w.created_at))}</th>
+                    <td data-label="Tipo" class="mono">${esc(w.event_type)}</td>
+                    <td data-label="Event ID" class="mono">${esc(w.whop_event_id || `#${w.id}`)}</td>
+                    <td data-label="Estado">${statusBadge(w.status)} ${w.error_message ? `<div style="font-size:11px;color:var(--c-red)">${esc(w.error_message)}</div>` : ''}</td>
+                    <td data-label="Acciones">
+                      <div class="core-table-actions">
+                        <button type="button" class="action-pill" data-whop-view="${w.id}">Ver JSON</button>
+                        <button type="button" class="action-pill action-pill--gold" data-whop-replay="${w.id}">Reprocesar</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join('')
+                  : `<tr><td colspan="5" style="text-align:center;color:var(--c-muted);padding:20px">Aún no se han recibido webhooks de Whop. URL: <code>https://credoapp.tech/api/webhooks/whop</code></td></tr>`
               }
             </tbody>
           </table>
@@ -2860,10 +2980,11 @@ async function renderModerationView(vp) {
 
 async function renderFinanceView(vp) {
   const tab = state.activeTabs.finance || 'overview';
-  const [fin, campsRes, whRes, leadsRes] = await Promise.all([
+  const [fin, campsRes, whRes, whopWhRes, leadsRes] = await Promise.all([
     api('/finance/overview'),
     api('/campaigns'),
     api('/webhooks/paypal'),
+    api('/webhooks/whop').catch(() => ({ events: [] })),
     api('/enterprise-leads'),
   ]);
   const k = fin.kpis || {};
@@ -2872,8 +2993,8 @@ async function renderFinanceView(vp) {
   vp.innerHTML = `
     <div class="core-page-head">
       <div>
-        <h2>Contabilidad, Campañas Studio &amp; PayPal</h2>
-        <p>MRR/ARR en vivo, libro contable exportable, campañas pagas ($1/día = 500 alcance), webhooks PayPal y CRM Enterprise.</p>
+        <h2>Contabilidad, Campañas Studio, PayPal &amp; Whop</h2>
+        <p>MRR/ARR en vivo, libro contable exportable, campañas pagas ($1/día = 500 alcance), webhooks PayPal/Whop y CRM Enterprise.</p>
       </div>
       <div class="core-actions-row">
         <a href="/api/admin/finance/export.csv" class="btn-gold" download>Exportar CSV Contable</a>
@@ -2892,6 +3013,7 @@ async function renderFinanceView(vp) {
         <button type="button" class="core-tab ${tab === 'overview' ? 'is-active' : ''}" data-f-tab="overview">Ingresos &amp; Transacciones</button>
         <button type="button" class="core-tab ${tab === 'campaigns' ? 'is-active' : ''}" data-f-tab="campaigns">Campañas Studio (${campsRes.campaigns?.length || 0})</button>
         <button type="button" class="core-tab ${tab === 'webhooks' ? 'is-active' : ''}" data-f-tab="webhooks">Webhooks PayPal (${whRes.events?.length || 0})</button>
+        <button type="button" class="core-tab ${tab === 'whop_webhooks' ? 'is-active' : ''}" data-f-tab="whop_webhooks">Webhooks Whop (${whopWhRes.events?.length || 0})</button>
         <button type="button" class="core-tab ${tab === 'leads' ? 'is-active' : ''}" data-f-tab="leads">Leads Enterprise CRM (${leadsRes.leads?.length || 0})</button>
       </div>
 
@@ -3027,6 +3149,36 @@ async function renderFinanceView(vp) {
             </tbody>
           </table>
         </div>`
+          : tab === 'whop_webhooks'
+          ? `
+        <div class="core-table-wrap">
+          <table class="core-table">
+            <thead><tr><th>Fecha</th><th>Evento Whop</th><th>Event ID</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              ${
+                (whopWhRes.events || []).length
+                  ? whopWhRes.events
+                      .map(
+                        (w) => `
+                  <tr>
+                    <th scope="row" class="mono">${esc(fmtDate(w.created_at))}</th>
+                    <td data-label="Tipo" class="mono">${esc(w.event_type)}</td>
+                    <td data-label="Event ID" class="mono">${esc(w.whop_event_id || `#${w.id}`)}</td>
+                    <td data-label="Estado">${statusBadge(w.status)} ${w.error_message ? `<div style="font-size:11px;color:var(--c-red)">${esc(w.error_message)}</div>` : ''}</td>
+                    <td data-label="Acciones">
+                      <div class="core-table-actions">
+                        <button type="button" class="action-pill" data-whop-view="${w.id}">Ver JSON</button>
+                        <button type="button" class="action-pill action-pill--gold" data-whop-replay="${w.id}">Reprocesar</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join('')
+                  : `<tr><td colspan="5" style="text-align:center;color:var(--c-muted);padding:20px">Aún no se han recibido webhooks de Whop. URL: <code>https://credoapp.tech/api/webhooks/whop</code></td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>`
           : `
         <div class="core-table-wrap">
           <table class="core-table">
@@ -3140,6 +3292,26 @@ async function renderFinanceView(vp) {
       try {
         const res = await api(`/webhooks/paypal/${b.dataset.whReplay}/reprocess`, { method: 'POST' });
         toast(res.ok ? 'Webhook reprocesado con éxito' : `Reproceso devolvió HTTP ${res.status}`, res.ok ? 'ok' : 'err');
+        renderFinanceView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    })
+  );
+
+  vp.querySelectorAll('[data-whop-view]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const w = (whopWhRes.events || []).find((x) => x.id === Number(b.dataset.whopView));
+      if (!w) return;
+      openModal(`Payload Whop Webhook #${w.id} (${w.event_type})`, `<pre class="core-pre">${esc(JSON.stringify(w.payload_json || {}, null, 2))}</pre>`);
+    })
+  );
+
+  vp.querySelectorAll('[data-whop-replay]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        const res = await api(`/webhooks/whop/${b.dataset.whopReplay}/reprocess`, { method: 'POST' });
+        toast(res.ok ? 'Webhook Whop reprocesado con éxito' : `Reproceso devolvió HTTP ${res.status}`, res.ok ? 'ok' : 'err');
         renderFinanceView(vp);
       } catch (err) {
         toast(err.message, 'err');
@@ -3312,10 +3484,12 @@ async function renderSettingsView(vp) {
     { key: 'pause_live_streams', title: 'Pausar Transmisiones En Vivo', desc: 'Desactiva temporalmente los streams públicos de radio/video.' },
     { key: 'pause_global_ads', title: 'Pausar Publicidad Global', desc: 'Silencia temporalmente todos los anuncios impuestos y patrocinados.' },
     { key: 'pause_paypal_checkout', title: 'Pausar Pagos PayPal', desc: 'Bloquea nuevas órdenes PayPal de Credo One y Studio.' },
+    { key: 'pause_whop_checkout', title: 'Pausar Pagos Whop', desc: 'Bloquea nuevas sesiones de pago Whop en Credo One y Studio.' },
   ];
 
   const minVer = s.min_mobile_version || { android: '1.0.0', ios: '1.0.0', force_update: false };
   const cp = s.cedula_providers || { enable_dgii: true, enable_photo_ocr: true };
+  const wc = s.whop_config || { enabled: true, mode: 'live', company_id: '', webhook_url: 'https://credoapp.tech/api/webhooks/whop' };
 
   vp.innerHTML = `
     <div class="core-page-head">
@@ -3356,6 +3530,50 @@ async function renderSettingsView(vp) {
           </label>
         </div>
         <div><button type="submit" class="btn-primary">Guardar Configuración de Emergencia</button></div>
+      </form>
+    </div>
+
+    <div class="core-panel">
+      <div class="core-panel-head">
+        <div>
+          <h3 class="core-panel-title">Pasarela de Pagos Whop (Credo One + Studio + Webhooks)</h3>
+          <p class="core-panel-sub">Conecta tu empresa de Whop para aceptar tarjetas, Apple Pay, Google Pay y suscripciones con activación instantánea y webhook firmado.</p>
+        </div>
+        <span class="led-badge ${wc.has_api_key && wc.company_id ? 'led-badge--green' : 'led-badge--gold'}">
+          <i class="led ${wc.has_api_key && wc.company_id ? 'led--green' : 'led--gold'}"></i>
+          ${wc.has_api_key && wc.company_id ? `WHOP ${esc(String(wc.mode || 'live').toUpperCase())} ACTIVO` : 'PENDIENTE DE CREDENCIALES'}
+        </span>
+      </div>
+      <form id="whopCfgForm" class="core-form" style="margin-top:8px">
+        <div class="core-form-grid">
+          <div class="core-field">
+            <label>Company ID (biz_...)</label>
+            <input name="company_id" value="${esc(wc.company_id || '')}" placeholder="biz_xxxxxxxxxxxxxx" class="mono" />
+          </div>
+          <div class="core-field">
+            <label>Entorno Whop</label>
+            <select name="mode">
+              <option value="live" ${wc.mode !== 'sandbox' ? 'selected' : ''}>Producción (Live)</option>
+              <option value="sandbox" ${wc.mode === 'sandbox' ? 'selected' : ''}>Pruebas (Sandbox)</option>
+            </select>
+          </div>
+          <div class="core-field">
+            <label>Whop API Key ${wc.has_api_key ? '(configurada — deja vacío para conservar)' : ''}</label>
+            <input name="api_key" type="password" placeholder="apik_..." autocomplete="off" class="mono" />
+          </div>
+          <div class="core-field">
+            <label>Whop Webhook Secret ${wc.has_webhook_secret ? '(configurado — deja vacío para conservar)' : ''}</label>
+            <input name="webhook_secret" type="password" placeholder="ws_..." autocomplete="off" class="mono" />
+          </div>
+        </div>
+        <div class="core-field">
+          <label>URL de Webhook para Whop Developer Dashboard</label>
+          <input readonly value="${esc(wc.webhook_url || 'https://credoapp.tech/api/webhooks/whop')}" class="mono" />
+        </div>
+        <div class="core-actions-row">
+          <button type="submit" class="btn-primary">Guardar Configuración Whop</button>
+          <button type="button" class="btn-gold" id="testWhopConnBtn">Probar Conexión Whop</button>
+        </div>
       </form>
     </div>
 
@@ -3415,6 +3633,40 @@ async function renderSettingsView(vp) {
       });
       toast('Parámetros del sistema guardados', 'ok');
       renderSettingsView(vp);
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('whopCfgForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    try {
+      await api('/settings', {
+        method: 'PUT',
+        body: {
+          settings: {
+            whop_config: {
+              enabled: true,
+              mode: String(fd.get('mode') || 'live'),
+              company_id: String(fd.get('company_id') || '').trim(),
+              api_key: String(fd.get('api_key') || '').trim(),
+              webhook_secret: String(fd.get('webhook_secret') || '').trim(),
+            },
+          },
+        },
+      });
+      toast('Configuración de Whop guardada', 'ok');
+      renderSettingsView(vp);
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('testWhopConnBtn')?.addEventListener('click', async () => {
+    try {
+      const res = await api('/whop/test', { method: 'POST' });
+      toast(res.ok ? `Whop conectado: ${res.company_title || res.company_id}` : res.error || 'Error Whop', res.ok ? 'ok' : 'err');
     } catch (err) {
       toast(err.message, 'err');
     }

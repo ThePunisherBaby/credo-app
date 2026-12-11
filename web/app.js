@@ -5,7 +5,7 @@ import { detectLocale, getDict } from './i18n.js?v=23';
 import { attachDismissableSheet, createSpringPill, attachSpringPress, attachSegSpringPills } from './springs.mjs?v=23';
 import { enhanceLiquidGlass } from './glass.js?v=23';
 import { audioEngine } from './audio-engine.js?v=23';
-import { createCredoOneController } from './credo-one-sheet.js?v=58';
+import { createCredoOneController } from './credo-one-sheet.js?v=62';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -409,9 +409,9 @@ class CredoApp {
         }
       });
       // Preload core ES view modules silently so dock switching never waits for JS parsing
-      import('./views/explore.js?v=44').catch(() => {});
-      import('./views/prayer.js?v=23').catch(() => {});
-      import('./views/profile.js?v=45').catch(() => {});
+      import('./views/explore.js?v=62').catch(() => {});
+      import('./views/prayer.js?v=62').catch(() => {});
+      import('./views/profile.js?v=62').catch(() => {});
       import('./views/vids.js?v=43').catch(() => {});
     };
     if ('requestIdleCallback' in window) {
@@ -764,7 +764,7 @@ class CredoApp {
     const warmRoute = (navId) => {
       if (!navId) return;
       if (navId === 'feed') {
-        import('./views/feed.js?v=46').catch(() => {});
+        import('./views/feed.js?v=62').catch(() => {});
         if (!this._isFresh('/api/v1/posts?scope=global&limit=6&offset=0', 15_000)) {
           this.api('/api/v1/posts?scope=global&limit=6&offset=0', { ttlMs: 20_000 }).catch(() => {});
         }
@@ -774,7 +774,7 @@ class CredoApp {
           this.api('/api/v1/vids', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'explore') {
-        import('./views/explore.js?v=44').catch(() => {});
+        import('./views/explore.js?v=62').catch(() => {});
         if (!this._isFresh('/api/v1/live', 30_000)) {
           this.api('/api/v1/live', { ttlMs: 30_000 }).catch(() => {});
         }
@@ -782,12 +782,12 @@ class CredoApp {
           this.api('/api/v1/users?limit=50', { ttlMs: 25_000 }).catch(() => {});
         }
       } else if (navId === 'prayer') {
-        import('./views/prayer.js?v=23').catch(() => {});
+        import('./views/prayer.js?v=62').catch(() => {});
         if (!this._isFresh('/api/v1/prayers/intentions?filter=recent', 20_000)) {
           this.api('/api/v1/prayers/intentions?filter=recent', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'profile') {
-        import('./views/profile.js?v=45').catch(() => {});
+        import('./views/profile.js?v=62').catch(() => {});
         if (this.user?.id) {
           const uPath = `/api/v1/posts?author_id=${this.user.id}&limit=24`;
           if (!this._isFresh(uPath, 20_000)) {
@@ -807,7 +807,7 @@ class CredoApp {
       const href = el.getAttribute('href') || '';
       const m = href.match(/^#\/user\/(\d+)/);
       if (m) {
-        import('./views/parishes.js?v=43').catch(() => {});
+        import('./views/parishes.js?v=62').catch(() => {});
         const p1 = `/api/v1/users/${m[1]}`;
         if (!this._isFresh(p1, 25_000)) this.api(p1, { ttlMs: 25_000 }).catch(() => {});
       }
@@ -1038,7 +1038,7 @@ class CredoApp {
             ${u ? this.renderCtoInsignia(u) : ''}
             ${planMeta ? this.renderPlanInsignia(u) : ''}
           </strong>
-          <small class="t-caption" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${this.esc(u ? (u.is_ceo ? 'CEO · Credo' : (this.isCtoUser(u) ? 'CTO · Arquitectura Credo' : (planMeta ? planMeta.name : (d.ranks[u.ecclesiastical_rank] || 'Fiel')))) : 'Entrar a Credo')}</small>
+          <small class="t-caption" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${this.esc(u ? (u.is_ceo ? 'Dirección Administrativa · Credo' : (this.isCtoUser(u) ? 'CTO · Arquitectura Credo' : (planMeta ? planMeta.name : (d.ranks[u.ecclesiastical_rank] || 'Fiel')))) : 'Entrar a Credo')}</small>
         </span>
       `;
       accBtn.onclick = () => {
@@ -1230,15 +1230,15 @@ class CredoApp {
     // Lazy-import ONLY the required view module
     let mod;
     try {
-      if (route === 'feed') mod = await import('./views/feed.js?v=46');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=58');
+      if (route === 'feed') mod = await import('./views/feed.js?v=62');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=62');
       else if (route === 'vids') mod = await import('./views/vids.js?v=43');
-      else if (route === 'explore') mod = await import('./views/explore.js?v=44');
-      else if (route === 'prayer') mod = await import('./views/prayer.js?v=23');
-      else if (route === 'user') mod = await import('./views/parishes.js?v=43');
+      else if (route === 'explore') mod = await import('./views/explore.js?v=62');
+      else if (route === 'prayer') mod = await import('./views/prayer.js?v=62');
+      else if (route === 'user') mod = await import('./views/parishes.js?v=62');
       else if (route === 'settings') mod = await import('./views/settings.js?v=59');
-      else if (route === 'profile') mod = await import('./views/profile.js?v=45');
-      else mod = await import('./views/feed.js?v=46');
+      else if (route === 'profile') mod = await import('./views/profile.js?v=62');
+      else mod = await import('./views/feed.js?v=62');
     } catch (err) {
       root.innerHTML = `<div class="empty-box">Error cargando vista: ${this.esc(err.message)}</div>`;
       return;
@@ -1554,7 +1554,7 @@ class CredoApp {
             <div class="ig-cs-main">
               <div class="ig-cs-meta">
                 <span class="ig-cs-author">${this.esc(author.title_prefix ? `${author.title_prefix} ` : '')}${this.esc(author.full_name || 'Credo')}</span>
-                ${author.is_ceo ? '<span class="rank-tag">CEO</span>' : ''}
+                ${author.is_ceo ? '<span class="rank-tag" title="Dirección Administrativa">DA</span>' : ''}
                 ${this.renderCtoInsignia(author)}
                 ${post.created_at ? `<span class="ig-cs-time">${this.relTime(post.created_at)}</span>` : ''}
               </div>
@@ -1671,7 +1671,7 @@ class CredoApp {
               <div class="ig-cs-main">
                 <div class="ig-cs-meta">
                   <span class="ig-cs-author">${this.esc(dispName)}</span>
-                  ${c.author?.is_ceo ? '<span class="rank-tag">CEO</span>' : ''}
+                  ${c.author?.is_ceo ? '<span class="rank-tag" title="Dirección Administrativa">DA</span>' : ''}
                   ${this.renderCtoInsignia(c.author)}
                   <span class="ig-cs-time">${this.relTime(c.created_at)}</span>
                 </div>
@@ -3023,7 +3023,7 @@ class CredoApp {
         <div class="claim-hero-meta">
           <div class="claim-hero-name">
             <strong>${this.esc(displayTitle)}</strong>
-            ${p.is_ceo ? '<span class="ceo-pill">CEO</span>' : ''}
+            ${p.is_ceo ? '<span class="ceo-pill" title="Dirección Administrativa">DA</span>' : ''}
           </div>
           <small>@${this.esc(p.username || '')}${p.posts_count ? ` · ${p.posts_count} publicaciones listas en tu perfil` : ''}</small>
         </div>

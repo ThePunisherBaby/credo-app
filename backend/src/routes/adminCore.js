@@ -2472,6 +2472,50 @@ router.post('/webhooks/paypal/:id/reprocess', async (req, res) => {
   }
 });
 
+// Whop Webhook Inspector + Runtime Config
+router.get('/webhooks/whop', async (_req, res) => {
+  const { rows } = await pool.query(`SELECT * FROM whop_webhook_events ORDER BY created_at DESC LIMIT 100`);
+  return res.json({ events: rows });
+});
+
+router.post('/webhooks/whop/:id/reprocess', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { rows } = await pool.query('SELECT * FROM whop_webhook_events WHERE id = $1 LIMIT 1', [id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Evento webhook de Whop no encontrado' });
+
+    const credoOne = require('./credoOne');
+    let resultStatus = 200;
+    let resultBody = {};
+    const fakeRes = {
+      status(code) { resultStatus = code; return this; },
+      json(body) { resultBody = body; return this; },
+    };
+    await credoOne.handleWhopWebhook(
+      { body: rows[0].payload_json, headers: rows[0].headers_json || {}, _skipSignatureForAdminReplay: true },
+      fakeRes
+    );
+    await pool.query(
+      `UPDATE whop_webhook_events SET status = $2, error_message = $3, processed_at = NOW() WHERE id = $1`,
+      [id, resultStatus < 400 ? 'processed' : 'error', resultStatus < 400 ? '' : String(resultBody.error || '')]
+    );
+    await writeAdminAudit({ admin: req.admin, action: 'webhook.reprocessed', targetType: 'whop_webhook', targetId: String(id), after: { resultStatus }, ip: getClientIp(req) });
+    return res.json({ ok: resultStatus < 400, status: resultStatus, result: resultBody });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/whop/test', async (_req, res) => {
+  try {
+    const { testWhopConnection, getWhopStatusSnapshot } = require('../services/whop');
+    const result = await testWhopConnection();
+    return res.status(result.ok ? 200 : 400).json({ ...result, snapshot: getWhopStatusSnapshot() });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // Enterprise CRM Pipeline
 router.get('/enterprise-leads', async (_req, res) => {
   const { rows } = await pool.query(
@@ -2624,6 +2668,18 @@ function sanitizeSettingsForClient(raw) {
     enable_dgii: cp.enable_dgii !== false,
     enable_photo_ocr: cp.enable_photo_ocr !== false,
   };
+  const wc = { ...(s.whop_config || {}) };
+  s.whop_config = {
+    enabled: wc.enabled !== false,
+    mode: String(wc.mode || process.env.WHOP_MODE || 'live').toLowerCase() === 'sandbox' ? 'sandbox' : 'live',
+    company_id: wc.company_id || process.env.WHOP_COMPANY_ID || '',
+    has_api_key: Boolean(process.env.WHOP_API_KEY || wc.api_key),
+    api_key_via_env: Boolean(process.env.WHOP_API_KEY),
+    has_webhook_secret: Boolean(process.env.WHOP_WEBHOOK_SECRET || wc.webhook_secret),
+    webhook_secret_via_env: Boolean(process.env.WHOP_WEBHOOK_SECRET),
+    plan_map: wc.plan_map || {},
+    webhook_url: 'https://credoapp.tech/api/webhooks/whop',
+  };
   return s;
 }
 
@@ -2642,6 +2698,7 @@ router.put('/settings', async (req, res) => {
       'pause_live_streams',
       'pause_global_ads',
       'pause_paypal_checkout',
+      'pause_whop_checkout',
       'min_mobile_version',
       'banned_words',
     ];
@@ -2675,6 +2732,34 @@ router.put('/settings', async (req, res) => {
             : cur.enable_photo_ocr !== false,
       };
       await setSetting('cedula_providers', next, req.admin);
+    }
+    if (incoming.whop_config && typeof incoming.whop_config === 'object') {
+      const curW = getAllSettings().whop_config || {};
+      const nextW = {
+        enabled:
+          incoming.whop_config.enabled !== undefined
+            ? Boolean(incoming.whop_config.enabled)
+            : curW.enabled !== false,
+        mode:
+          String(incoming.whop_config.mode || curW.mode || 'live').toLowerCase() === 'sandbox'
+            ? 'sandbox'
+            : 'live',
+        company_id:
+          incoming.whop_config.company_id !== undefined
+            ? String(incoming.whop_config.company_id || '').trim()
+            : curW.company_id || '',
+        api_key: incoming.whop_config.clear_api_key
+          ? ''
+          : String(incoming.whop_config.api_key || '').trim() || curW.api_key || '',
+        webhook_secret: incoming.whop_config.clear_webhook_secret
+          ? ''
+          : String(incoming.whop_config.webhook_secret || '').trim() || curW.webhook_secret || '',
+        plan_map:
+          incoming.whop_config.plan_map && typeof incoming.whop_config.plan_map === 'object'
+            ? incoming.whop_config.plan_map
+            : curW.plan_map || {},
+      };
+      await setSetting('whop_config', nextW, req.admin);
     }
     apiCache.invalidate('posts:');
     const afterSafe = sanitizeSettingsForClient(getAllSettings());

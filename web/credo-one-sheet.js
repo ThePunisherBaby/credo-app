@@ -192,6 +192,13 @@ export function createCredoOneController(app) {
       subscriptions_ready: false,
       sdk_v6_url: 'https://www.paypal.com/web-sdk/v6/core',
     },
+    whop: {
+      mode: 'live',
+      configured: false,
+      checkout_ready: false,
+      company_id: '',
+      webhook_ready: false,
+    },
     enterpriseWhatsapp: '18095550199',
     enterpriseSuccess: null,
     activatedSub: null,
@@ -346,6 +353,7 @@ export function createCredoOneController(app) {
       }
       if (data.kernel?.integrity_seal) state.kernelSeal = data.kernel.integrity_seal;
       if (data.paypal) state.paypal = { ...state.paypal, ...data.paypal };
+      if (data.whop) state.whop = { ...state.whop, ...data.whop };
       if (data.enterprise_whatsapp) state.enterpriseWhatsapp = data.enterprise_whatsapp;
       state.loadedRemote = true;
     } catch {
@@ -405,9 +413,11 @@ export function createCredoOneController(app) {
     const isOrderReturn = params.get('paypal_return') === '1';
     const isSubReturn = params.get('paypal_sub_return') === '1';
     const isCampaignReturn = params.get('paypal_campaign_return') === '1';
+    const isWhopReturn = params.get('whop_return') === '1';
+    const isWhopCampaignReturn = params.get('whop_campaign_return') === '1';
     const isCancel = params.get('paypal_cancel') === '1' || params.get('paypal_campaign_cancel') === '1';
 
-    if (!isOrderReturn && !isSubReturn && !isCampaignReturn && !isCancel) return;
+    if (!isOrderReturn && !isSubReturn && !isCampaignReturn && !isWhopReturn && !isWhopCampaignReturn && !isCancel) return;
 
     const cleanUrl = `${window.location.pathname}${window.location.hash || '#/feed'}`;
     try {
@@ -422,6 +432,71 @@ export function createCredoOneController(app) {
 
     if (!app.token) {
       app.toast('Inicia sesión para completar la activación de tu pago PayPal.');
+      return;
+    }
+
+    if (isWhopCampaignReturn) {
+      const campId = Number(params.get('campaign_id') || 0);
+      const orgId = Number(params.get('org_id') || 0);
+      const whopPayId = params.get('payment') || params.get('payment_id') || params.get('receipt_id') || '';
+      const whopStatus = String(params.get('status') || '').toLowerCase();
+      if (whopStatus && whopStatus !== 'succeeded' && whopStatus !== 'paid' && whopStatus !== 'completed') {
+        app.toast('El pago en Whop no se completó. Puedes intentarlo nuevamente.');
+        return;
+      }
+      if (campId && whopPayId) {
+        try {
+          app.toast('Confirmando pago de tu campaña en Whop…');
+          await app.api(`/api/v1/studio/campaigns/${campId}/whop-confirm`, {
+            method: 'POST',
+            body: { org_id: orgId || undefined, payment_id: whopPayId },
+          });
+          app.toast('¡Pago confirmado con Whop! Tu campaña ya está activa en el feed.');
+        } catch (err) {
+          app.toast(err?.message || 'Pago recibido en Whop; sincronizando campaña…');
+        }
+      } else {
+        app.toast('Pago procesado en Whop. Actualizando estado de tu campaña…');
+      }
+      if (location.hash.startsWith('#/studio')) app.navigate?.();
+      else location.hash = '#/studio/campaigns';
+      return;
+    }
+
+    if (isWhopReturn) {
+      await refreshPlans();
+      const pending = readPendingReturnMeta() || {};
+      const sku = params.get('plan_sku') || pending.plan_sku;
+      const cycle = params.get('billing_cycle') || pending.billing_cycle || 'monthly';
+      const orgName = params.get('org_name') || pending.organization_name || '';
+      const plan = state.plans.find((p) => p.sku === sku) || state.plans[0];
+      const whopPayId = params.get('payment') || params.get('payment_id') || params.get('receipt_id') || '';
+      const whopStatus = String(params.get('status') || '').toLowerCase();
+      if (whopStatus && whopStatus !== 'succeeded' && whopStatus !== 'paid' && whopStatus !== 'completed') {
+        clearPendingReturnMeta();
+        app.toast('El pago en Whop no se completó.');
+        return;
+      }
+      try {
+        if (whopPayId) {
+          app.toast('Verificando tu pago con Whop…');
+          const res = await app.api('/api/v1/credo-one/whop/confirm', {
+            method: 'POST',
+            body: {
+              payment_id: whopPayId,
+              plan_sku: sku,
+              billing_cycle: cycle,
+              organization_name: orgName,
+            },
+          });
+          await finalizeActivationSuccess(plan, res.subscription);
+        } else {
+          await app.refreshSession?.();
+          await finalizeActivationSuccess(plan, null);
+        }
+      } catch (err) {
+        app.toast(err?.message || 'Pago recibido en Whop; si no se refleja al instante, recarga en unos segundos.');
+      }
       return;
     }
 
@@ -623,7 +698,7 @@ export function createCredoOneController(app) {
       </div>
 
       <div class="co-sheet-footer-note">
-        <span>Pagos cifrados con PayPal Web SDK v6 · Precios y cuotas sellados en núcleo compilado F#${state.kernelSeal ? ` (${app.esc(state.kernelSeal.slice(0, 8))})` : ''}.</span>
+        <span>Pagos cifrados con PayPal Web SDK v6 y Whop · Precios y cuotas sellados en núcleo compilado F#${state.kernelSeal ? ` (${app.esc(state.kernelSeal.slice(0, 8))})` : ''}.</span>
       </div>
     `;
   }
@@ -685,10 +760,10 @@ export function createCredoOneController(app) {
           <div class="co-checkout-paybox">
             <div class="co-paybox-head">
               <div>
-                <h2 style="margin:0 0 4px;font-size:1.05rem;font-weight:700;color:#fff">Pago Seguro con PayPal</h2>
-                <p class="co-card-sub" style="margin:0">PayPal, Tarjeta de Débito/Crédito, Pay Later y Wallets digitales.</p>
+                <h2 style="margin:0 0 4px;font-size:1.05rem;font-weight:700;color:#fff">Pago Seguro · PayPal y Whop</h2>
+                <p class="co-card-sub" style="margin:0">PayPal, Tarjeta de Débito/Crédito, Apple Pay, Google Pay y Whop.</p>
               </div>
-              <span id="coSdkBadge" class="co-sdk-pill">Inicializando…</span>
+              <span id="coSdkBadge" class="co-sdk-pill">${state.whop.checkout_ready && !state.paypal.client_id ? 'Whop Live' : 'Inicializando…'}</span>
             </div>
 
             ${canRecur ? `
@@ -703,10 +778,10 @@ export function createCredoOneController(app) {
                 <p>Inicia sesión o crea tu cuenta en Credo para vincular tu plan y desbloquear Credo One al instante.</p>
                 <button type="button" class="co-cta-btn co-cta-sapphire" id="coCheckoutLoginBtn">Iniciar sesión en Credo</button>
               </div>
-            ` : !state.paypal.client_id ? `
+            ` : (!state.paypal.client_id && !state.whop.checkout_ready) ? `
               <div class="co-paypal-pending" style="margin-top:14px">
-                <strong>Integración PayPal lista para activación de credenciales</strong>
-                <p>El servidor aún no tiene configurado <code>PAYPAL_CLIENT_ID</code> en este entorno (${app.esc(state.paypal.mode)}).</p>
+                <strong>Pasarelas de pago listas para activación de credenciales</strong>
+                <p>Configura PayPal o Whop en el servidor para habilitar el checkout inmediato.</p>
               </div>
             ` : `
               <div id="coPayPalMessageSlot" class="co-pp-msg-slot" hidden></div>
@@ -716,7 +791,7 @@ export function createCredoOneController(app) {
                   <span>Guardar método de pago en PayPal Vault (1-clic para próximas renovaciones)</span>
                 </label>
               </div>
-              <div class="credo-legal-box credo-legal-box--dark" style="margin:10px 0 8px">
+              <div class="credo-legal-box credo-legal-box--dark" style="margin:10px 0 10px">
                 <label class="credo-legal-check">
                   <input type="checkbox" id="coCheckoutTerms" />
                   <span>
@@ -727,13 +802,21 @@ export function createCredoOneController(app) {
                 </label>
               </div>
               <div id="coPayPalStatus" class="co-pp-status" hidden></div>
-              <div id="coPayPalButtonsHost" class="co-paypal-host">
-                <div class="co-paypal-loading">Conectando con PayPal Web SDK v6…</div>
-              </div>
-              <div id="coCardFieldsSection" class="co-cardfields-wrap" hidden></div>
-              <button type="button" class="co-cta-btn co-cta-glass" id="coDirectHostedPayBtn" style="margin-top:10px;min-height:40px;font-size:0.8rem">
-                <span>¿No abre la ventana? Pagar directo en PayPal.com ↗</span>
-              </button>
+              ${state.whop.checkout_ready ? `
+                <button type="button" class="co-cta-btn" id="coWhopPayBtn" style="margin-bottom:10px;background:linear-gradient(135deg,#FA4616,#FF6B2C);color:#FFFFFF;border:1px solid rgba(255,107,44,0.45);font-weight:800">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                  <span>Pagar con Whop · ${formatUsd(priceCents)} USD ↗</span>
+                </button>
+              ` : ''}
+              ${state.paypal.client_id ? `
+                <div id="coPayPalButtonsHost" class="co-paypal-host">
+                  <div class="co-paypal-loading">Conectando con PayPal Web SDK v6…</div>
+                </div>
+                <div id="coCardFieldsSection" class="co-cardfields-wrap" hidden></div>
+                <button type="button" class="co-cta-btn co-cta-glass" id="coDirectHostedPayBtn" style="margin-top:10px;min-height:40px;font-size:0.8rem">
+                  <span>¿No abre la ventana? Pagar directo en PayPal.com ↗</span>
+                </button>
+              ` : ''}
               <div id="coPayPalNotice" class="co-pp-notice" hidden></div>
               <div id="coPayPalError" class="co-inline-error" hidden></div>
             `}
@@ -1979,6 +2062,50 @@ export function createCredoOneController(app) {
       state.view = 'billing';
       loadMyBilling();
     });
+
+    // Whop Checkout (Tarjeta, Apple Pay, Google Pay, Crypto via Whop Checkout Configurations)
+    const whopPayBtn = dlg.querySelector('#coWhopPayBtn');
+    if (whopPayBtn && state.selectedPlan && app.user) {
+      whopPayBtn.addEventListener('click', async () => {
+        const plan = state.selectedPlan;
+        const errBox = dlg.querySelector('#coPayPalError');
+        const statusBox = dlg.querySelector('#coPayPalStatus');
+        const orgName = dlg.querySelector('#coOrgName')?.value?.trim() || '';
+
+        if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+        const termsCb = dlg.querySelector('#coCheckoutTerms');
+        if (termsCb && !termsCb.checked) {
+          if (errBox) {
+            errBox.textContent = 'Debes marcar la casilla de Términos y Condiciones y Política de Pagos antes de continuar con Whop.';
+            errBox.hidden = false;
+          }
+          termsCb.focus();
+          return;
+        }
+        if (statusBox) { statusBox.textContent = 'Creando sesión segura en Whop…'; statusBox.hidden = false; }
+        whopPayBtn.disabled = true;
+        try {
+          const res = await app.api('/api/v1/credo-one/whop/checkout', {
+            method: 'POST',
+            body: {
+              plan_sku: plan.sku,
+              billing_cycle: state.cycle,
+              organization_name: orgName,
+              terms_accepted: true,
+            },
+          });
+          if (!res?.purchase_url) {
+            throw new Error('Whop no devolvió la URL de checkout.');
+          }
+          savePendingReturnMeta(plan, state.cycle, orgName, 'whop');
+          window.location.href = res.purchase_url;
+        } catch (err) {
+          if (statusBox) { statusBox.hidden = true; statusBox.textContent = ''; }
+          if (errBox) { errBox.textContent = err?.message || 'No se pudo iniciar el pago con Whop.'; errBox.hidden = false; }
+          whopPayBtn.disabled = false;
+        }
+      });
+    }
 
     // Direct hosted PayPal.com redirect fallback (works even with strict popup/ad-blockers)
     const directPayBtn = dlg.querySelector('#coDirectHostedPayBtn');

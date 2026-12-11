@@ -167,7 +167,7 @@ router.get('/overview', async (_req, res) => {
         phone: u.phone || '',
         ecclesiastical_rank: u.ecclesiastical_rank,
         rank_label: u.is_ceo
-          ? 'CEO · Presbítero'
+          ? 'DA · Presbítero'
           : u.is_cto
             ? 'CTO · Arquitectura'
             : RANK_LABELS_ES[u.ecclesiastical_rank] || u.ecclesiastical_rank,
@@ -357,7 +357,7 @@ router.post('/users/:id/status', async (req, res) => {
       return res.status(404).json({ error: 'Usuario no encontrado.' });
     }
     if ((rows[0].is_ceo || rows[0].is_cto) && nextStatus === 'suspended') {
-      return res.status(400).json({ error: 'Las cuentas ejecutivas CEO y CTO no pueden suspenderse.' });
+      return res.status(400).json({ error: 'Las cuentas de Dirección Administrativa (DA) y CTO no pueden suspenderse.' });
     }
 
     await pool.query(

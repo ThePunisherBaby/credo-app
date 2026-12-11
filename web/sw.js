@@ -1,5 +1,5 @@
-// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v61)
-const SHELL_CACHE = 'credo-shell-v61';
+// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v62)
+const SHELL_CACHE = 'credo-shell-v62';
 const IMG_CACHE = 'credo-img-v2';
 const MAX_IMG_ENTRIES = 160;
 
@@ -7,19 +7,19 @@ const SHELL_ASSETS = [
   '/',
   '/styles.css?v=59',
   '/credo-one.css?v=40',
-  '/app.js?v=61',
-  '/credo-one-sheet.js?v=58',
+  '/app.js?v=62',
+  '/credo-one-sheet.js?v=62',
   '/springs.mjs?v=23',
   '/glass.js?v=23',
   '/audio-engine.js?v=23',
   '/i18n.js?v=23',
-  '/views/feed.js?v=46',
-  '/views/explore.js?v=44',
-  '/views/prayer.js?v=23',
-  '/views/profile.js?v=45',
-  '/views/studio.js?v=58',
+  '/views/feed.js?v=62',
+  '/views/explore.js?v=62',
+  '/views/prayer.js?v=62',
+  '/views/profile.js?v=62',
+  '/views/studio.js?v=62',
   '/views/vids.js?v=43',
-  '/views/parishes.js?v=43',
+  '/views/parishes.js?v=62',
   '/views/settings.js?v=59',
   '/icons/credo-192.png',
   '/icons/art_rosary.jpg',

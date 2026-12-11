@@ -495,7 +495,7 @@ export async function mount({ root, app, signal }) {
       <div class="ig-prof-top${isCto ? ' ig-prof-top--cto' : ''}">
         <div class="ig-prof-username">
           <span>@${app.esc(profile.username || 'credo')}</span>
-          ${profile.is_ceo ? '<span class="rank-tag" style="background:#0A84FF;color:#FFFFFF;font-size:0.68rem">CEO</span>' : ''}
+          ${profile.is_ceo ? '<span class="rank-tag" style="background:#0A84FF;color:#FFFFFF;font-size:0.68rem" title="Dirección Administrativa">DA</span>' : ''}
           ${app.renderCtoInsignia(profile)}
           ${app.renderPlanInsignia(profile)}
         </div>

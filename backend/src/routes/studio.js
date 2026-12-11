@@ -639,6 +639,159 @@ router.post('/campaigns/:id/paypal-capture', requireAuth, requireOrgRole(['owner
   }
 });
 
+// POST /api/v1/studio/campaigns/:id/whop-checkout — Create Whop Checkout for Studio Campaign
+router.post('/campaigns/:id/whop-checkout', requireAuth, requireOrgRole(['owner', 'admin', 'editor'], 'campaign:draft'), async (req, res) => {
+  try {
+    const { getSetting } = require('../services/systemState');
+    const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
+    const { isWhopConfigured, createCheckoutConfiguration, getWhopStatusSnapshot } = require('../services/whop');
+
+    if (getSetting('pause_whop_checkout')?.enabled) {
+      return res.status(503).json({ error: 'Los pagos con Whop están pausados temporalmente por administración.' });
+    }
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Publicidad antes de pagar tu campaña.')) {
+      return;
+    }
+    if (!isWhopConfigured()) {
+      return res.status(503).json({ error: 'Whop aún no está configurado en el servidor.' });
+    }
+
+    const campaignId = Number(req.params.id);
+    const { rows } = await pool.query('SELECT * FROM campaigns WHERE id = $1 AND organization_id = $2', [campaignId, req.org.id]);
+    const camp = rows[0];
+    if (!camp) return res.status(404).json({ error: 'Campaña no encontrada.' });
+    if (camp.payment_status === 'paid' || camp.payment_status === 'comped') {
+      return res.status(409).json({ error: 'Esta campaña ya fue pagada y activada.' });
+    }
+
+    const totalCents = Number(camp.total_budget_cents || 100);
+    const totalUsd = Number((totalCents / 100).toFixed(2));
+    if (totalUsd < MIN_CAMPAIGN_USD || totalUsd > MAX_CAMPAIGN_USD) {
+      return res.status(400).json({ error: 'Monto de campaña fuera de los límites ($1 – $1,000 USD).' });
+    }
+
+    await recordLegalAcceptance({
+      req,
+      userId: req.user.id,
+      email: req.user.email || '',
+      actionType: 'studio_campaign_whop_checkout',
+      metadata: { campaign_id: camp.id, org_id: req.org.id, total_budget_cents: totalCents },
+    });
+
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'credoapp.tech').split(',')[0].trim();
+    const origin = host.includes('localhost') ? `http://${host}` : `https://${host}`;
+    const session = await createCheckoutConfiguration({
+      inlinePlan: {
+        plan_type: 'one_time',
+        amount_cents: totalCents,
+        currency: 'usd',
+        title: `Campaña Credo #${camp.id}: ${String(camp.title || '').slice(0, 65)}`,
+        product_title: 'Credo One Studio · Campaña Patrocinada',
+        product_external_id: 'credo_studio_campaigns',
+        description: `Alcance garantizado: ${Number(camp.impressions_allocated || 0).toLocaleString('en-US')} personas`,
+      },
+      redirectUrl: `${origin}/?whop_campaign_return=1&campaign_id=${camp.id}&org_id=${req.org.id}#/studio/campaigns`,
+      metadata: {
+        source: 'studio_campaign',
+        campaign_id: String(camp.id),
+        org_id: String(req.org.id),
+        user_id: String(req.user.id),
+      },
+    });
+
+    await pool.query('UPDATE campaigns SET whop_checkout_id = $2, updated_at = NOW() WHERE id = $1', [camp.id, session.id]);
+    return res.json({
+      checkout_id: session.id,
+      purchase_url: session.purchase_url,
+      total_usd: totalUsd,
+      reach: camp.impressions_allocated,
+      mode: getWhopStatusSnapshot().mode,
+    });
+  } catch (err) {
+    console.error('[studio/campaigns/whop-checkout]', err);
+    return res.status(500).json({ error: err.message || 'No se pudo iniciar el pago de la campaña en Whop.' });
+  }
+});
+
+// POST /api/v1/studio/campaigns/:id/whop-confirm — Verify Whop payment & activate paid campaign immediately
+router.post('/campaigns/:id/whop-confirm', requireAuth, requireOrgRole(['owner', 'admin', 'editor'], 'campaign:draft'), async (req, res) => {
+  try {
+    const { isWhopConfigured, getPayment, extractWhopPaymentCents } = require('../services/whop');
+    if (!isWhopConfigured()) {
+      return res.status(503).json({ error: 'Whop no está configurado en el servidor.' });
+    }
+    const campaignId = Number(req.params.id);
+    const { rows } = await pool.query('SELECT * FROM campaigns WHERE id = $1 AND organization_id = $2', [campaignId, req.org.id]);
+    const camp = rows[0];
+    if (!camp) return res.status(404).json({ error: 'Campaña no encontrada.' });
+    if (camp.payment_status === 'paid' || camp.payment_status === 'comped') {
+      return res.json({ ok: true, already_paid: true, campaign: camp });
+    }
+
+    const paymentId = String(req.body?.payment_id || '').trim();
+    if (!paymentId) return res.status(400).json({ error: 'payment_id de Whop requerido.' });
+
+    const replayCheck = await pool.query(
+      `SELECT id FROM campaigns WHERE whop_payment_id = $1 AND id <> $2 LIMIT 1`,
+      [paymentId, camp.id]
+    );
+    if (replayCheck.rows.length > 0) {
+      return res.status(409).json({ error: 'Este pago de Whop ya fue acreditado en otra campaña.' });
+    }
+
+    const payment = await getPayment(paymentId);
+    const st = String(payment?.status || payment?.substatus || '').toLowerCase();
+    const isPaid = st === 'succeeded' || st === 'paid' || st === 'completed' || payment?.paid_at;
+    const meta = payment?.metadata || {};
+    if (meta.campaign_id && Number(meta.campaign_id) !== camp.id) {
+      return res.status(403).json({ error: 'Este pago de Whop no corresponde a esta campaña.' });
+    }
+    if (meta.org_id && Number(meta.org_id) !== Number(req.org.id)) {
+      return res.status(403).json({ error: 'Este pago de Whop no corresponde a esta organización.' });
+    }
+
+    const paidCents = extractWhopPaymentCents(payment);
+    if (!isPaid || paidCents < Number(camp.total_budget_cents || 100)) {
+      return res.status(402).json({ error: 'El pago en Whop no fue completado o el monto es insuficiente.' });
+    }
+
+    const needsApproval = req.orgRole === 'editor' && Boolean(req.org.approval_required);
+    const nextStatus = needsApproval ? 'pending_approval' : 'active';
+    const upd = await pool.query(
+      `UPDATE campaigns
+          SET payment_status = 'paid',
+              whop_payment_id = $2,
+              status = $3,
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [camp.id, paymentId, nextStatus]
+    );
+
+    await pool.query(
+      `INSERT INTO billing_transactions (
+         user_id, organization_id, paypal_event_id, paypal_sale_id,
+         plan_sku, amount_cents, currency, status, description
+       ) VALUES ($1,$2,$3,$4,'campaign_reach',$5,'USD','completed',$6)
+       ON CONFLICT (paypal_event_id) DO NOTHING`,
+      [
+        req.user.id,
+        req.org.id,
+        `whop-camp-${paymentId}`,
+        paymentId,
+        paidCents,
+        `Whop · Campaña Publicitaria #${camp.id} · ${camp.title.slice(0, 60)} (${camp.impressions_allocated.toLocaleString('es-DO')} alcance)`,
+      ]
+    );
+
+    apiCache.invalidate('posts:');
+    return res.json({ ok: true, campaign: upd.rows[0] });
+  } catch (err) {
+    console.error('[studio/campaigns/whop-confirm]', err);
+    return res.status(500).json({ error: err.message || 'No se pudo confirmar el pago de la campaña en Whop.' });
+  }
+});
+
 router.patch('/campaigns/:id/toggle', requireAuth, requireOrgRole(['owner', 'admin'], 'campaign:toggle'), async (req, res) => {
   try {
     const campaignId = Number(req.params.id);

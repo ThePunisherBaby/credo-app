@@ -317,6 +317,9 @@ export async function mount({ root, app, signal, params }) {
         </div>
 
         <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--st-border)">
+          <button type="button" class="co-cta-btn" id="campWhopPayBtn" hidden style="min-height:44px;font-size:0.86rem;background:linear-gradient(135deg,#FA4616,#FF6B2C);color:#FFFFFF;border:1px solid rgba(255,107,44,0.45);font-weight:800">
+            <span>Pagar campaña con Whop ($${totalUsd} USD) ↗</span>
+          </button>
           <button type="button" class="co-cta-btn co-cta-glass" id="campDirectRedirectBtn" style="min-height:42px;font-size:0.84rem">
             <span>Abrir pago en ventana directa de PayPal ($${totalUsd} USD) ↗</span>
           </button>
@@ -331,6 +334,7 @@ export async function mount({ root, app, signal, params }) {
     const statusBox = mainEl.querySelector('#campPayStatus');
     const sdkHost = mainEl.querySelector('#campPayPalSdkHost');
     const redirectBtn = mainEl.querySelector('#campDirectRedirectBtn');
+    const whopBtn = mainEl.querySelector('#campWhopPayBtn');
     const confirmBtn = mainEl.querySelector('#campConfirmPaypalBtn');
 
     const setStatus = (msg) => {
@@ -376,9 +380,12 @@ export async function mount({ root, app, signal, params }) {
       app.toast('¡Pago confirmado! Tu campaña ya está activa en el feed.');
     };
 
-    // Mount official PayPal Smart Buttons (PayPal Wallet + Debit/Credit Card)
+    // Mount official PayPal Smart Buttons (PayPal Wallet + Debit/Credit Card) & enable Whop button if ready
     try {
       const plansRes = await app.api('/api/v1/credo-one/plans', { noCache: true });
+      if (whopBtn && plansRes?.whop?.checkout_ready) {
+        whopBtn.hidden = false;
+      }
       const clientId = plansRes?.paypal?.client_id || '';
       const paypal = await ensurePayPalSmartSdk(clientId);
       if (sdkHost) sdkHost.innerHTML = '';
@@ -414,6 +421,33 @@ export async function mount({ root, app, signal, params }) {
       }
       console.warn('[studio/paypal-sdk]', sdkErr?.message || sdkErr);
     }
+
+    whopBtn?.addEventListener('click', async () => {
+      setErr('');
+      const termsCb = mainEl.querySelector('#campPayTerms');
+      if (termsCb && !termsCb.checked) {
+        setErr('Debes aceptar los Términos y Condiciones y la Política de Pagos antes de pagar con Whop.');
+        termsCb.focus();
+        return;
+      }
+      whopBtn.disabled = true;
+      setStatus('Creando sesión segura de pago en Whop…');
+      try {
+        const res = await app.api(`/api/v1/studio/campaigns/${campaign.id}/whop-checkout`, {
+          method: 'POST',
+          body: { org_id: org.id, terms_accepted: true },
+        });
+        if (res?.purchase_url) {
+          window.location.href = res.purchase_url;
+          return;
+        }
+        throw new Error('Whop no devolvió el enlace de pago.');
+      } catch (err) {
+        setStatus('');
+        setErr(err.message || 'No se pudo iniciar el pago de la campaña en Whop.');
+        whopBtn.disabled = false;
+      }
+    });
 
     redirectBtn?.addEventListener('click', async () => {
       setErr('');

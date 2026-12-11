@@ -66,7 +66,7 @@ router.get('/', async (req, res) => {
             OR TRANSLATE(LOWER(COALESCE(u.current_office_title, '')), 'áéíóúüñ', 'aeiouun') LIKE $${idxNorm}
             OR TRANSLATE(LOWER(COALESCE(u.bio, '')), 'áéíóúüñ', 'aeiouun') LIKE $${idxNorm}
             OR (COALESCE(u.is_cto, FALSE) = TRUE AND $${idxCompact} LIKE '%cto%')
-            OR (COALESCE(u.is_ceo, FALSE) = TRUE AND $${idxCompact} LIKE '%ceo%')
+            OR (COALESCE(u.is_ceo, FALSE) = TRUE AND ($${idxCompact} LIKE '%da%' OR $${idxCompact} LIKE '%direccion%'))
           )`
         );
       }

@@ -1213,3 +1213,23 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_encrypted TEXT NOT NULL D
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_backup_hashes TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_used_step BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enrolled_at TIMESTAMPTZ;
+
+-- Whop Payments, Subscriptions & Webhooks Support (Credo One + Credo One Studio)
+ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS whop_plan_id_monthly TEXT NOT NULL DEFAULT '';
+ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS whop_plan_id_annual TEXT NOT NULL DEFAULT '';
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS whop_checkout_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS whop_payment_id TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS whop_webhook_events (
+  id BIGSERIAL PRIMARY KEY,
+  whop_event_id TEXT NOT NULL DEFAULT '',
+  event_type TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'received',
+  error_message TEXT NOT NULL DEFAULT '',
+  headers_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  processed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_whop_webhooks_created ON whop_webhook_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_whop_webhooks_event_id ON whop_webhook_events(whop_event_id);

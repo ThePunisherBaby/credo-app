@@ -206,7 +206,7 @@ export async function mount({ root, app, signal, params }) {
               <div class="entity-main">
                 <div class="entity-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                   <span>${app.esc(u.title_prefix ? `${u.title_prefix} ` : '')}${app.esc(u.full_name)}</span>
-                  ${u.is_ceo ? '<span class="rank-tag" style="background:#0A84FF;color:#FFFFFF">CEO</span>' : ''}
+                  ${u.is_ceo ? '<span class="rank-tag" style="background:#0A84FF;color:#FFFFFF" title="Dirección Administrativa">DA</span>' : ''}
                   ${app.renderCtoInsignia(u)}
                   ${app.renderPlanInsignia(u)}
                 </div>
@@ -279,7 +279,7 @@ export async function mount({ root, app, signal, params }) {
   function getMatchedAccounts() {
     const localHits = filterByQuery(
       usersList,
-      (u) => `${u.full_name || ''} ${u.username || ''} ${u.current_office_title || ''} ${u.bio || ''} ${app.isCtoUser(u) ? 'cto' : ''} ${u.is_ceo ? 'ceo' : ''}`
+      (u) => `${u.full_name || ''} ${u.username || ''} ${u.current_office_title || ''} ${u.bio || ''} ${app.isCtoUser(u) ? 'cto' : ''} ${u.is_ceo ? 'da direccion administrativa' : ''}`
     );
     if (!searchQ) return usersList;
     return remoteUsers ? mergeUniqueById(remoteUsers, localHits) : localHits;

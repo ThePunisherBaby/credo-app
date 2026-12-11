@@ -75,6 +75,8 @@ app.use(
           'https://*.braintree-api.com',
           'https://pay.google.com',
           'https://applepay.cdn-apple.com',
+          'https://whop.com',
+          'https://*.whop.com',
           'https://static.cloudflareinsights.com',
         ],
         styleSrc: [
@@ -132,6 +134,8 @@ app.use(
           'https://*.firebaseapp.com',
           'https://pay.google.com',
           'https://*.cardinalcommerce.com',
+          'https://whop.com',
+          'https://*.whop.com',
         ],
         childSrc: [
           "'self'",
@@ -162,6 +166,10 @@ app.use(
           'https://*.firebaseio.com',
           'wss://*.firebaseio.com',
           'https://pay.google.com',
+          'https://whop.com',
+          'https://*.whop.com',
+          'https://api.whop.com',
+          'https://sandbox-api.whop.com',
           'https://cloudflareinsights.com',
         ],
         formAction: [
@@ -169,6 +177,8 @@ app.use(
           'https://www.paypal.com',
           'https://www.sandbox.paypal.com',
           'https://*.paypal.com',
+          'https://whop.com',
+          'https://*.whop.com',
         ],
         upgradeInsecureRequests: [],
       },
@@ -186,7 +196,7 @@ app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.setHeader(
     'Permissions-Policy',
-    'camera=(self), microphone=(), geolocation=(), interest-cohort=(), payment=(self "https://www.paypal.com" "https://*.paypal.com")'
+    'camera=(self), microphone=(), geolocation=(), interest-cohort=(), payment=(self "https://www.paypal.com" "https://*.paypal.com" "https://whop.com" "https://*.whop.com")'
   );
   if (req.path.startsWith('/_qvault-') || req.path.startsWith('/api/admin')) {
     res.setHeader('X-Frame-Options', 'DENY');
@@ -244,7 +254,16 @@ app.use(
   ],
   largeMediaJsonParser
 );
-app.use(express.json({ limit: '512kb' }));
+app.use(
+  express.json({
+    limit: '512kb',
+    verify: (req, _res, buf) => {
+      if (buf && buf.length) {
+        req.rawBody = buf.toString('utf8');
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 app.use(sanitizeInputMiddleware);
 
@@ -283,6 +302,8 @@ const globalApiLimiter = rateLimit({
     req.path === '/health' ||
     req.path.startsWith('/api/webhooks/paypal') ||
     req.path.startsWith('/api/v1/webhooks/paypal') ||
+    req.path.startsWith('/api/webhooks/whop') ||
+    req.path.startsWith('/api/v1/webhooks/whop') ||
     req.path.startsWith('/api/admin/telemetry/stream'),
   message: { error: 'Límite de peticiones por minuto excedido. Espera unos segundos.' },
 });
@@ -325,6 +346,8 @@ app.use('/api/campaigns', campaignsTelemetryRoutes);
 app.use('/api/v1/campaigns', campaignsTelemetryRoutes);
 app.post('/api/webhooks/paypal', credoOneRoutes.handlePayPalWebhook);
 app.post('/api/v1/webhooks/paypal', credoOneRoutes.handlePayPalWebhook);
+app.post('/api/webhooks/whop', credoOneRoutes.handleWhopWebhook);
+app.post('/api/v1/webhooks/whop', credoOneRoutes.handleWhopWebhook);
 
 // Credo Official Video Reels endpoint (internal clergy/church videos only — zero external EWTN/Vatican feeds)
 app.get(['/api/v1/vids', '/api/v1/reels'], optionalAuth, async (_req, res) => {

@@ -274,7 +274,7 @@ export async function mount({ root, app, signal }) {
       ${canManageAudio ? `
         <div class="card">
           <div class="section-bar" style="margin-top:0">
-            <h3 class="t-title-3">Estudio CEO · Audio de Oración</h3>
+            <h3 class="t-title-3">Estudio DA · Audio de Oración</h3>
           </div>
           <p class="t-footnote" style="margin-bottom:12px">Sube grabaciones del Rosario o música contemplativa en MP3.</p>
           <form id="rosaryUploadForm" style="display:flex;flex-direction:column;gap:10px">

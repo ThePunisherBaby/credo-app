@@ -27,6 +27,16 @@ const {
   cancelPayPalSubscription,
   verifyWebhookSignature,
 } = require('../services/paypal');
+const {
+  isWhopConfigured,
+  getWhopStatusSnapshot,
+  resolveMappedWhopPlanId,
+  createCheckoutConfiguration: createWhopCheckoutConfig,
+  getPayment: getWhopPayment,
+  cancelMembership: cancelWhopMembership,
+  extractWhopPaymentCents,
+  verifyWhopWebhookSignature,
+} = require('../services/whop');
 const { apiCache } = require('../utils/fastCache');
 const fsharpKernel = require('../services/fsharpKernel');
 
@@ -56,7 +66,11 @@ async function supersedePreviousAudienceSubscriptions(userId, audience, keepPayp
     for (const prev of prevSubs) {
       await pool.query(`UPDATE subscriptions SET status = 'cancelled', updated_at = NOW() WHERE id = $1`, [prev.id]);
       const ppId = String(prev.paypal_subscription_id || '');
-      if (ppId && !ppId.startsWith('ORD-') && !ppId.startsWith('MANUAL-') && !ppId.startsWith('ENT-LEAD-') && isPayPalConfigured()) {
+      if (ppId.startsWith('WHOP-mem_') && isWhopConfigured()) {
+        cancelWhopMembership(ppId.slice(5)).catch((e) =>
+          console.warn('[credo-one/supersede] Whop cancel skipped:', e.message)
+        );
+      } else if (ppId && !ppId.startsWith('ORD-') && !ppId.startsWith('WHOP-') && !ppId.startsWith('MANUAL-') && !ppId.startsWith('ENT-LEAD-') && isPayPalConfigured()) {
         cancelPayPalSubscription(ppId, 'Reemplazada automáticamente por cambio de plan Credo One').catch((e) =>
           console.warn('[credo-one/supersede] PayPal cancel skipped:', e.message)
         );
@@ -77,6 +91,8 @@ async function activateCapturedOrder({
   organizationName = '',
   paymentMethodLabel = 'PayPal SDK v6',
   vaultTokenId = '',
+  subKeyOverride = '',
+  eventKeyOverride = '',
   req = null,
 }) {
   // Immutable F# 8 PricingKernel verification (blocks any tampered / underpaid amount)
@@ -88,17 +104,19 @@ async function activateCapturedOrder({
     throw err;
   }
 
+  const eventKey = String(eventKeyOverride || `order-${orderId}`);
+
   // Idempotent check — return existing activation cleanly if already applied
   const dupCheck = await pool.query(
     `SELECT bt.id, bt.subscription_id, bt.user_id
        FROM billing_transactions bt
       WHERE bt.paypal_event_id = $1
       LIMIT 1`,
-    [`order-${orderId}`]
+    [eventKey]
   );
   if (dupCheck.rows.length > 0) {
     if (Number(dupCheck.rows[0].user_id) !== Number(user.id)) {
-      const err = new Error('Esta orden de PayPal ya pertenece a otra cuenta.');
+      const err = new Error('Esta orden de pago ya pertenece a otra cuenta.');
       err.httpStatus = 403;
       err.code = 'ORDER_ALREADY_CLAIMED';
       throw err;
@@ -128,7 +146,7 @@ async function activateCapturedOrder({
   }
 
   const periodEnd = new Date(Date.now() + (safeCycle === 'annual' ? 365 : 30) * 86400 * 1000);
-  const subKey = `ORD-${orderId}`;
+  const subKey = String(subKeyOverride || `ORD-${orderId}`);
   await supersedePreviousAudienceSubscriptions(user.id, kernelPlan.audience, subKey);
 
   const { rows: subRows } = await pool.query(
@@ -164,7 +182,7 @@ async function activateCapturedOrder({
       subRows[0].id,
       user.id,
       org ? org.id : null,
-      `order-${orderId}`,
+      eventKey,
       String(captureId || orderId),
       kernelPlan.sku,
       verifiedCents,
@@ -209,7 +227,7 @@ router.get('/plans', optionalAuth, async (req, res) => {
   try {
     const kernel = fsharpKernel.getKernelCatalog();
     const { rows: dbPlans } = await pool.query(
-      `SELECT sku, paypal_plan_id_monthly, paypal_plan_id_annual FROM subscription_plans`
+      `SELECT sku, paypal_plan_id_monthly, paypal_plan_id_annual, whop_plan_id_monthly, whop_plan_id_annual FROM subscription_plans`
     );
     const ppMap = new Map(dbPlans.map((r) => [r.sku, r]));
     // Authoritative prices, quotas, and limits come directly from the immutable F# kernel
@@ -217,6 +235,8 @@ router.get('/plans', optionalAuth, async (req, res) => {
       ...kp,
       paypal_plan_id_monthly: ppMap.get(kp.sku)?.paypal_plan_id_monthly || '',
       paypal_plan_id_annual: ppMap.get(kp.sku)?.paypal_plan_id_annual || '',
+      whop_plan_id_monthly: resolveMappedWhopPlanId(kp.sku, 'monthly', ppMap.get(kp.sku)),
+      whop_plan_id_annual: resolveMappedWhopPlanId(kp.sku, 'annual', ppMap.get(kp.sku)),
     }));
 
     let activeSubscriptions = [];
@@ -241,6 +261,7 @@ router.get('/plans', optionalAuth, async (req, res) => {
       .every((p) => Boolean(p.paypal_plan_id_monthly && p.paypal_plan_id_annual));
 
     const ppSnap = getPayPalStatusSnapshot();
+    const whopSnap = getWhopStatusSnapshot();
 
     return res.json({
       kernel: {
@@ -262,6 +283,7 @@ router.get('/plans', optionalAuth, async (req, res) => {
         webhook_ready: ppSnap.webhook_ready,
         sdk_v6_url: ppSnap.sdk_v6_url,
       },
+      whop: whopSnap,
       enterprise_whatsapp: ENTERPRISE_WHATSAPP_NUMBER,
       active_subscriptions: activeSubscriptions,
     });
@@ -939,9 +961,18 @@ router.post('/subscriptions/cancel', requireAuth, async (req, res) => {
     }
     const sub = rows[0];
 
-    if (sub.paypal_subscription_id && String(sub.paypal_subscription_id).startsWith('I-') && isPayPalConfigured()) {
+    const subRef = String(sub.paypal_subscription_id || '');
+    if (subRef.startsWith('WHOP-mem_') && isWhopConfigured()) {
       try {
-        await cancelPayPalSubscription(sub.paypal_subscription_id, String(reason).slice(0, 127));
+        await cancelWhopMembership(subRef.slice(5));
+      } catch (whopCancelErr) {
+        if (whopCancelErr?.status !== 404 && whopCancelErr?.status !== 422) {
+          console.warn('[credo-one/cancel] Whop remote cancel warning:', whopCancelErr.message);
+        }
+      }
+    } else if (subRef.startsWith('I-') && isPayPalConfigured()) {
+      try {
+        await cancelPayPalSubscription(subRef, String(reason).slice(0, 127));
       } catch (ppCancelErr) {
         // Tolerate 404/422 if PayPal already marked the subscription cancelled/expired
         if (ppCancelErr?.status !== 404 && ppCancelErr?.status !== 422) {
@@ -1429,5 +1460,444 @@ async function handlePayPalWebhook(req, res) {
   }
 }
 
+// ============================================================================
+// WHOP CHECKOUT, SERVER-SIDE VERIFICATION & STANDARD WEBHOOKS
+// ============================================================================
+
+// POST /api/v1/credo-one/whop/checkout — Creates a Whop Checkout Configuration for Credo One
+router.post('/whop/checkout', requireAuth, async (req, res) => {
+  try {
+    const { getSetting } = require('../services/systemState');
+    const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
+    if (getSetting('pause_whop_checkout')?.enabled) {
+      return res.status(503).json({ error: 'Los pagos con Whop están pausados temporalmente por administración.' });
+    }
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos antes de pagar con Whop.')) {
+      return;
+    }
+    if (!isWhopConfigured()) {
+      return res.status(503).json({
+        error: 'Whop aún no tiene configuradas sus credenciales (WHOP_API_KEY / WHOP_COMPANY_ID).',
+      });
+    }
+
+    const { plan_sku, billing_cycle = 'monthly', organization_name = '' } = req.body || {};
+    const safeCycle = billing_cycle === 'annual' ? 'annual' : 'monthly';
+    const kernelPlan = fsharpKernel.getKernelPlan(plan_sku);
+    if (!kernelPlan || kernelPlan.is_enterprise) {
+      return res.status(400).json({ error: 'Plan Credo One no válido para pago en línea.' });
+    }
+
+    await recordLegalAcceptance({
+      req,
+      userId: req.user.id,
+      email: req.user.email || '',
+      actionType: 'credo_one_whop_checkout',
+      metadata: { plan_sku: kernelPlan.sku, billing_cycle: safeCycle },
+    });
+
+    const { rows: dbPlanRows } = await pool.query(
+      `SELECT sku, whop_plan_id_monthly, whop_plan_id_annual FROM subscription_plans WHERE sku = $1 LIMIT 1`,
+      [kernelPlan.sku]
+    );
+    const mappedPlanId = resolveMappedWhopPlanId(kernelPlan.sku, safeCycle, dbPlanRows[0] || null);
+    const expectedCents = safeCycle === 'annual' ? kernelPlan.price_annual_cents : kernelPlan.price_monthly_cents;
+    const origin = resolveOrigin(req);
+    const qs = new URLSearchParams({
+      whop_return: '1',
+      plan_sku: kernelPlan.sku,
+      billing_cycle: safeCycle,
+      ...(organization_name ? { org_name: String(organization_name).slice(0, 80) } : {}),
+    }).toString();
+
+    const session = await createWhopCheckoutConfig({
+      planId: mappedPlanId || '',
+      inlinePlan: mappedPlanId
+        ? null
+        : {
+            plan_type: 'renewal',
+            amount_cents: expectedCents,
+            currency: 'usd',
+            billing_period: safeCycle === 'annual' ? 365 : 30,
+            title: `${kernelPlan.display_name} (${safeCycle === 'annual' ? 'Anual' : 'Mensual'})`,
+            product_title: kernelPlan.display_name,
+            product_external_id: `credo_${kernelPlan.sku}`,
+            description: kernelPlan.subtitle || 'Suscripción Credo One',
+          },
+      redirectUrl: `${origin}/?${qs}#/feed`,
+      metadata: {
+        source: 'credo_one',
+        user_id: String(req.user.id),
+        plan_sku: kernelPlan.sku,
+        billing_cycle: safeCycle,
+        organization_name: String(organization_name || '').slice(0, 80),
+      },
+    });
+
+    return res.status(201).json({
+      checkout_id: session.id,
+      purchase_url: session.purchase_url,
+      plan_id: session.plan_id,
+      amount_cents: expectedCents,
+      mode: getWhopStatusSnapshot().mode,
+    });
+  } catch (err) {
+    console.error('[credo-one/whop/checkout]', err);
+    return res.status(err.status && err.status < 500 ? err.status : 500).json({
+      error: err.message || 'No se pudo iniciar la sesión de pago en Whop.',
+    });
+  }
+});
+
+// POST /api/v1/credo-one/whop/confirm — Verifies Whop payment directly via Whop API & activates plan immediately
+router.post('/whop/confirm', requireAuth, async (req, res) => {
+  try {
+    if (!isWhopConfigured()) {
+      return res.status(503).json({ error: 'Whop no está configurado en el servidor.' });
+    }
+    const { payment_id, plan_sku, billing_cycle = 'monthly', organization_name = '' } = req.body || {};
+    const cleanPayId = String(payment_id || '').trim();
+    if (!cleanPayId) {
+      return res.status(400).json({ error: 'Se requiere payment_id de Whop para verificar el pago.' });
+    }
+
+    const payment = await getWhopPayment(cleanPayId);
+    const st = String(payment?.status || payment?.substatus || '').toLowerCase();
+    const isPaid = st === 'succeeded' || st === 'paid' || st === 'completed' || payment?.paid_at;
+    if (!isPaid) {
+      return res.status(402).json({
+        error: `El pago en Whop aún no figura completado (estado: ${st || 'pendiente'}).`,
+      });
+    }
+
+    const meta = payment?.metadata || {};
+    if (meta.user_id && Number(meta.user_id) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'Este pago de Whop pertenece a otra cuenta de Credo.' });
+    }
+
+    const resolvedSku = String(meta.plan_sku || plan_sku || '').trim();
+    const resolvedCycle = (meta.billing_cycle || billing_cycle) === 'annual' ? 'annual' : 'monthly';
+    const kernelPlan = fsharpKernel.getKernelPlan(resolvedSku);
+    if (!kernelPlan || kernelPlan.is_enterprise) {
+      return res.status(400).json({ error: 'No se pudo identificar el plan Credo One asociado al pago Whop.' });
+    }
+
+    const verifiedCents = extractWhopPaymentCents(payment);
+    const membershipId = String(payment?.membership?.id || payment?.membership_id || '').trim();
+    const subKey = membershipId ? `WHOP-${membershipId}` : `WHOP-${cleanPayId}`;
+    const snap = getWhopStatusSnapshot();
+
+    const result = await activateCapturedOrder({
+      user: req.user,
+      kernelPlan,
+      safeCycle: resolvedCycle,
+      orderId: cleanPayId,
+      captureId: cleanPayId,
+      verifiedCents,
+      organizationName: String(meta.organization_name || organization_name || ''),
+      paymentMethodLabel: snap.mode === 'sandbox' ? 'Whop Sandbox (Prueba)' : 'Whop Checkout',
+      subKeyOverride: subKey,
+      eventKeyOverride: `whop-pay-${cleanPayId}`,
+      req,
+    });
+
+    return res.status(201).json(result);
+  } catch (err) {
+    console.error('[credo-one/whop/confirm]', err);
+    return res.status(err.httpStatus || 500).json({ error: err.message || 'No se pudo confirmar tu pago con Whop.' });
+  }
+});
+
+// ============================================================================
+// SECURE WHOP STANDARD WEBHOOK HANDLER (/api/webhooks/whop)
+// ============================================================================
+async function handleWhopWebhook(req, res) {
+  let webhookLogId = null;
+  try {
+    const event = req.body;
+    const eventType = String(event?.type || event?.action || '').toLowerCase();
+    const eventId = String(event?.id || req.headers?.['webhook-id'] || '');
+    if (!event || !eventType) {
+      return res.status(400).json({ error: 'Invalid Whop webhook payload' });
+    }
+
+    if (!req._skipSignatureForAdminReplay) {
+      const logIns = await pool
+        .query(
+          `INSERT INTO whop_webhook_events (whop_event_id, event_type, status, headers_json, payload_json)
+           VALUES ($1, $2, 'received', $3::jsonb, $4::jsonb)
+           RETURNING id`,
+          [eventId, eventType, JSON.stringify(req.headers || {}), JSON.stringify(event)]
+        )
+        .catch(() => ({ rows: [] }));
+      webhookLogId = logIns.rows[0]?.id || null;
+
+      const rawBody = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(event);
+      const verification = verifyWhopWebhookSignature({ rawBody, headers: req.headers || {} });
+      if (!verification.verified) {
+        console.warn('[whop-webhook] Signature rejected:', verification.reason);
+        if (webhookLogId) {
+          await pool
+            .query(
+              `UPDATE whop_webhook_events SET status = 'invalid_signature', error_message = $2, processed_at = NOW() WHERE id = $1`,
+              [webhookLogId, String(verification.reason || 'invalid_signature').slice(0, 240)]
+            )
+            .catch(() => {});
+        }
+        return res.status(401).json({ error: 'Invalid Whop webhook signature' });
+      }
+    }
+
+    const finishOk = async (payload) => {
+      if (webhookLogId) {
+        await pool
+          .query(`UPDATE whop_webhook_events SET status = 'processed', processed_at = NOW() WHERE id = $1`, [webhookLogId])
+          .catch(() => {});
+      }
+      return res.status(200).json(payload);
+    };
+
+    const data = event.data || {};
+    const meta = data.metadata || {};
+
+    // 1. Payment Succeeded -> Credo One subscription OR Studio Campaign
+    if (eventType === 'payment.succeeded') {
+      const paymentId = String(data.id || eventId || '').trim();
+      const paidCents = extractWhopPaymentCents(data);
+
+      // Branch A: Studio Campaign paid via Whop
+      if (meta.source === 'studio_campaign' && meta.campaign_id) {
+        const campId = Number(meta.campaign_id);
+        const orgId = Number(meta.org_id || 0);
+        const userId = Number(meta.user_id || 0);
+        const { rows: campRows } = await pool.query(
+          `SELECT * FROM campaigns WHERE id = $1 ${orgId ? 'AND organization_id = $2' : ''} LIMIT 1`,
+          orgId ? [campId, orgId] : [campId]
+        );
+        const camp = campRows[0];
+        if (camp && camp.payment_status !== 'paid' && camp.payment_status !== 'comped') {
+          if (paidCents >= Number(camp.total_budget_cents || 100)) {
+            await pool.query(
+              `UPDATE campaigns
+                  SET payment_status = 'paid',
+                      whop_payment_id = $2,
+                      status = CASE WHEN status = 'pending_payment' THEN 'active' ELSE status END,
+                      updated_at = NOW()
+                WHERE id = $1`,
+              [camp.id, paymentId]
+            );
+            await pool.query(
+              `INSERT INTO billing_transactions (
+                 user_id, organization_id, paypal_event_id, paypal_sale_id,
+                 plan_sku, amount_cents, currency, status, description, raw_payload
+               ) VALUES ($1,$2,$3,$4,'campaign_reach',$5,'USD','completed',$6,$7::jsonb)
+               ON CONFLICT (paypal_event_id) DO NOTHING`,
+              [
+                userId || camp.created_by || null,
+                camp.organization_id,
+                `whop-camp-${paymentId}`,
+                paymentId,
+                paidCents,
+                `Whop · Campaña Publicitaria #${camp.id} · ${String(camp.title || '').slice(0, 60)}`,
+                JSON.stringify(event),
+              ]
+            );
+            apiCache.invalidate('posts:');
+          }
+        }
+        return finishOk({ received: true, handled: 'studio_campaign', campaign_id: campId });
+      }
+
+      // Branch B: Credo One Plan (initial payment OR recurring renewal)
+      const membershipId = String(data.membership?.id || data.membership_id || '').trim();
+      let user = null;
+      if (meta.user_id) {
+        const uRes = await pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [Number(meta.user_id)]);
+        user = uRes.rows[0] || null;
+      }
+      if (!user && data.user?.email) {
+        const uRes = await pool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [String(data.user.email)]);
+        user = uRes.rows[0] || null;
+      }
+
+      // Check existing subscription for renewal first
+      if (membershipId) {
+        const existingSubRes = await pool.query(
+          `SELECT s.*, p.display_name, p.monthly_impressions
+             FROM subscriptions s
+             JOIN subscription_plans p ON p.sku = s.plan_sku
+            WHERE s.paypal_subscription_id = $1
+            LIMIT 1`,
+          [`WHOP-${membershipId}`]
+        );
+        if (existingSubRes.rows[0]) {
+          const sub = existingSubRes.rows[0];
+          const txIns = await pool.query(
+            `INSERT INTO billing_transactions (
+               subscription_id, user_id, organization_id, paypal_event_id, paypal_sale_id,
+               plan_sku, amount_cents, currency, status, description, raw_payload
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,'USD','completed',$8,$9::jsonb)
+             ON CONFLICT (paypal_event_id) DO NOTHING
+             RETURNING id`,
+            [
+              sub.id,
+              sub.user_id,
+              sub.organization_id,
+              `whop-pay-${paymentId}`,
+              paymentId,
+              sub.plan_sku,
+              paidCents,
+              `Whop Renovación · ${sub.display_name}`,
+              JSON.stringify(event),
+            ]
+          );
+          if (txIns.rows.length > 0) {
+            const nextEnd = new Date(Date.now() + (sub.billing_cycle === 'annual' ? 365 : 30) * 86400 * 1000);
+            await pool.query(
+              `UPDATE subscriptions
+                  SET status = 'active', impressions_quota = $2, impressions_used = 0,
+                      current_period_start = NOW(), current_period_end = $3, updated_at = NOW()
+                WHERE id = $1`,
+              [sub.id, sub.monthly_impressions, nextEnd.toISOString()]
+            );
+            await reconcileUserEntitlements(sub.user_id);
+            apiCache.invalidate('posts:');
+            apiCache.invalidate('users:');
+          }
+          return finishOk({ received: true, handled: 'whop_renewal' });
+        }
+      }
+
+      // Initial activation via webhook
+      const kernelPlan = meta.plan_sku ? fsharpKernel.getKernelPlan(meta.plan_sku) : null;
+      if (user && kernelPlan && !kernelPlan.is_enterprise) {
+        const safeCycle = meta.billing_cycle === 'annual' ? 'annual' : 'monthly';
+        const subKey = membershipId ? `WHOP-${membershipId}` : `WHOP-${paymentId}`;
+        await activateCapturedOrder({
+          user,
+          kernelPlan,
+          safeCycle,
+          orderId: paymentId,
+          captureId: paymentId,
+          verifiedCents: paidCents,
+          organizationName: String(meta.organization_name || ''),
+          paymentMethodLabel: 'Whop Checkout',
+          subKeyOverride: subKey,
+          eventKeyOverride: `whop-pay-${paymentId}`,
+        });
+        return finishOk({ received: true, handled: 'whop_initial_activation' });
+      }
+
+      return finishOk({ received: true, ignored: true, reason: 'unmatched_payment_metadata' });
+    }
+
+    // 2. Membership became valid -> ensure active
+    if (eventType === 'membership.went_valid' || eventType === 'membership.activated') {
+      const memId = String(data.id || '').trim();
+      if (memId) {
+        const { rows } = await pool.query(
+          `UPDATE subscriptions SET status = 'active', updated_at = NOW()
+            WHERE paypal_subscription_id = $1
+            RETURNING id, user_id`,
+          [`WHOP-${memId}`]
+        );
+        if (rows[0]) {
+          await reconcileUserEntitlements(rows[0].user_id);
+          apiCache.invalidate('posts:');
+          apiCache.invalidate('users:');
+        }
+      }
+      return finishOk({ received: true, event_type: eventType });
+    }
+
+    // 3. Membership invalid/cancelled OR Payment refunded/disputed -> revoke cleanly
+    if (
+      eventType === 'membership.went_invalid' ||
+      eventType === 'membership.deactivated' ||
+      eventType === 'membership.cancelled' ||
+      eventType === 'payment.refunded' ||
+      eventType === 'payment.dispute_created' ||
+      eventType === 'refund.created' ||
+      eventType === 'dispute.created'
+    ) {
+      const isRefund =
+        eventType === 'payment.refunded' ||
+        eventType === 'payment.dispute_created' ||
+        eventType === 'refund.created' ||
+        eventType === 'dispute.created';
+      const memId = String(
+        data.membership?.id || data.membership_id || data.payment?.membership?.id || (isRefund ? '' : data.id) || ''
+      ).trim();
+      const payId = String(
+        isRefund ? data.payment?.id || data.payment_id || data.id || '' : ''
+      ).trim();
+
+      if (payId) {
+        const txRes = await pool.query(
+          `SELECT id, subscription_id, user_id, organization_id
+             FROM billing_transactions
+            WHERE paypal_sale_id = $1 OR paypal_event_id = $2
+            ORDER BY created_at DESC LIMIT 1`,
+          [payId, `whop-pay-${payId}`]
+        );
+        if (txRes.rows[0]) {
+          await pool.query(`UPDATE billing_transactions SET status = 'refunded' WHERE id = $1`, [txRes.rows[0].id]);
+          if (txRes.rows[0].subscription_id) {
+            await pool.query(`UPDATE subscriptions SET status = 'cancelled', updated_at = NOW() WHERE id = $1`, [
+              txRes.rows[0].subscription_id,
+            ]);
+          }
+          if (txRes.rows[0].organization_id) {
+            await pauseOrganizationCampaigns(txRes.rows[0].organization_id, 'refunded');
+          }
+          if (txRes.rows[0].user_id) {
+            await reconcileUserEntitlements(txRes.rows[0].user_id);
+          }
+        }
+        // Also pause any Studio campaign paid by this Whop payment
+        await pool.query(
+          `UPDATE campaigns SET payment_status = 'refunded', status = 'paused', updated_at = NOW()
+            WHERE whop_payment_id = $1`,
+          [payId]
+        );
+      }
+
+      if (memId) {
+        const nextStatus = eventType === 'membership.cancelled' ? 'cancelled' : 'expired';
+        const { rows } = await pool.query(
+          `UPDATE subscriptions SET status = $2, updated_at = NOW()
+            WHERE paypal_subscription_id = $1
+            RETURNING id, user_id, organization_id`,
+          [`WHOP-${memId}`, nextStatus]
+        );
+        if (rows[0]) {
+          if (rows[0].organization_id) {
+            await pauseOrganizationCampaigns(rows[0].organization_id, nextStatus);
+          }
+          await reconcileUserEntitlements(rows[0].user_id);
+        }
+      }
+
+      apiCache.invalidate('posts:');
+      apiCache.invalidate('users:');
+      return finishOk({ received: true, event_type: eventType });
+    }
+
+    return finishOk({ received: true, event_type: eventType, ignored: true });
+  } catch (err) {
+    console.error('[whop-webhook] Error:', err);
+    if (webhookLogId) {
+      await pool
+        .query(
+          `UPDATE whop_webhook_events SET status = 'error', error_message = $2, processed_at = NOW() WHERE id = $1`,
+          [webhookLogId, String(err?.message || 'Webhook processing error').slice(0, 240)]
+        )
+        .catch(() => {});
+    }
+    return res.status(500).json({ error: 'Whop webhook processing error' });
+  }
+}
+
 module.exports = router;
 module.exports.handlePayPalWebhook = handlePayPalWebhook;
+module.exports.handleWhopWebhook = handleWhopWebhook;
