@@ -170,6 +170,7 @@ export async function mount({ root, app, signal }) {
 
   function triggerButtonDopamine(reactBtn) {
     if (!reactBtn) return;
+    app.springs?.springPopElement(reactBtn, 1.24);
     reactBtn.classList.remove('is-dopamine');
     void reactBtn.offsetWidth;
     reactBtn.classList.add('is-dopamine');
@@ -495,6 +496,7 @@ export async function mount({ root, app, signal }) {
           .trim();
         exEl.textContent = full;
         exEl.classList.add('is-expanded');
+        app.springs?.springMorphPanel(exEl, { yOffset: 6 });
       }
       return;
     }
@@ -575,6 +577,7 @@ export async function mount({ root, app, signal }) {
       saveBtn.classList.toggle('is-active', nextSaved);
       saveBtn.setAttribute('aria-pressed', String(nextSaved));
       saveBtn.querySelector('svg')?.setAttribute('fill', nextSaved ? 'currentColor' : 'none');
+      app.springs?.springPopElement(saveBtn, 1.26);
       try {
         const res = await app.api(`/api/v1/posts/${postId}/save`, { method: 'POST' });
         const saved = Boolean(res.saved);
@@ -593,6 +596,7 @@ export async function mount({ root, app, signal }) {
 
     const shareBtn = e.target.closest('[data-share-post]');
     if (shareBtn) {
+      app.springs?.springPopElement(shareBtn, 1.18);
       const url = `${location.origin}/#/feed`;
       try {
         if (navigator.share) await navigator.share({ title: 'Credo', url });

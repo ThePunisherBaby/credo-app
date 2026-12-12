@@ -1,7 +1,7 @@
 // views/studio.js — Credo One Studio (/studio/overview, /campaigns, /team, /billing)
 // Clean Adaptive Light/Dark UI (Zero muddy shadows) · Pay-Per-Campaign Reach ($1 USD = 500 reach, $1–$2,500 USD)
 
-import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=67';
+import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=69';
 
 const REACH_PER_USD = 500;
 const MIN_CAMPAIGN_USD = 1;
@@ -1205,7 +1205,7 @@ export async function mount({ root, app, signal, params }) {
     `;
   }
 
-  function renderStudio() {
+  function renderStudio({ morphDir = 0 } = {}) {
     const org = getActiveOrg();
     if (!org) {
       renderUpgradeGate();
@@ -1281,20 +1281,30 @@ export async function mount({ root, app, signal, params }) {
       </div>
     `;
 
+    const STUDIO_SEC_ORDER = ['overview', 'campaigns', 'team', 'billing'];
+    app.springs?.attachSegSpringPills(root);
+    if (morphDir !== 0) {
+      const modPanel = root.querySelector('.studio-main > :last-child');
+      if (modPanel) app.springs?.springMorphPanel(modPanel, { xOffset: morphDir * 18, yOffset: 10 });
+    }
+
     root.querySelector('#studioOrgSelect')?.addEventListener('change', async (e) => {
       state.activeOrgId = Number(e.target.value);
       state.creatorOpen = false;
       await loadSectionData();
-      renderStudio();
+      renderStudio({ morphDir: 1 });
     });
 
     root.querySelectorAll('[data-studio-sec]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        state.section = btn.dataset.studioSec;
+        const nextSec = btn.dataset.studioSec;
+        const dir =
+          STUDIO_SEC_ORDER.indexOf(nextSec) >= STUDIO_SEC_ORDER.indexOf(state.section) ? 1 : -1;
+        state.section = nextSec;
         state.creatorOpen = false;
         history.replaceState(null, '', `#/studio/${state.section}`);
         await loadSectionData();
-        renderStudio();
+        renderStudio({ morphDir: dir });
       });
     });
 
@@ -1306,13 +1316,13 @@ export async function mount({ root, app, signal, params }) {
       state.section = 'campaigns';
       state.creatorOpen = true;
       if (!state.campaignsData) await loadSectionData();
-      renderStudio();
+      renderStudio({ morphDir: 1 });
     };
     root.querySelector('#studioQuickNewCamp')?.addEventListener('click', openCreator);
     root.querySelector('#openCreatorBtn2')?.addEventListener('click', openCreator);
     root.querySelector('#closeCreatorBtn')?.addEventListener('click', () => {
       state.creatorOpen = false;
-      renderStudio();
+      renderStudio({ morphDir: -1 });
     });
 
     root.querySelectorAll('[data-studio-range]').forEach((btn) => {

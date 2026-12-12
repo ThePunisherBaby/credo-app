@@ -2,7 +2,7 @@
 
 import { audioEngine } from '../audio-engine.js?v=23';
 import { enhanceLiquidGlass } from '../glass.js?v=23';
-import { attachSegSpringPills } from '../springs.mjs?v=23';
+import { attachSegSpringPills, springMorphPanel, springPopElement } from '../springs.mjs?v=69';
 
 const ART_BY_KEY = {
   rosary: '/icons/art_rosary.jpg',
@@ -547,9 +547,17 @@ export async function mount({ root, app, signal }) {
     }
   }
 
+  const PRAYER_TAB_ORDER = ['rosary', 'prayers', 'wall'];
   root.querySelectorAll('#prayerTabs .seg-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
-      activeTab = tab.dataset.ptab;
+      const nextTab = tab.dataset.ptab;
+      const dir =
+        PRAYER_TAB_ORDER.indexOf(nextTab) !== PRAYER_TAB_ORDER.indexOf(activeTab)
+          ? PRAYER_TAB_ORDER.indexOf(nextTab) > PRAYER_TAB_ORDER.indexOf(activeTab)
+            ? 1
+            : -1
+          : 0;
+      activeTab = nextTab;
       root.querySelectorAll('#prayerTabs .seg-tab').forEach((t) => {
         const on = t === tab;
         t.classList.toggle('is-active', on);
@@ -559,6 +567,14 @@ export async function mount({ root, app, signal }) {
       prayersHost.hidden = activeTab !== 'prayers';
       wallHost.hidden = activeTab !== 'wall';
       fabWrap.hidden = activeTab !== 'wall';
+      const visibleHost =
+        activeTab === 'prayers' ? prayersHost : activeTab === 'wall' ? wallHost : rosaryHost;
+      if (dir !== 0) {
+        springMorphPanel(visibleHost, { xOffset: dir * 18, yOffset: 10 });
+      }
+      if (activeTab === 'wall' && !fabWrap.hidden) {
+        springPopElement(fabWrap, 1.08);
+      }
     });
   });
 
@@ -569,6 +585,7 @@ export async function mount({ root, app, signal }) {
       app.openAuthModal();
       return;
     }
+    springPopElement(btn, 1.09);
     filter = btn.dataset.pf;
     root.querySelectorAll('#prayerFilterChips .chip').forEach((c) => c.classList.toggle('is-active', c === btn));
     loadIntentions();
@@ -578,6 +595,7 @@ export async function mount({ root, app, signal }) {
     const btn = e.target.closest('[data-pray-btn]');
     if (!btn) return;
     const id = Number(btn.dataset.prayBtn);
+    springPopElement(btn, 1.26);
     btn.classList.add('is-lit', 'is-pop');
     setTimeout(() => btn.classList.remove('is-pop'), 500);
     try {

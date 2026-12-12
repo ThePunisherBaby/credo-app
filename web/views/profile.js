@@ -566,11 +566,17 @@ export async function mount({ root, app, signal }) {
       } catch {}
     });
 
+    const PROF_TAB_ORDER = ['posts', 'vids', 'saved'];
     root.querySelectorAll('.ig-prof-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        activeTab = tab.dataset.ptab;
+        const nextTab = tab.dataset.ptab;
+        if (nextTab === activeTab) return;
+        const dir = PROF_TAB_ORDER.indexOf(nextTab) > PROF_TAB_ORDER.indexOf(activeTab) ? 1 : -1;
+        activeTab = nextTab;
         root.querySelectorAll('.ig-prof-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+        app.springs?.springPopElement(tab, 1.12);
         renderGrid();
+        app.springs?.springMorphPanel(root.querySelector('#igProfGrid'), { xOffset: dir * 16, yOffset: 10 });
       });
     });
 

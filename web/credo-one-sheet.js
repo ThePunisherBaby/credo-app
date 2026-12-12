@@ -5,8 +5,17 @@
 //   Vaulting 1-click, Presentation Mode Cascade (payment-handler -> popup -> modal -> redirect) & Return Resume,
 //   plus seamless non-top-layer Live Smart Checkout fallback when server secret is awaiting pairing.
 
-import { attachDismissableSheet, attachSegSpringPills } from './springs.mjs?v=23';
-import { mountWhopCheckoutElement } from './whop-elements-helper.js?v=67';
+import {
+  attachDismissableSheet,
+  attachSegSpringPills,
+  animateSpring,
+  springMorphPanel,
+  springPopElement,
+  choreographContainer,
+  syncSheetDepthState,
+  MOTION,
+} from './springs.mjs?v=69';
+import { mountWhopCheckoutElement } from './whop-elements-helper.js?v=69';
 
 // Zero critical prices or quotas hardcoded on the client:
 // All plan prices, quotas, and limits are served exclusively from the compiled F# 8 kernel via /api/v1/credo-one/plans.
@@ -298,6 +307,7 @@ export function createCredoOneController(app) {
     dlg.removeAttribute('data-closing');
     if (backdrop) {
       backdrop.hidden = false;
+      backdrop.style.opacity = '';
       backdrop.classList.add('is-open');
     }
     if (shell) shell.setAttribute('inert', '');
@@ -305,32 +315,45 @@ export function createCredoOneController(app) {
 
     // CRITICAL: Use non-modal dlg.show() (with backdrop + inert + Escape) instead of dlg.showModal().
     // Browser top-layer from showModal() traps PayPal v6/v5 modals, Pay Later calculators, and 3DS overlays
-    // BEHIND the dialog regardless of z-index. With show() at z-index:960, PayPal overlays render unobstructed on top!
+    // BEHIND the dialog regardless of z-index. With show() at z-index:960, PayPal/Whop overlays render unobstructed on top!
     if (!dlg.open) {
       dlg.show();
-      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (!reduceMotion && typeof dlg.animate === 'function') {
-        try {
-          const anim = dlg.animate(
-            [
-              { opacity: 0.96, transform: 'translate3d(0, 28px, 0)' },
-              { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-            ],
-            { duration: 280, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
-          );
-          setTimeout(() => {
-            try { anim.finish(); } catch {}
-          }, 320);
-        } catch {}
-      }
+      syncSheetDepthState();
+      choreographContainer(dlg, { forceVisible: true });
+      const isMobile = window.innerWidth < 720;
+      animateSpring(
+        dlg,
+        isMobile
+          ? (p) => ({
+              opacity: Math.min(1, 0.45 + p * 0.7),
+              transform: `translate3d(0, ${((1 - p) * 100).toFixed(2)}%, 0)`,
+            })
+          : (p) => {
+              const sc = 0.93 + 0.07 * p;
+              const ty = (1 - p) * 42;
+              return {
+                opacity: Math.max(0, Math.min(1, p * 1.18)),
+                transform: `translate3d(0, ${ty.toFixed(2)}px, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`,
+              };
+            },
+        MOTION.appleSheet
+      );
+    } else {
+      syncSheetDepthState();
     }
   }
 
-  function closeSheet() {
+  async function closeSheet() {
     const dlg = getDialog();
     const backdrop = getBackdrop();
     const shell = getAppShell();
-    if (!dlg || !dlg.open) return;
+    if (!dlg || !dlg.open) {
+      syncSheetDepthState();
+      return;
+    }
+    if (dlg.hasAttribute('data-closing')) return;
+    dlg.setAttribute('data-closing', '');
+    syncSheetDepthState();
 
     destroyWhopInstance();
     if (state.sheetCtrl) {
@@ -338,37 +361,46 @@ export function createCredoOneController(app) {
       state.sheetCtrl = null;
     }
 
-    if (backdrop) backdrop.classList.remove('is-open');
+    if (backdrop) {
+      backdrop.style.opacity = '';
+      backdrop.classList.remove('is-open');
+    }
 
     const finish = () => {
       try { dlg.getAnimations?.().forEach((a) => a.cancel()); } catch {}
+      dlg.removeAttribute('data-closing');
       dlg.style.opacity = '';
       dlg.style.transform = '';
       try { dlg.close(); } catch {}
       if (backdrop) backdrop.hidden = true;
       if (shell) shell.removeAttribute('inert');
       document.body.classList.remove('co-sheet-open');
+      syncSheetDepthState();
       if (state.prevFocus && document.contains(state.prevFocus)) {
         try { state.prevFocus.focus({ preventScroll: true }); } catch {}
       }
       state.prevFocus = null;
     };
 
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!reduceMotion && typeof dlg.animate === 'function') {
-      try {
-        const anim = dlg.animate(
-          [
-            { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-            { opacity: 0, transform: 'translate3d(0, 48px, 0)' },
-          ],
-          { duration: 200, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' }
-        );
-        anim.onfinish = finish;
-        setTimeout(() => { if (dlg.open) finish(); }, 260);
-        return;
-      } catch {}
-    }
+    const isMobile = window.innerWidth < 720;
+    await animateSpring(
+      dlg,
+      isMobile
+        ? (p) => ({
+            opacity: Math.max(0, 1 - p * 0.8),
+            transform: `translate3d(0, ${(p * 104).toFixed(2)}%, 0)`,
+          })
+        : (p) => {
+            const sc = 1 - 0.055 * p;
+            const ty = p * 30;
+            return {
+              opacity: Math.max(0, 1 - p),
+              transform: `translate3d(0, ${ty.toFixed(2)}px, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`,
+            };
+          },
+      MOTION.appleSheetClose,
+      { fill: 'forwards' }
+    );
     finish();
   }
 
@@ -738,20 +770,45 @@ export function createCredoOneController(app) {
     `;
   }
 
-  function renderPlansView() {
+  function getPlansHeaderCopy() {
     const isAdsTab = state.audience === 'ads';
-    const visiblePlans = isAdsTab ? [] : state.plans.filter((p) => p.audience === state.audience);
     const activeMeta = app.getPlanMeta?.(app.user) || null;
-    const dynamicSubtitle = isAdsTab
+    const title = isAdsTab ? 'Publicidad' : activeMeta ? activeMeta.name : 'Credo One';
+    const subtitle = isAdsTab
       ? 'Llega a más personas en el feed con el presupuesto que prefieras.'
       : state.audience === 'business'
         ? 'Herramientas y alcance para parroquias, negocios e instituciones.'
         : 'Disfruta Credo sin anuncios, con audio continuo e insignia en tu perfil.';
+    return { isAdsTab, activeMeta, title, subtitle };
+  }
+
+  function renderPlansDynamicBody() {
+    const isAdsTab = state.audience === 'ads';
+    if (isAdsTab) return renderIndependentAdsView();
+    const visiblePlans = state.plans.filter((p) => p.audience === state.audience);
+    return `
+      <div class="co-plans-grid ${state.audience === 'user' ? 'co-grid-2' : 'co-grid-3'}">
+        ${visiblePlans.length > 0
+          ? visiblePlans.map(renderPlanCard).join('')
+          : Array.from({ length: state.audience === 'user' ? 2 : 3 }, () => `
+              <div class="co-card" style="min-height:340px">
+                <div class="skeleton" style="height:22px;width:45%;border-radius:8px;margin-bottom:12px"></div>
+                <div class="skeleton" style="height:36px;width:55%;border-radius:10px;margin-bottom:18px"></div>
+                <div class="skeleton" style="height:14px;width:90%;border-radius:6px;margin-bottom:10px"></div>
+                <div class="skeleton" style="height:14px;width:82%;border-radius:6px;margin-bottom:10px"></div>
+                <div class="skeleton" style="height:14px;width:74%;border-radius:6px"></div>
+              </div>`).join('')}
+      </div>
+    `;
+  }
+
+  function renderPlansView() {
+    const { isAdsTab, activeMeta, title, subtitle } = getPlansHeaderCopy();
 
     return `
       <div class="co-sheet-head">
-        <h1 class="co-sheet-title" id="coSheetTitle">${isAdsTab ? 'Publicidad' : (activeMeta ? app.esc(activeMeta.name) : 'Credo One')}</h1>
-        <p class="co-sheet-subtitle">${dynamicSubtitle}</p>
+        <h1 class="co-sheet-title" id="coSheetTitle">${app.esc(title)}</h1>
+        <p class="co-sheet-subtitle" id="coSheetSubtitle">${subtitle}</p>
         ${activeMeta ? `
           <div class="co-active-sheet-banner">
             ${app.renderPlanInsignia(app.user)}
@@ -769,32 +826,19 @@ export function createCredoOneController(app) {
             <button type="button" role="tab" class="seg-tab${state.audience === 'ads' ? ' is-active' : ''}" aria-selected="${state.audience === 'ads'}" data-co-audience="ads">Publicidad</button>
           </div>
 
-          ${!isAdsTab ? `
-            <div class="co-cycle-switch" role="group" aria-label="Frecuencia">
-              <button type="button" class="co-cycle-btn${state.cycle === 'monthly' ? ' is-active' : ''}" data-co-cycle="monthly">Mensual</button>
-              <button type="button" class="co-cycle-btn${state.cycle === 'annual' ? ' is-active' : ''}" data-co-cycle="annual">
-                <span>Anual</span>
-                <span class="co-save-chip">-17%</span>
-              </button>
-            </div>
-          ` : ''}
+          <div class="co-cycle-switch" id="coCycleSwitch" role="group" aria-label="Frecuencia"${isAdsTab ? ' hidden' : ''}>
+            <button type="button" class="co-cycle-btn${state.cycle === 'monthly' ? ' is-active' : ''}" data-co-cycle="monthly">Mensual</button>
+            <button type="button" class="co-cycle-btn${state.cycle === 'annual' ? ' is-active' : ''}" data-co-cycle="annual">
+              <span>Anual</span>
+              <span class="co-save-chip">-17%</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      ${isAdsTab ? renderIndependentAdsView() : `
-        <div class="co-plans-grid ${state.audience === 'user' ? 'co-grid-2' : 'co-grid-3'}">
-          ${visiblePlans.length > 0
-            ? visiblePlans.map(renderPlanCard).join('')
-            : Array.from({ length: state.audience === 'user' ? 2 : 3 }, () => `
-                <div class="co-card" style="min-height:340px">
-                  <div class="skeleton" style="height:22px;width:45%;border-radius:8px;margin-bottom:12px"></div>
-                  <div class="skeleton" style="height:36px;width:55%;border-radius:10px;margin-bottom:18px"></div>
-                  <div class="skeleton" style="height:14px;width:90%;border-radius:6px;margin-bottom:10px"></div>
-                  <div class="skeleton" style="height:14px;width:82%;border-radius:6px;margin-bottom:10px"></div>
-                  <div class="skeleton" style="height:14px;width:74%;border-radius:6px"></div>
-                </div>`).join('')}
-        </div>
-      `}
+      <div id="coPlansDynamicStage">
+        ${renderPlansDynamicBody()}
+      </div>
     `;
   }
 
@@ -1976,67 +2020,7 @@ export function createCredoOneController(app) {
     }
   }
 
-  function renderSheet() {
-    const dlg = getDialog();
-    if (!dlg) return;
-
-    destroyWhopInstance();
-
-    const bodyHtml =
-      state.view === 'checkout'
-        ? renderCheckoutView()
-        : state.view === 'enterprise'
-          ? renderEnterpriseView()
-          : state.view === 'success'
-            ? renderSuccessView()
-            : state.view === 'billing'
-              ? renderBillingView()
-              : renderPlansView();
-
-    dlg.innerHTML = `
-      <div class="co-sheet-surface">
-        <div class="co-sheet-chrome" id="coDragHandle">
-          <div class="co-drag-pill" aria-hidden="true"></div>
-          <button type="button" class="co-close-circle" id="coCloseBtn" aria-label="Cerrar Credo One">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-        <div class="co-sheet-scroll">
-          ${bodyHtml}
-        </div>
-      </div>
-    `;
-
-    const closeBtnEl = dlg.querySelector('#coCloseBtn');
-    closeBtnEl?.addEventListener('pointerdown', (e) => e.stopPropagation());
-    closeBtnEl?.addEventListener('click', closeSheet);
-
-    // Swipe-down to dismiss on the drag bar
-    if (state.sheetCtrl) {
-      state.sheetCtrl.destroy();
-      state.sheetCtrl = null;
-    }
-    const handle = dlg.querySelector('#coDragHandle');
-    const surface = dlg.querySelector('.co-sheet-surface');
-    if (handle && surface) {
-      state.sheetCtrl = attachDismissableSheet(surface, handle, {
-        threshold: 110,
-        onDismiss: () => closeSheet(),
-      });
-    }
-
-    // Wire Segmented Control (User | Empresas)
-    attachSegSpringPills(dlg);
-    dlg.querySelectorAll('[data-co-audience]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.coAudience;
-        if (next && next !== state.audience) {
-          state.audience = next;
-          renderSheet();
-        }
-      });
-    });
-
+  function bindPlansStageActions(dlg) {
     // Wire Independent Publicidad Calculator inside Credo One Sheet
     const syncAdsCalcDom = () => {
       const b = Math.max(1, Math.min(2500, Math.round(Number(state.adsBudgetUsd) || 25)));
@@ -2070,6 +2054,7 @@ export function createCredoOneController(app) {
 
     dlg.querySelectorAll('[data-co-ad-preset]').forEach((chip) => {
       chip.addEventListener('click', () => {
+        springPopElement(chip, 1.09);
         state.adsBudgetUsd = Number(chip.dataset.coAdPreset) || 25;
         syncAdsCalcDom();
       });
@@ -2106,41 +2091,6 @@ export function createCredoOneController(app) {
       location.hash = '#/studio/campaigns';
     });
 
-    // Wire Billing Cycle Toggle (Mensual | Anual)
-    dlg.querySelectorAll('[data-co-cycle]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.coCycle;
-        if (next && next !== state.cycle) {
-          state.cycle = next;
-          renderSheet();
-        }
-      });
-    });
-
-    // Wire Payment Engine Tabs (Whop | PayPal)
-    dlg.querySelectorAll('[data-co-engine]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.coEngine;
-        if (next && next !== state.paymentEngine) {
-          state.paymentEngine = next;
-          state.mountSeq += 1;
-          renderSheet();
-        }
-      });
-    });
-
-    // Wire Checkout Flow Tabs (Subscription | Direct/Card/Wallets)
-    dlg.querySelectorAll('[data-co-flow]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.coFlow;
-        if (next && next !== state.checkoutFlow) {
-          state.checkoutFlow = next;
-          state.mountSeq += 1;
-          renderSheet();
-        }
-      });
-    });
-
     // Choose Plan -> Embedded Checkout Slide
     dlg.querySelectorAll('[data-choose-plan]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2154,7 +2104,7 @@ export function createCredoOneController(app) {
           state.checkoutFlow = state.paypal.subscriptions_ready ? 'subscription' : 'direct';
         }
         state.view = 'checkout';
-        renderSheet();
+        renderSheet({ morphDir: 1 });
       });
     });
 
@@ -2164,7 +2114,155 @@ export function createCredoOneController(app) {
         state.selectedPlan = state.plans.find((p) => p.sku === 'biz_one_enterprise') || null;
         state.enterpriseSuccess = null;
         state.view = 'enterprise';
-        renderSheet();
+        renderSheet({ morphDir: 1 });
+      });
+    });
+  }
+
+  function updatePlansStageInPlace(dlg, { xDir = 0 } = {}) {
+    const stageEl = dlg.querySelector('#coPlansDynamicStage');
+    if (!stageEl) {
+      renderSheet({ morphDir: xDir });
+      return;
+    }
+    const { isAdsTab, title, subtitle } = getPlansHeaderCopy();
+    const titleEl = dlg.querySelector('#coSheetTitle');
+    const subEl = dlg.querySelector('#coSheetSubtitle');
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) subEl.textContent = subtitle;
+
+    dlg.querySelectorAll('[data-co-audience]').forEach((btn) => {
+      const on = btn.dataset.coAudience === state.audience;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    dlg.querySelectorAll('[data-co-cycle]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.coCycle === state.cycle);
+    });
+
+    const cycleWrap = dlg.querySelector('#coCycleSwitch');
+    if (cycleWrap) {
+      const wasHidden = cycleWrap.hidden;
+      cycleWrap.hidden = isAdsTab;
+      if (wasHidden && !isAdsTab) {
+        attachSegSpringPills(dlg);
+      }
+    }
+
+    stageEl.innerHTML = renderPlansDynamicBody();
+    bindPlansStageActions(dlg);
+    springMorphPanel(stageEl, { xOffset: xDir * 22, yOffset: 10 });
+  }
+
+  function renderSheet({ morphDir = 0 } = {}) {
+    const dlg = getDialog();
+    if (!dlg) return;
+
+    destroyWhopInstance();
+    const backdrop = getBackdrop();
+
+    const bodyHtml =
+      state.view === 'checkout'
+        ? renderCheckoutView()
+        : state.view === 'enterprise'
+          ? renderEnterpriseView()
+          : state.view === 'success'
+            ? renderSuccessView()
+            : state.view === 'billing'
+              ? renderBillingView()
+              : renderPlansView();
+
+    dlg.innerHTML = `
+      <div class="co-sheet-surface">
+        <div class="co-sheet-chrome" id="coDragHandle">
+          <div class="co-drag-pill" aria-hidden="true"></div>
+          <button type="button" class="co-close-circle" id="coCloseBtn" aria-label="Cerrar Credo One">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="co-sheet-scroll">
+          ${bodyHtml}
+        </div>
+      </div>
+    `;
+
+    const closeBtnEl = dlg.querySelector('#coCloseBtn');
+    closeBtnEl?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    closeBtnEl?.addEventListener('click', closeSheet);
+
+    // Swipe-down to dismiss on the drag bar with 1:1 3D spatial background depth interpolation
+    if (state.sheetCtrl) {
+      state.sheetCtrl.destroy();
+      state.sheetCtrl = null;
+    }
+    const handle = dlg.querySelector('#coDragHandle');
+    const surface = dlg.querySelector('.co-sheet-surface');
+    if (handle && surface) {
+      state.sheetCtrl = attachDismissableSheet(surface, handle, {
+        threshold: 110,
+        onDismiss: () => closeSheet(),
+        onProgress: (p) => {
+          if (backdrop) backdrop.style.opacity = String(1 - p);
+          syncSheetDepthState(p);
+        },
+      });
+    }
+
+    // Wire Segmented Controls with continuous Liquid Glass Spring Pills
+    attachSegSpringPills(dlg);
+    if (morphDir !== 0) {
+      const scrollInner = dlg.querySelector('.co-sheet-scroll > *') || dlg.querySelector('.co-sheet-scroll');
+      springMorphPanel(scrollInner, { xOffset: morphDir * 22, yOffset: 10 });
+    }
+
+    const AUD_ORDER = ['user', 'business', 'ads'];
+    dlg.querySelectorAll('[data-co-audience]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.coAudience;
+        if (next && next !== state.audience) {
+          const dir = AUD_ORDER.indexOf(next) >= AUD_ORDER.indexOf(state.audience) ? 1 : -1;
+          state.audience = next;
+          updatePlansStageInPlace(dlg, { xDir: dir });
+        }
+      });
+    });
+
+    // Wire Billing Cycle Toggle (Mensual | Anual) in-place so pill flies smoothly!
+    dlg.querySelectorAll('[data-co-cycle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.coCycle;
+        if (next && next !== state.cycle) {
+          const dir = next === 'annual' ? 1 : -1;
+          state.cycle = next;
+          updatePlansStageInPlace(dlg, { xDir: dir });
+        }
+      });
+    });
+
+    bindPlansStageActions(dlg);
+
+    // Wire Payment Engine Tabs (Whop | PayPal)
+    dlg.querySelectorAll('[data-co-engine]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.coEngine;
+        if (next && next !== state.paymentEngine) {
+          const dir = next === 'paypal' ? 1 : -1;
+          state.paymentEngine = next;
+          state.mountSeq += 1;
+          renderSheet({ morphDir: dir });
+        }
+      });
+    });
+
+    // Wire Checkout Flow Tabs (Subscription | Direct/Card/Wallets)
+    dlg.querySelectorAll('[data-co-flow]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.coFlow;
+        if (next && next !== state.checkoutFlow) {
+          state.checkoutFlow = next;
+          state.mountSeq += 1;
+          renderSheet({ morphDir: 1 });
+        }
       });
     });
 
@@ -2173,7 +2271,7 @@ export function createCredoOneController(app) {
       state.paymentEngine = 'whop';
       state.checkoutFlow = 'subscription';
       state.view = 'checkout';
-      renderSheet();
+      renderSheet({ morphDir: 1 });
     });
 
     // Open Billing & Movements View
@@ -2184,7 +2282,7 @@ export function createCredoOneController(app) {
 
     dlg.querySelector('#coChangePlanBtn')?.addEventListener('click', () => {
       state.view = 'plans';
-      renderSheet();
+      renderSheet({ morphDir: -1 });
     });
 
     dlg.querySelector('#coCancelMySubBtn')?.addEventListener('click', async (ev) => {
@@ -2215,7 +2313,7 @@ export function createCredoOneController(app) {
       state.mountSeq += 1;
       state.view = 'plans';
       state.enterpriseSuccess = null;
-      renderSheet();
+      renderSheet({ morphDir: -1 });
     });
 
     // Checkout Login Gate
@@ -2528,7 +2626,11 @@ export function createCredoOneController(app) {
         await loadMyBilling();
         return;
       }
-      renderSheet();
+      if (state.view === 'plans' && dlg.querySelector('#coPlansDynamicStage')) {
+        updatePlansStageInPlace(dlg, { xDir: 0 });
+      } else {
+        renderSheet({ morphDir: 1 });
+      }
       return;
     }
 

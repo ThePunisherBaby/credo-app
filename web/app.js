@@ -2,10 +2,26 @@
 // STRICTLY mounts ONLY the active route's ES module and DOM into #appView.
 
 import { detectLocale, getDict } from './i18n.js?v=23';
-import { attachDismissableSheet, createSpringPill, attachSpringPress, attachSegSpringPills } from './springs.mjs?v=23';
+import {
+  attachDismissableSheet,
+  createSpringPill,
+  createVerticalSpringPill,
+  attachSpringPress,
+  attachSegSpringPills,
+  animateSpring,
+  animateModalOpen,
+  animateModalClose,
+  attachDialogSpringSwipe,
+  attachGlobalSpringObserver,
+  choreographContainer,
+  springMorphPanel,
+  springPopElement,
+  syncSheetDepthState,
+  MOTION,
+} from './springs.mjs?v=69';
 import { enhanceLiquidGlass } from './glass.js?v=23';
 import { audioEngine } from './audio-engine.js?v=23';
-import { createCredoOneController } from './credo-one-sheet.js?v=68';
+import { createCredoOneController } from './credo-one-sheet.js?v=69';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -59,20 +75,22 @@ function supportsTopLayerExit() {
 }
 
 async function closeTopLayer(dialog) {
-  if (!dialog || !dialog.open) return;
-  if (!supportsTopLayerExit()) {
-    dialog.setAttribute('data-closing', '');
-    const anims = dialog.getAnimations ? dialog.getAnimations({ subtree: true }) : [];
-    if (anims.length > 0) {
-      await Promise.race([
-        Promise.allSettled(anims.map((a) => a.finished)),
-        new Promise((r) => setTimeout(r, 450)),
-      ]);
-    }
-    if (!dialog.hasAttribute('data-closing')) return;
-    dialog.removeAttribute('data-closing');
+  if (!dialog || !dialog.open) {
+    syncSheetDepthState();
+    return;
   }
-  dialog.close();
+  if (dialog.hasAttribute('data-closing')) return;
+  dialog.setAttribute('data-closing', '');
+  // Begin smooth 3D background restore simultaneously as the sheet springs out
+  syncSheetDepthState();
+  try {
+    await animateModalClose(dialog);
+  } catch {}
+  dialog.removeAttribute('data-closing');
+  dialog.style.transform = '';
+  dialog.style.opacity = '';
+  if (dialog.open) dialog.close();
+  syncSheetDepthState();
 }
 
 function wireDialogAccessibility(dialog) {
@@ -120,6 +138,17 @@ class CredoApp {
     this._storyTimer = 0;
     this._sheetCtrl = null;
     this._fullPlayerOpen = false;
+    this.springs = {
+      MOTION,
+      animateSpring,
+      animateModalOpen,
+      animateModalClose,
+      springMorphPanel,
+      springPopElement,
+      choreographContainer,
+      attachSegSpringPills,
+      syncSheetDepthState,
+    };
 
     try {
       this.token = localStorage.getItem('credo-token') || '';
@@ -409,10 +438,10 @@ class CredoApp {
         }
       });
       // Preload core ES view modules silently so dock switching never waits for JS parsing
-      import('./views/explore.js?v=62').catch(() => {});
-      import('./views/prayer.js?v=62').catch(() => {});
-      import('./views/profile.js?v=64').catch(() => {});
-      import('./views/vids.js?v=43').catch(() => {});
+      import('./views/explore.js?v=69').catch(() => {});
+      import('./views/prayer.js?v=69').catch(() => {});
+      import('./views/profile.js?v=69').catch(() => {});
+      import('./views/vids.js?v=69').catch(() => {});
     };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(warm, { timeout: 900 });
@@ -530,11 +559,12 @@ class CredoApp {
       }
     });
 
-    // Liquid Glass functional chrome + 120Hz Apple tactile spring press + predictive 0ms tab prefetch
+    // Liquid Glass functional chrome + 120Hz Apple tactile spring press + global choreography + predictive 0ms tab prefetch
     enhanceLiquidGlass(document.getElementById('mobileDockGlass'), 'lg-dock-refract');
     enhanceLiquidGlass(document.getElementById('miniPlayerGlass'), 'lg-mini-refract');
     enhanceLiquidGlass(document.getElementById('desktopRailGlass'));
     attachSpringPress(document.body);
+    attachGlobalSpringObserver(document.body);
     this.attachAvatarLongPress();
     this.attachInstantNavPrefetch();
 
@@ -553,6 +583,8 @@ class CredoApp {
     window.addEventListener('resize', () => {
       const activeDock = document.querySelector('#mobileNav .dock-btn.is-active');
       if (activeDock && this._dockPill) this._dockPill.moveTo(activeDock, true);
+      const activeRail = document.querySelector('#desktopNav .rail-link.is-active');
+      if (activeRail && this._railPill) this._railPill.moveTo(activeRail, true);
     });
     window.addEventListener('hashchange', () => this.navigate());
     window.addEventListener('keydown', (e) => {
@@ -718,13 +750,16 @@ class CredoApp {
               </div>
             </div>
           `;
-          if (!dlg.open) dlg.showModal();
+          if (!dlg.open) {
+            dlg.showModal();
+            animateModalOpen(dlg, { isBottomSheet: false });
+          }
           this.trackPlatformAd(interAd.id, 'impression');
-          dlg.querySelector('#credoInterClose')?.addEventListener('click', () => dlg.close());
-          dlg.querySelector('#credoInterSkip')?.addEventListener('click', () => dlg.close());
+          dlg.querySelector('#credoInterClose')?.addEventListener('click', () => closeTopLayer(dlg));
+          dlg.querySelector('#credoInterSkip')?.addEventListener('click', () => closeTopLayer(dlg));
           dlg.querySelector('#credoInterCta')?.addEventListener('click', () => {
             this.trackPlatformAd(interAd.id, 'click');
-            dlg.close();
+            closeTopLayer(dlg);
           });
         }
       }
@@ -771,17 +806,17 @@ class CredoApp {
     const warmRoute = (navId) => {
       if (!navId) return;
       if (navId === 'feed') {
-        import('./views/feed.js?v=62').catch(() => {});
+        import('./views/feed.js?v=69').catch(() => {});
         if (!this._isFresh('/api/v1/posts?scope=global&limit=6&offset=0', 15_000)) {
           this.api('/api/v1/posts?scope=global&limit=6&offset=0', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'vids') {
-        import('./views/vids.js?v=43').catch(() => {});
+        import('./views/vids.js?v=69').catch(() => {});
         if (!this._isFresh('/api/v1/vids', 20_000)) {
           this.api('/api/v1/vids', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'explore') {
-        import('./views/explore.js?v=62').catch(() => {});
+        import('./views/explore.js?v=69').catch(() => {});
         if (!this._isFresh('/api/v1/live', 30_000)) {
           this.api('/api/v1/live', { ttlMs: 30_000 }).catch(() => {});
         }
@@ -789,12 +824,12 @@ class CredoApp {
           this.api('/api/v1/users?limit=50', { ttlMs: 25_000 }).catch(() => {});
         }
       } else if (navId === 'prayer') {
-        import('./views/prayer.js?v=62').catch(() => {});
+        import('./views/prayer.js?v=69').catch(() => {});
         if (!this._isFresh('/api/v1/prayers/intentions?filter=recent', 20_000)) {
           this.api('/api/v1/prayers/intentions?filter=recent', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'profile') {
-        import('./views/profile.js?v=64').catch(() => {});
+        import('./views/profile.js?v=69').catch(() => {});
         if (this.user?.id) {
           const uPath = `/api/v1/posts?author_id=${this.user.id}&limit=24`;
           if (!this._isFresh(uPath, 20_000)) {
@@ -814,7 +849,7 @@ class CredoApp {
       const href = el.getAttribute('href') || '';
       const m = href.match(/^#\/user\/(\d+)/);
       if (m) {
-        import('./views/parishes.js?v=62').catch(() => {});
+        import('./views/parishes.js?v=69').catch(() => {});
         const p1 = `/api/v1/users/${m[1]}`;
         if (!this._isFresh(p1, 25_000)) this.api(p1, { ttlMs: 25_000 }).catch(() => {});
       }
@@ -906,26 +941,87 @@ class CredoApp {
         ${name ? `<div class="avatar-lightbox-name">${this.esc(name)}</div>` : ''}
       </div>
     `;
-    const dismiss = () => overlay.remove();
+    let closing = false;
+    const inner = overlay.querySelector('.avatar-lightbox-inner');
+    const dismiss = async () => {
+      if (closing) return;
+      closing = true;
+      await Promise.all([
+        animateSpring(
+          inner,
+          (p) => {
+            const sc = 1 - 0.16 * p;
+            return { opacity: Math.max(0, 1 - p), transform: `scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)` };
+          },
+          MOTION.appleSheetClose,
+          { fill: 'forwards', durationMs: 240 }
+        ),
+        animateSpring(overlay, (p) => ({ opacity: Math.max(0, 1 - p) }), MOTION.appleSheetClose, {
+          fill: 'forwards',
+          durationMs: 240,
+        }),
+      ]);
+      overlay.remove();
+      syncSheetDepthState();
+    };
     overlay.addEventListener('click', dismiss);
     overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') dismiss(); });
     document.body.appendChild(overlay);
+    syncSheetDepthState();
+    animateSpring(
+      inner,
+      (p) => {
+        const sc = 0.74 + 0.26 * p;
+        return { opacity: Math.min(1, p * 1.3), transform: `scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)` };
+      },
+      MOTION.applePop
+    );
   }
 
   renderChrome(immediatePill = false) {
     const d = this.dict();
     const cur = this.parseRoute().tab;
 
-    // Desktop Rail Nav
+    // Desktop Rail Nav with Vertical Sliding Liquid Glass Spring Pill
     const desktopNav = document.getElementById('desktopNav');
     if (desktopNav) {
-      desktopNav.innerHTML = NAV_TABS.map(
-        (t) => `
-        <a href="${t.hash}" class="rail-link${cur === t.id ? ' is-active' : ''}" data-nav="${t.id}">
-          ${t.icon}
-          <span>${this.esc(d.nav[t.id])}</span>
-        </a>`
-      ).join('');
+      desktopNav.classList.add('has-spring-pill');
+      let railIndicator = document.getElementById('railIndicator');
+      if (!railIndicator) {
+        railIndicator = document.createElement('span');
+        railIndicator.id = 'railIndicator';
+        railIndicator.className = 'rail-pill-indicator';
+        railIndicator.setAttribute('aria-hidden', 'true');
+        desktopNav.prepend(railIndicator);
+      }
+      if (!desktopNav.querySelector('.rail-link')) {
+        const railHtml = NAV_TABS.map(
+          (t) => `
+          <a href="${t.hash}" class="rail-link" data-nav="${t.id}">
+            ${t.icon}
+            <span class="rail-label">${this.esc(d.nav[t.id])}</span>
+          </a>`
+        ).join('');
+        desktopNav.insertAdjacentHTML('beforeend', railHtml);
+        this._railPill = createVerticalSpringPill(desktopNav, railIndicator);
+      }
+      let activeRail = null;
+      desktopNav.querySelectorAll('.rail-link').forEach((link) => {
+        const id = link.dataset.nav;
+        const isActive = cur === id;
+        link.classList.toggle('is-active', isActive);
+        link.setAttribute('aria-current', isActive ? 'page' : 'false');
+        const lbl = link.querySelector('.rail-label');
+        if (lbl) lbl.textContent = d.nav[id];
+        if (isActive) activeRail = link;
+      });
+      if (activeRail && this._railPill) {
+        const snapNow = Boolean(immediatePill || !this._railPill.isReady?.());
+        this._railPill.moveTo(activeRail, snapNow);
+        if (!this._railPill.isReady?.()) {
+          requestAnimationFrame(() => this._railPill?.moveTo(activeRail, true));
+        }
+      }
     }
 
     // Mobile Floating Dynamic Island Dock (preserve sliding #dockIndicator for continuous Apple spring flight!)
@@ -1215,7 +1311,11 @@ class CredoApp {
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const shouldSlide = dir !== 0 && !reduceMotion && route !== 'vids' && prevRoute !== 'vids' && route !== 'studio';
 
-    // Capture exiting view layer for crisp GPU-composited directional slide (zero motion blur)
+    if (document.getElementById('credoOneDialog')?.open) {
+      this._credoOne?.close?.();
+    }
+
+    // Capture exiting view layer for crisp GPU-composited directional Apple Spring slide
     if (stage) {
       stage.querySelectorAll('.view-exit-layer').forEach((n) => n.remove());
       if (shouldSlide && root.children.length > 0) {
@@ -1226,7 +1326,7 @@ class CredoApp {
         ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
         ghost.querySelectorAll('iframe, video, audio').forEach((el) => el.remove());
         stage.appendChild(ghost);
-        setTimeout(() => ghost.remove(), 270);
+        setTimeout(() => ghost.remove(), 490);
       }
     }
 
@@ -1240,15 +1340,15 @@ class CredoApp {
     // Lazy-import ONLY the required view module
     let mod;
     try {
-      if (route === 'feed') mod = await import('./views/feed.js?v=62');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=67');
-      else if (route === 'vids') mod = await import('./views/vids.js?v=43');
-      else if (route === 'explore') mod = await import('./views/explore.js?v=62');
-      else if (route === 'prayer') mod = await import('./views/prayer.js?v=62');
-      else if (route === 'user') mod = await import('./views/parishes.js?v=62');
-      else if (route === 'settings') mod = await import('./views/settings.js?v=66');
-      else if (route === 'profile') mod = await import('./views/profile.js?v=64');
-      else mod = await import('./views/feed.js?v=62');
+      if (route === 'feed') mod = await import('./views/feed.js?v=69');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=69');
+      else if (route === 'vids') mod = await import('./views/vids.js?v=69');
+      else if (route === 'explore') mod = await import('./views/explore.js?v=69');
+      else if (route === 'prayer') mod = await import('./views/prayer.js?v=69');
+      else if (route === 'user') mod = await import('./views/parishes.js?v=69');
+      else if (route === 'settings') mod = await import('./views/settings.js?v=69');
+      else if (route === 'profile') mod = await import('./views/profile.js?v=69');
+      else mod = await import('./views/feed.js?v=69');
     } catch (err) {
       root.innerHTML = `<div class="empty-box">Error cargando vista: ${this.esc(err.message)}</div>`;
       return;
@@ -1264,7 +1364,7 @@ class CredoApp {
     clearTimeout(this._viewTransTimer);
     this._viewTransTimer = setTimeout(() => {
       root.classList.remove('view-enter-from-right', 'view-enter-from-left', 'view-enter-subtle');
-    }, 310);
+    }, 540);
 
     try {
       const handle = await mod.mount({ root, app: this, signal: controller.signal, route, params });
@@ -1274,6 +1374,7 @@ class CredoApp {
       }
       this._activeCleanup = handle?.cleanup || null;
       attachSegSpringPills(root);
+      choreographContainer(root);
     } catch (err) {
       if (err?.name !== 'AbortError') {
         root.innerHTML = `<div class="empty-box">Error en vista: ${this.esc(err?.message || String(err))}</div>`;
@@ -1317,6 +1418,7 @@ class CredoApp {
       onDismiss: () => this.closeFullPlayerImmediate(),
       onProgress: (p) => {
         fpBackdrop.style.opacity = String(1 - p);
+        syncSheetDepthState(p);
       },
     });
 
@@ -1383,7 +1485,11 @@ class CredoApp {
       if (!cur || this.liveQueue.length < 2) return;
       const idx = this.liveQueue.findIndex((c) => c.id === cur.id);
       const next = this.liveQueue[(idx + dir + this.liveQueue.length) % this.liveQueue.length];
-      if (next) audioEngine.playChannel(next);
+      if (next) {
+        audioEngine.playChannel(next);
+        springMorphPanel(fpArtFrame, { xOffset: dir * 24, yOffset: 0, scaleFrom: 0.94 });
+        springMorphPanel(fpSheet.querySelector('.fp-info'), { xOffset: dir * 16, yOffset: 0 });
+      }
     };
     document.getElementById('fpPrevStationBtn').onclick = () => stepStation(-1);
     document.getElementById('fpNextStationBtn').onclick = () => stepStation(1);
@@ -1419,6 +1525,15 @@ class CredoApp {
     fpSheet.hidden = false;
     document.body.classList.add('sheet-locked');
     this._fullPlayerOpen = true;
+    syncSheetDepthState();
+    fpSheet
+      .querySelectorAll('.fp-art-frame, .fp-info, .fp-visualizer, .fp-transport, .fp-utility-row')
+      .forEach((node, idx) => {
+        node.style.setProperty('--stagger-i', String(idx));
+        node.classList.remove('spring-child-bloom');
+        void node.offsetWidth;
+        node.classList.add('spring-child-bloom');
+      });
     this._sheetCtrl.open();
   }
 
@@ -1430,6 +1545,7 @@ class CredoApp {
     document.body.classList.remove('sheet-locked');
     this._fullPlayerOpen = false;
     this._sheetCtrl?.reset();
+    syncSheetDepthState();
   }
 
   playLive(channel, { expandPlayer = false } = {}) {
@@ -1440,27 +1556,12 @@ class CredoApp {
   // =========================================================================
   // MODALS: GENERIC, STORY VIEWER, AUTH (LOGIN / REGISTER), COMPOSER, ONBOARDING
   // =========================================================================
-  _animateSheetOpen(dlg) {
-    if (!dlg || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    try {
-      const isMobile = window.innerWidth < 720;
-      const anim = dlg.animate(
-        isMobile
-          ? [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }]
-          : [{ opacity: 0, transform: 'translateY(16px) scale(0.96)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }],
-        { duration: 250, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-      );
-      setTimeout(() => {
-        try { anim.finish(); } catch {}
-      }, 280);
-    } catch {}
-  }
-
   openModal(title, bodyHTML) {
     const dlg = document.getElementById('modalDialog');
     dlg.classList.remove('is-comments-sheet');
     dlg.removeAttribute('data-closing');
     dlg.style.transform = '';
+    dlg.style.opacity = '';
     dlg.innerHTML = `
       <div class="dialog-grabber" aria-hidden="true"></div>
       <div class="dialog-head" id="modalDragZone">
@@ -1473,40 +1574,19 @@ class CredoApp {
     `;
     dlg.querySelector('#modalCloseBtn').onclick = () => closeTopLayer(dlg);
 
-    // Tactile swipe-down on grabber/header for mobile bottom-sheet
+    // 1:1 Apple Rubber-Band & Velocity-Projected Spring Swipe-to-Dismiss
     const dragZone = dlg.querySelector('#modalDragZone');
     const grabber = dlg.querySelector('.dialog-grabber');
-    let startY = null;
-    const onDown = (e) => {
-      if (e.target.closest('button')) return;
-      startY = e.clientY;
-    };
-    const onMove = (e) => {
-      if (startY === null) return;
-      const dy = Math.max(0, e.clientY - startY);
-      if (dy > 4 && window.innerWidth < 720) {
-        dlg.style.transition = 'none';
-        dlg.style.transform = `translateY(${dy}px)`;
-      }
-    };
-    const onUp = (e) => {
-      if (startY === null) return;
-      const dy = e.clientY - startY;
-      startY = null;
-      dlg.style.transition = '';
-      dlg.style.transform = '';
-      if (dy > 76 && window.innerWidth < 720) closeTopLayer(dlg);
-    };
-    [grabber, dragZone].forEach((el) => {
-      el?.addEventListener('pointerdown', onDown);
-      el?.addEventListener('pointermove', onMove);
-      el?.addEventListener('pointerup', onUp);
-      el?.addEventListener('pointercancel', onUp);
-    });
+    attachDialogSpringSwipe(dlg, [grabber, dragZone], () => closeTopLayer(dlg));
 
     const wasOpen = dlg.open;
-    if (!wasOpen) dlg.showModal();
-    if (!wasOpen) this._animateSheetOpen(dlg);
+    if (!wasOpen) {
+      dlg.showModal();
+      animateModalOpen(dlg);
+    } else {
+      syncSheetDepthState();
+      springMorphPanel(dlg.querySelector('.dialog-body'));
+    }
     attachSegSpringPills(dlg);
     return dlg;
   }
@@ -1608,34 +1688,15 @@ class CredoApp {
     dlg.querySelector('#igCsCloseBtn').onclick = () => closeTopLayer(dlg);
     dlg.querySelector('#igCsExpandCap')?.addEventListener('click', () => {
       const capEl = dlg.querySelector('#igCsCaptionBody');
-      if (capEl) capEl.textContent = captionFull;
-    });
-
-    // Swipe-down-to-dismiss on Comments header
-    const dragZone = dlg.querySelector('#igCsDragZone');
-    let startY = null;
-    dragZone.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button')) return;
-      startY = e.clientY;
-    });
-    dragZone.addEventListener('pointermove', (e) => {
-      if (startY === null) return;
-      const dy = Math.max(0, e.clientY - startY);
-      if (dy > 4 && window.innerWidth < 720) {
-        dlg.style.transition = 'none';
-        dlg.style.transform = `translateY(${dy}px)`;
+      if (capEl) {
+        capEl.textContent = captionFull;
+        springMorphPanel(capEl, { yOffset: 6 });
       }
     });
-    const finishDrag = (e) => {
-      if (startY === null) return;
-      const dy = e.clientY - startY;
-      startY = null;
-      dlg.style.transition = '';
-      dlg.style.transform = '';
-      if (dy > 72 && window.innerWidth < 720) closeTopLayer(dlg);
-    };
-    dragZone.addEventListener('pointerup', finishDrag);
-    dragZone.addEventListener('pointercancel', finishDrag);
+
+    // 1:1 Apple Spring Swipe-down-to-dismiss on Comments header
+    const dragZone = dlg.querySelector('#igCsDragZone');
+    attachDialogSpringSwipe(dlg, [dragZone], () => closeTopLayer(dlg));
 
     const listEl = dlg.querySelector('#igCommentsList');
     const scrollEl = dlg.querySelector('#igCsScroll');
@@ -1650,6 +1711,7 @@ class CredoApp {
 
     dlg.querySelectorAll('[data-cs-emoji]').forEach((b) => {
       b.addEventListener('click', () => {
+        springPopElement(b, 1.32);
         inputEl.value += b.dataset.csEmoji;
         syncBtn();
         inputEl.focus();
@@ -1717,6 +1779,8 @@ class CredoApp {
         if (likedIds.has(key)) likedIds.delete(key);
         else likedIds.add(key);
         renderList();
+        const freshBtn = listEl.querySelector(`[data-like-cid="${CSS.escape(key)}"]`);
+        if (freshBtn) springPopElement(freshBtn, 1.3);
       }
     });
 
@@ -1778,8 +1842,13 @@ class CredoApp {
     });
 
     const wasOpen = dlg.open;
-    if (!wasOpen) dlg.showModal();
-    if (!wasOpen) this._animateSheetOpen(dlg);
+    if (!wasOpen) {
+      dlg.showModal();
+      animateModalOpen(dlg);
+    } else {
+      syncSheetDepthState();
+      springMorphPanel(dlg.querySelector('#igCsScroll'));
+    }
     loadComments();
     return dlg;
   }
@@ -1787,16 +1856,40 @@ class CredoApp {
   openStoryViewer(stories, startIdx = 0) {
     if (!stories || stories.length === 0) return;
     const dlg = document.getElementById('storyDialog');
+    dlg.removeAttribute('data-closing');
+    dlg.style.transform = '';
+    dlg.style.opacity = '';
     let idx = startIdx;
     let muted = false;
+    let closing = false;
 
     try { window.CredoNative?.setImmersive?.(true); } catch {}
 
-    const closeViewer = () => {
+    const closeViewer = async () => {
+      if (closing) return;
+      closing = true;
       clearTimeout(this._storyTimer);
+      audioEngine.notifyExternalMedia({ playing: false });
+      dlg.setAttribute('data-closing', '');
+      syncSheetDepthState();
+      await animateSpring(
+        dlg,
+        (p) => {
+          const sc = 1 - 0.1 * p;
+          return {
+            opacity: Math.max(0, 1 - p),
+            transform: `translate3d(0, ${(p * 28).toFixed(2)}px, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`,
+          };
+        },
+        MOTION.appleSheetClose,
+        { fill: 'forwards', durationMs: 280 }
+      );
+      dlg.removeAttribute('data-closing');
+      dlg.style.transform = '';
+      dlg.style.opacity = '';
       dlg.innerHTML = '';
       if (dlg.open) dlg.close();
-      audioEngine.notifyExternalMedia({ playing: false });
+      syncSheetDepthState();
       try { window.CredoNative?.setImmersive?.(this.parseRoute().route === 'vids'); } catch {}
       window.dispatchEvent(new CustomEvent('credo:stories-seen'));
     };
@@ -1806,7 +1899,7 @@ class CredoApp {
       closeViewer();
     };
 
-    const show = () => {
+    const show = (slideDir = 0) => {
       clearTimeout(this._storyTimer);
       const st = stories[idx];
       if (!st) return closeViewer();
@@ -1892,19 +1985,31 @@ class CredoApp {
       dlg.querySelector('#stClose').onclick = closeViewer;
       dlg.querySelector('#stMute')?.addEventListener('click', () => {
         muted = !muted;
-        show();
+        show(0);
       });
       dlg.querySelector('#stPrev')?.addEventListener('click', () => {
-        idx = Math.max(0, idx - 1);
-        show();
+        if (idx > 0) {
+          idx -= 1;
+          show(-1);
+        } else {
+          show(0);
+        }
       });
       dlg.querySelector('#stNext')?.addEventListener('click', () => {
-        if (idx + 1 < stories.length) { idx += 1; show(); }
-        else closeViewer();
+        if (idx + 1 < stories.length) {
+          idx += 1;
+          show(1);
+        } else {
+          closeViewer();
+        }
       });
 
-      // Instagram vertical swipe-down to dismiss story
       const stageEl = dlg.querySelector('.story-stage');
+      if (slideDir !== 0 && stageEl) {
+        springMorphPanel(stageEl, { xOffset: slideDir * 26, yOffset: 0, scaleFrom: 0.978 });
+      }
+
+      // Instagram vertical swipe-down to dismiss story
       let swipeStart = null;
       stageEl?.addEventListener('pointerdown', (e) => {
         if (e.target.closest('button, iframe, video')) return;
@@ -1921,14 +2026,32 @@ class CredoApp {
       });
 
       this._storyTimer = setTimeout(() => {
-        if (!dlg.open) return;
-        if (idx + 1 < stories.length) { idx += 1; show(); }
-        else closeViewer();
+        if (!dlg.open || closing) return;
+        if (idx + 1 < stories.length) {
+          idx += 1;
+          show(1);
+        } else {
+          closeViewer();
+        }
       }, durMs);
     };
 
-    if (!dlg.open) dlg.showModal();
-    show();
+    if (!dlg.open) {
+      dlg.showModal();
+      syncSheetDepthState();
+      animateSpring(
+        dlg,
+        (p) => {
+          const sc = 0.88 + 0.12 * p;
+          return {
+            opacity: Math.min(1, p * 1.25),
+            transform: `scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`,
+          };
+        },
+        MOTION.ios26Zoom
+      );
+    }
+    show(0);
   }
 
   renderAuthWidget(container, { initialMode = 'login', uidPrefix = 'm', onAuthenticated } = {}) {
@@ -2026,18 +2149,41 @@ class CredoApp {
       });
     };
 
-    const render = () => {
+    const render = (animateDir = 0) => {
       stopCamera();
       const isReg = mode === 'register';
       const isClergy = roleKind === 'clergy';
       const tpl = getSelectedTemplate();
 
-      container.innerHTML = `
-        <div class="segmented" id="${uidPrefix}ModeSeg" style="margin-bottom:12px">
-          <button type="button" class="seg-btn${!isReg ? ' is-active' : ''}" data-amode="login">${this.esc(d.profile.signIn)}</button>
-          <button type="button" class="seg-btn${isReg ? ' is-active' : ''}" data-amode="register">Crear cuenta</button>
-        </div>
+      // Mount segmented pill bar ONCE so Liquid Glass pill glides continuously between Iniciar sesión & Crear cuenta!
+      let modeSeg = container.querySelector(`#${uidPrefix}ModeSeg`);
+      let authStage = container.querySelector(`#${uidPrefix}AuthStage`);
+      if (!modeSeg || !authStage) {
+        container.innerHTML = `
+          <div class="segmented" id="${uidPrefix}ModeSeg" style="margin-bottom:12px">
+            <button type="button" class="seg-btn${!isReg ? ' is-active' : ''}" data-amode="login">${this.esc(d.profile.signIn)}</button>
+            <button type="button" class="seg-btn${isReg ? ' is-active' : ''}" data-amode="register">Crear cuenta</button>
+          </div>
+          <div id="${uidPrefix}AuthStage"></div>
+        `;
+        modeSeg = container.querySelector(`#${uidPrefix}ModeSeg`);
+        authStage = container.querySelector(`#${uidPrefix}AuthStage`);
+        attachSegSpringPills(container);
+        modeSeg?.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-amode]');
+          if (!b || b.dataset.amode === mode) return;
+          const nextMode = b.dataset.amode;
+          const dir = nextMode === 'register' ? 1 : -1;
+          mode = nextMode;
+          render(dir);
+        });
+      } else {
+        modeSeg.querySelectorAll('[data-amode]').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.dataset.amode === mode);
+        });
+      }
 
+      authStage.innerHTML = `
         ${!isReg ? `
           <form id="${uidPrefix}LoginForm" style="display:flex;flex-direction:column;gap:12px">
             <div class="field">
@@ -2315,12 +2461,9 @@ class CredoApp {
         `}
       `;
 
-      container.querySelector(`#${uidPrefix}ModeSeg`)?.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-amode]');
-        if (!b || b.dataset.amode === mode) return;
-        mode = b.dataset.amode;
-        render();
-      });
+      if (animateDir !== 0) {
+        springMorphPanel(authStage, { xOffset: animateDir * 16, yOffset: 8 });
+      }
 
       container.querySelectorAll('[data-toggle-pass]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2336,8 +2479,9 @@ class CredoApp {
       container.querySelectorAll('[data-rkind]').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (btn.dataset.rkind === roleKind) return;
+          const dir = btn.dataset.rkind === 'clergy' ? 1 : -1;
           roleKind = btn.dataset.rkind;
-          render();
+          render(dir);
         });
       });
 

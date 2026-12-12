@@ -215,7 +215,7 @@ body.co-sheet-open {
   background: rgba(0, 0, 0, 0);
   backdrop-filter: blur(0px);
   -webkit-backdrop-filter: blur(0px);
-  transition: background-color 260ms ease, backdrop-filter 260ms ease;
+  transition: background-color 440ms var(--ease-smooth, cubic-bezier(0.32, 0.72, 0, 1)), backdrop-filter 440ms var(--ease-smooth, cubic-bezier(0.32, 0.72, 0, 1));
 }
 .co-sheet-backdrop.is-open {
   background: rgba(0, 0, 0, 0.66);
@@ -370,6 +370,8 @@ dialog.co-sheet-dialog[open] {
 }
 
 .co-cycle-switch {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   padding: 3px;
@@ -378,7 +380,16 @@ dialog.co-sheet-dialog[open] {
   border: 1px solid rgba(255, 255, 255, 0.09);
   gap: 2px;
 }
+.co-cycle-switch > .seg-pill-indicator {
+  top: 3px;
+  bottom: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 12px rgba(0, 0, 0, 0.3);
+}
 .co-cycle-btn {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -395,6 +406,9 @@ dialog.co-sheet-dialog[open] {
 .co-cycle-btn.is-active {
   background: rgba(255, 255, 255, 0.13);
   color: #FFFFFF;
+}
+.co-cycle-switch.has-spring-pill .co-cycle-btn.is-active {
+  background: transparent;
 }
 .co-save-chip {
   padding: 2px 7px;
@@ -674,12 +688,12 @@ iframe[src*="/whop-elements/"],
 }
 @media (prefers-reduced-motion: no-preference) {
   .co-slide-in {
-    animation: coSlideIn 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: coSlideIn 560ms var(--ease-snappy, cubic-bezier(0.22, 1, 0.36, 1)) both;
   }
 }
 @keyframes coSlideIn {
-  from { opacity: 0; transform: translate3d(18px, 0, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
+  0% { opacity: 0; transform: translate3d(0, 16px, 0) scale3d(0.982, 0.982, 1); }
+  100% { opacity: 1; transform: none; }
 }
 
 .co-back-btn {
@@ -849,6 +863,8 @@ iframe[src*="/whop-elements/"],
 }
 
 .co-flow-tabs {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
@@ -858,7 +874,16 @@ iframe[src*="/whop-elements/"],
   background: rgba(9, 9, 11, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
+.co-flow-tabs > .seg-pill-indicator {
+  top: 4px;
+  bottom: 4px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.38), 0 4px 12px rgba(10, 132, 255, 0.2);
+}
 .co-flow-tab {
+  position: relative;
+  z-index: 1;
   min-height: 36px;
   padding: 6px 10px;
   border: 0;
@@ -874,6 +899,10 @@ iframe[src*="/whop-elements/"],
   background: rgba(56, 189, 248, 0.18);
   color: #FFFFFF;
   box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+.co-flow-tabs.has-spring-pill .co-flow-tab.is-active {
+  background: transparent;
+  box-shadow: none;
 }
 
 .co-pp-msg-slot {

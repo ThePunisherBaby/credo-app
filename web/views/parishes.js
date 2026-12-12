@@ -312,6 +312,7 @@ async function mountUserProfile({ root, app, signal, userId }) {
       const prevCount = Number(fValEl?.textContent || 0);
       const nextFollow = !followingState;
       followingState = nextFollow;
+      app.springs?.springPopElement(btn, 1.12);
       btn.textContent = nextFollow ? d.parishes.following : d.parishes.follow;
       if (isCto) {
         btn.className = nextFollow ? 'cto-btn-secondary' : 'cto-btn-primary';
@@ -338,9 +339,14 @@ async function mountUserProfile({ root, app, signal, userId }) {
 
     root.querySelectorAll('[data-pubtab]').forEach((tab) => {
       tab.addEventListener('click', () => {
-        activeTab = tab.dataset.pubtab;
+        const nextTab = tab.dataset.pubtab;
+        if (nextTab === activeTab) return;
+        const dir = nextTab === 'vids' ? 1 : -1;
+        activeTab = nextTab;
         root.querySelectorAll('[data-pubtab]').forEach((t) => t.classList.toggle('is-active', t === tab));
+        app.springs?.springPopElement(tab, 1.12);
         renderPublicBody();
+        app.springs?.springMorphPanel(root.querySelector('#pubProfGrid'), { xOffset: dir * 16, yOffset: 10 });
       });
     });
 

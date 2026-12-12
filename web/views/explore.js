@@ -542,9 +542,17 @@ export async function mount({ root, app, signal, params }) {
   root.querySelector('#exploreFilters').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-efilter]');
     if (!btn) return;
-    activeFilter = btn.dataset.efilter;
+    const nextFilter = btn.dataset.efilter;
+    const prevIdx = FILTERS.findIndex((f) => f.id === activeFilter);
+    const nextIdx = FILTERS.findIndex((f) => f.id === nextFilter);
+    const dir = nextIdx !== prevIdx ? (nextIdx > prevIdx ? 1 : -1) : 0;
+    activeFilter = nextFilter;
     activeVideoSlug = '';
+    app.springs?.springPopElement(btn, 1.09);
     render();
+    if (dir !== 0) {
+      app.springs?.springMorphPanel(bodyEl, { xOffset: dir * 18, yOffset: 10 });
+    }
   });
 
   searchForm.addEventListener('submit', (e) => {
