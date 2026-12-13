@@ -2,7 +2,7 @@
 
 import { audioEngine } from '../audio-engine.js?v=23';
 import { enhanceLiquidGlass } from '../glass.js?v=23';
-import { attachSegSpringPills, springMorphPanel, springPopElement } from '../springs.mjs?v=69';
+import { attachSegSpringPills, springMorphPanel, springPopElement } from '../springs.mjs?v=71';
 
 const ART_BY_KEY = {
   rosary: '/icons/art_rosary.jpg',
@@ -60,29 +60,28 @@ export async function mount({ root, app, signal }) {
 
   root.innerHTML = `
     <div class="explore-sticky-top">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
         <h1 class="t-title-2" style="margin:0;font-size:1.35rem;letter-spacing:-0.025em">${app.esc(d.prayer.title)}</h1>
-        <span class="t-caption" style="color:var(--label-2);font-weight:700">${app.esc(d.prayer.subtitle)}</span>
       </div>
-      <div class="seg-tabs" id="prayerTabs" role="tablist" style="margin-bottom:2px">
+      <div class="seg-tabs" id="prayerTabs" role="tablist" style="margin-bottom:4px">
         <button type="button" class="seg-tab is-active" data-ptab="rosary" role="tab" aria-selected="true">Rosario</button>
         <button type="button" class="seg-tab" data-ptab="prayers" role="tab" aria-selected="false">Oraciones</button>
-        <button type="button" class="seg-tab" data-ptab="wall" role="tab" aria-selected="false">Muro</button>
+        <button type="button" class="seg-tab" data-ptab="wall" role="tab" aria-selected="false">Intenciones</button>
       </div>
     </div>
 
-    <div id="prayerTabRosary">
-      <div class="prog-hlist">
-        <div class="skeleton" style="height:92px;border-radius:24px"></div>
-        <div class="skeleton" style="height:92px;border-radius:24px"></div>
+    <div id="prayerTabRosary" class="prayer-tab-pane">
+      <div class="rosary-top-pair">
+        <div class="skeleton" style="height:98px;border-radius:24px"></div>
+        <div class="skeleton" style="height:98px;border-radius:24px"></div>
       </div>
     </div>
 
-    <div id="prayerTabPrayers" hidden>
+    <div id="prayerTabPrayers" class="prayer-tab-pane" hidden>
       <div class="liturgy-card"><div class="skeleton" style="height:220px"></div></div>
     </div>
 
-    <div id="prayerTabWall" hidden>
+    <div id="prayerTabWall" class="prayer-tab-pane" hidden>
       <div class="chip-row" id="prayerFilterChips" role="tablist">
         <button type="button" class="chip is-active" data-pf="recent">${app.esc(d.prayer.filters.recent)}</button>
         <button type="button" class="chip" data-pf="urgent">${app.esc(d.prayer.filters.urgent)}</button>
@@ -169,17 +168,16 @@ export async function mount({ root, app, signal }) {
         : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>';
 
     rosaryHost.innerHTML = `
-      <div class="prog-hlist" style="margin-bottom:var(--s-4)">
+      <div class="rosary-top-pair">
         <button type="button" class="prog-hcard stagger-in${isPlayingTodayNow ? ' is-playing' : ''}" id="playTodayRosaryNowBtn" style="--stagger-i:0">
           <img class="prog-hcard-bg" src="${ART_BY_KEY[todayKey] || ART_BY_KEY.rosary}" alt="" aria-hidden="true" />
           <div class="prog-hcard-scrim" aria-hidden="true"></div>
           <div class="prog-hcard-meta">
             <div class="prog-hcard-top">
               <span class="prog-hcard-pill is-today">Hoy · ${app.esc(mystery.daysLabel || rosaryStatus.liturgical_season || 'Rosario')}</span>
-              <span class="prog-hcard-pill">A cualquier hora</span>
             </div>
             <strong class="prog-hcard-title">Santo Rosario · ${app.esc(mystery.name || 'Misterios de Hoy')}</strong>
-            <span class="prog-hcard-sub">${isPlayingTodayNow ? 'Reproduciendo ahora · Toca para pausar' : 'Toca para rezar ahora con voz humana y música de paz'}</span>
+            <span class="prog-hcard-sub">${isPlayingTodayNow ? 'Reproduciendo ahora · Toca para pausar' : 'Voz humana y música contemplativa'}</span>
           </div>
           <span class="prog-hcard-play" aria-hidden="true">${hPlayIcon(isPlayingTodayNow)}</span>
         </button>
@@ -190,23 +188,17 @@ export async function mount({ root, app, signal }) {
           <div class="prog-hcard-meta">
             <div class="prog-hcard-top">
               <span class="prog-hcard-pill">Instrumental</span>
-              <span class="prog-hcard-pill">Para meditar</span>
             </div>
             <strong class="prog-hcard-title">Música de Oración</strong>
-            <span class="prog-hcard-sub">${isPlayingBgMusic ? 'Reproduciendo ahora · Piano e instrumental sacro' : 'Toca para escuchar melodías contemplativas en paz'}</span>
+            <span class="prog-hcard-sub">${isPlayingBgMusic ? 'Reproduciendo ahora · Piano sacro' : 'Melodías serenas para meditar'}</span>
           </div>
           <span class="prog-hcard-play" aria-hidden="true">${hPlayIcon(isPlayingBgMusic)}</span>
         </button>
       </div>
 
-      <div class="section-bar" style="margin-top:0;margin-bottom:10px">
-        <div>
-          <h3 class="t-title-3" style="margin:0">Elegir Misterios del Rosario</h3>
-          <p class="t-caption" style="margin:2px 0 0">Puedes rezar cualquiera en el momento del día que prefieras</p>
-        </div>
-      </div>
+      <h3 class="rosary-section-heading">Elegir Misterios del Rosario</h3>
 
-      <div class="prog-hgrid" style="margin-bottom:var(--s-4)">
+      <div class="rosary-mysteries-grid" style="margin-bottom:var(--s-4)">
         ${MYSTERY_DAYS_ORDER.map((item, idx) => {
           const isToday = todayKey === item.key;
           const isSlotPlaying = audioSt.playing && curSlug === `rosario-${item.key}`;
@@ -293,8 +285,18 @@ export async function mount({ root, app, signal }) {
               <input id="ruTitle" name="title" required placeholder="Ej. Santo Rosario · Misterios Gozosos" />
             </div>
             <div class="field">
-              <label for="ruFile">Archivo MP3 (máx. 15 MB)</label>
-              <input id="ruFile" type="file" accept="audio/mpeg,audio/mp3,.mp3" required />
+              <label for="ruFile">Archivo de audio</label>
+              <input id="ruFile" type="file" accept="audio/*" hidden required />
+              <button type="button" class="credo-upload-zone" id="ruFileZone">
+                <span class="credo-upload-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </span>
+                <span class="credo-upload-copy">
+                  <strong id="ruFileName">Subir pista de audio desde tu dispositivo</strong>
+                  <span>MP3, M4A, WAV, AAC o FLAC</span>
+                </span>
+                <span class="credo-upload-pill">Elegir</span>
+              </button>
             </div>
             <button type="submit" class="btn btn-gold btn-sm">Subir audio</button>
           </form>
@@ -370,6 +372,17 @@ export async function mount({ root, app, signal }) {
 
     const uploadForm = rosaryHost.querySelector('#rosaryUploadForm');
     if (uploadForm) {
+      const ruFile = rosaryHost.querySelector('#ruFile');
+      const ruZone = rosaryHost.querySelector('#ruFileZone');
+      const ruName = rosaryHost.querySelector('#ruFileName');
+      ruZone?.addEventListener('click', () => ruFile?.click());
+      ruFile?.addEventListener('change', () => {
+        const f = ruFile.files?.[0];
+        if (f && ruName) {
+          ruName.textContent = `${f.name} (${(f.size / (1024 * 1024)).toFixed(1)} MB)`;
+          ruZone?.classList.add('has-file');
+        }
+      });
       uploadForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const fileInput = rosaryHost.querySelector('#ruFile');

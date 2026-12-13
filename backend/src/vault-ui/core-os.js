@@ -2563,6 +2563,11 @@ async function renderUsersView(vp) {
                           u.is_cto ? '<span class="led-badge led-badge--gold">CTO</span>' : '',
                           u.is_ceo ? '<span class="led-badge led-badge--gold" title="Dirección Administrativa">DA</span>' : '',
                           u.role === 'super_admin' ? '<span class="led-badge led-badge--red">SUPER</span>' : '',
+                          u.last_terms_hash
+                            ? `<span class="led-badge led-badge--green mono" title="Firma T&amp;C HMAC-SHA256 verificada · IP ${esc(u.last_terms_ip || '—')} · ${esc(u.last_terms_country || '')} · ${esc(fmtDate(u.last_terms_at))}">✓ HASH ${esc(u.last_terms_hash.slice(0, 10))}…</span>`
+                            : u.terms_accepted_at
+                            ? `<span class="led-badge mono" title="Aceptación T&amp;C previa">T&amp;C ${esc(u.terms_accepted_version || '')}</span>`
+                            : '',
                         ].join(' ');
                         return `
                   <tr>
@@ -2789,6 +2794,15 @@ async function renderUserDossierView(vp, userId) {
           ${statusBadge(modSt)}
         </div>
         <p class="mono">Cédula: ${esc(u.cedula || 'Sin cédula')} ${u.cedula_official_name ? `(${esc(u.cedula_official_name)})` : ''} ${u.cedula_verified_source ? `· Fuente: ${esc(u.cedula_verified_source)}` : ''} · Última IP: ${esc(u.last_ip || '—')} · Registro: ${esc(fmtDate(u.created_at))}</p>
+        ${
+          u.last_terms_hash
+            ? `<div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                 <span class="led-badge led-badge--green mono"><i class="led led--green"></i>FIRMA T&amp;C CONFIRMADA (HMAC-SHA256)</span>
+                 <code class="mono" style="font-size:11.5px;color:var(--c-ink-2);user-select:all">${esc(u.last_terms_hash)}</code>
+                 <span class="mono" style="font-size:11.5px;color:var(--c-muted)">Lugar/IP: ${esc([u.last_terms_country, u.last_terms_ip].filter(Boolean).join(' · ') || '—')} · ${esc(fmtDate(u.last_terms_at))}</span>
+               </div>`
+            : ''
+        }
       </div>
       <div class="core-actions-row">
         ${u.cedula_photo_id ? `<button type="button" class="btn-ghost" id="dosCedPhotoBtn">Ver Foto Cédula</button>` : ''}
@@ -2809,6 +2823,7 @@ async function renderUserDossierView(vp, userId) {
     <div class="core-panel">
       <div class="core-tabs">
         <button type="button" class="core-tab ${tab === 'profile' ? 'is-active' : ''}" data-d-tab="profile">Editor Total de Perfil</button>
+        <button type="button" class="core-tab ${tab === 'legal' ? 'is-active' : ''}" data-d-tab="legal">Firmas Legales Hash (${data.legal_signatures?.length || 0})</button>
         <button type="button" class="core-tab ${tab === 'posts' ? 'is-active' : ''}" data-d-tab="posts">Posts &amp; Media (${data.posts?.length || 0})</button>
         <button type="button" class="core-tab ${tab === 'ips' ? 'is-active' : ''}" data-d-tab="ips">Historial IPs (${data.ip_history?.length || 0})</button>
         <button type="button" class="core-tab ${tab === 'billing' ? 'is-active' : ''}" data-d-tab="billing">Suscripciones &amp; Pagos (${data.transactions?.length || 0})</button>
@@ -2851,6 +2866,40 @@ async function renderUserDossierView(vp, userId) {
             <button type="submit" class="btn-primary">Guardar Cambios del Perfil</button>
           </div>
         </form>`
+          : tab === 'legal'
+          ? `
+        <div class="core-table-wrap">
+          <table class="core-table">
+            <thead><tr><th>Verificación</th><th>Clave Cifrada en Hash (HMAC-SHA256)</th><th>Acción</th><th>Lugar / IP</th><th>Versión T&amp;C</th><th>Fecha Exacta</th></tr></thead>
+            <tbody>
+              ${
+                (data.legal_signatures || []).length
+                  ? data.legal_signatures
+                      .map(
+                        (s) => `
+                  <tr>
+                    <td data-label="Verificación">
+                      ${
+                        s.hmac_verified
+                          ? `<span class="led-badge led-badge--green"><i class="led led--green"></i>FIRMA VÁLIDA</span>`
+                          : s.legacy
+                          ? `<span class="led-badge led-badge--amber">REGISTRO PREVIO</span>`
+                          : `<span class="led-badge led-badge--red">HASH INVÁLIDO</span>`
+                      }
+                    </td>
+                    <th scope="row" class="mono" style="font-size:11.5px;word-break:break-all;user-select:all">${esc(s.signature_hash || '—')}</th>
+                    <td data-label="Acción" class="mono">${esc(s.action_type || '—')}</td>
+                    <td data-label="Lugar / IP" class="mono">${esc([s.country_code, s.city, s.ip_address].filter(Boolean).join(' · ') || '—')}</td>
+                    <td data-label="Versión" class="mono">${esc(s.terms_version || '—')}</td>
+                    <td data-label="Fecha" class="mono">${esc(fmtDate(s.accepted_at))}</td>
+                  </tr>`
+                      )
+                      .join('')
+                  : `<tr><td colspan="6" style="text-align:center;color:var(--c-muted);padding:20px">Este usuario aún no registra firmas criptográficas de Términos y Condiciones.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>`
           : tab === 'posts'
           ? `
         <div class="core-table-wrap">

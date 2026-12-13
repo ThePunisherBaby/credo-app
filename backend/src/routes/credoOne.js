@@ -90,7 +90,7 @@ async function activateCapturedOrder({
   captureId,
   verifiedCents,
   organizationName = '',
-  paymentMethodLabel = 'PayPal SDK v6',
+  paymentMethodLabel = 'Suscripción en línea',
   vaultTokenId = '',
   subKeyOverride = '',
   eventKeyOverride = '',
@@ -258,12 +258,8 @@ router.get('/plans', optionalAuth, async (req, res) => {
       activeSubscriptions = subRes.rows;
     }
 
-    const hasSyncedPlans = plans
-      .filter((p) => !p.is_enterprise)
-      .every((p) => Boolean(p.paypal_plan_id_monthly && p.paypal_plan_id_annual));
-    const hasSyncedWhopPlans = plans
-      .filter((p) => !p.is_enterprise)
-      .every((p) => Boolean(p.whop_plan_id_monthly && p.whop_plan_id_annual));
+    const hasSyncedPlans = plans.every((p) => Boolean(p.paypal_plan_id_monthly && p.paypal_plan_id_annual));
+    const hasSyncedWhopPlans = plans.every((p) => Boolean(p.whop_plan_id_monthly && p.whop_plan_id_annual));
 
     const ppSnap = getPayPalStatusSnapshot();
     const whopSnap = {
@@ -429,8 +425,8 @@ router.post('/paypal/orders', requireAuth, async (req, res) => {
     const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
     if (getSetting('pause_paypal_checkout')?.enabled) {
       return res.status(503).json({
-        error: 'PAYPAL_PAUSED',
-        message: 'Los pagos con PayPal están pausados temporalmente por administración.',
+        error: 'CHECKOUT_PAUSED',
+        message: 'Esta modalidad de pago está pausada temporalmente por administración.',
       });
     }
     if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Reembolsos antes de realizar tu compra.')) {
@@ -463,7 +459,7 @@ router.post('/paypal/orders', requireAuth, async (req, res) => {
     }
 
     const kernelPlan = fsharpKernel.getPlanSpec(plan_sku);
-    if (!kernelPlan || kernelPlan.is_enterprise) {
+    if (!kernelPlan) {
       return res.status(404).json({ error: 'Plan Credo One no válido.' });
     }
 
@@ -499,7 +495,7 @@ router.post('/paypal/orders', requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[credo-one/paypal/orders]', err);
-    return res.status(err.status || 500).json({ error: err.message || 'No se pudo crear la orden de PayPal' });
+    return res.status(err.status || 500).json({ error: err.message || 'No se pudo iniciar la orden de pago.' });
   }
 });
 
@@ -511,7 +507,7 @@ router.post('/paypal/orders/:orderId/capture', requireAuth, async (req, res) => 
       plan_sku,
       billing_cycle = 'monthly',
       organization_name = '',
-      payment_method = 'PayPal SDK v6',
+      payment_method = 'Pago en línea',
     } = req.body || {};
 
     if (!orderId) {
@@ -534,7 +530,7 @@ router.post('/paypal/orders/:orderId/capture', requireAuth, async (req, res) => 
         if (issue === 'INSTRUMENT_DECLINED') {
           return res.status(402).json({
             error: 'INSTRUMENT_DECLINED',
-            message: 'Tu banco o tarjeta rechazó el cobro. Intenta con otra tarjeta o con tu saldo de PayPal.',
+            message: 'Tu banco o tarjeta rechazó el cobro. Intenta con otra tarjeta o método de pago.',
           });
         }
         throw capErr;
@@ -590,7 +586,7 @@ router.post('/paypal/orders/:orderId/capture', requireAuth, async (req, res) => 
       captureId: cap?.id || orderId,
       verifiedCents,
       organizationName: organization_name,
-      paymentMethodLabel: String(payment_method || 'PayPal SDK v6').slice(0, 60),
+      paymentMethodLabel: String(payment_method || 'Pago en línea').replace(/paypal|whop/gi, 'Pago en línea').slice(0, 60),
       vaultTokenId,
       req,
     });
@@ -600,7 +596,7 @@ router.post('/paypal/orders/:orderId/capture', requireAuth, async (req, res) => 
     console.error('[credo-one/paypal/orders/capture]', err);
     return res.status(err.httpStatus || err.status || 500).json({
       error: err.code || 'CAPTURE_ERROR',
-      message: err.message || 'No se pudo capturar el pago con PayPal',
+      message: err.message || 'No se pudo confirmar el cobro.',
     });
   }
 });
@@ -612,8 +608,8 @@ router.post('/paypal/subscriptions', requireAuth, async (req, res) => {
     const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
     if (getSetting('pause_paypal_checkout')?.enabled) {
       return res.status(503).json({
-        error: 'PAYPAL_PAUSED',
-        message: 'Los pagos con PayPal están pausados temporalmente por administración.',
+        error: 'CHECKOUT_PAUSED',
+        message: 'Esta modalidad de pago está pausada temporalmente por administración.',
       });
     }
     if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Reembolsos antes de activar tu suscripción.')) {
@@ -644,7 +640,7 @@ router.post('/paypal/subscriptions', requireAuth, async (req, res) => {
     }
 
     const kernelPlan = fsharpKernel.getPlanSpec(plan_sku);
-    if (!kernelPlan || kernelPlan.is_enterprise) {
+    if (!kernelPlan) {
       return res.status(404).json({ error: 'Plan Credo One no válido.' });
     }
     const safeCycle = billing_cycle === 'annual' ? 'annual' : 'monthly';
@@ -712,10 +708,10 @@ router.post('/subscriptions/confirm', requireAuth, async (req, res) => {
 
     const kernelPlan = fsharpKernel.getPlanSpec(plan_sku);
     const { rows: planRows } = await pool.query(
-      'SELECT * FROM subscription_plans WHERE sku = $1 AND is_enterprise = FALSE',
+      'SELECT * FROM subscription_plans WHERE sku = $1',
       [plan_sku]
     );
-    if (!planRows[0] || !kernelPlan || kernelPlan.is_enterprise) {
+    if (!planRows[0] || !kernelPlan) {
       return res.status(404).json({ error: 'Plan Credo One no encontrado' });
     }
     const plan = { ...planRows[0], ...kernelPlan };
@@ -836,7 +832,7 @@ router.post('/subscriptions/confirm', requireAuth, async (req, res) => {
         String(subscription_id),
         plan.sku,
         amountCents,
-        `Suscripción PayPal SDK v6 · ${plan.display_name} (${safeCycle === 'annual' ? 'Anual' : 'Mensual'})`,
+        `Suscripción · ${plan.display_name} (${safeCycle === 'annual' ? 'Anual' : 'Mensual'})`,
       ]
     );
 
@@ -930,7 +926,7 @@ router.post('/orders/confirm', requireAuth, async (req, res) => {
 
     const ppSnap = getPayPalStatusSnapshot();
     const methodLabel =
-      ppSnap.effective_env === 'sandbox' ? 'Pago PayPal Sandbox (Prueba)' : 'Pago PayPal Live';
+      ppSnap.effective_env === 'sandbox' ? 'Pago en línea (Prueba)' : 'Pago en línea';
 
     const result = await activateCapturedOrder({
       user: req.user,
@@ -1315,7 +1311,7 @@ async function handlePayPalWebhook(req, res) {
         const cycle = mOrd[3];
         const kernelPlan = fsharpKernel.getPlanSpec(sku);
         const uRes = await pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [uid]);
-        if (kernelPlan && !kernelPlan.is_enterprise && uRes.rows[0]) {
+        if (kernelPlan && uRes.rows[0]) {
           const capId = String(resource.id || eventId);
           const orderId = String(resource.supplementary_data?.related_ids?.order_id || capId);
           const verifiedCents = Math.round(Number(resource.amount?.value || 0) * 100);
@@ -1326,7 +1322,7 @@ async function handlePayPalWebhook(req, res) {
             orderId,
             captureId: capId,
             verifiedCents,
-            paymentMethodLabel: 'PayPal Webhook Capture',
+            paymentMethodLabel: 'Suscripción en línea',
           });
           return finishOk({ received: true, event_type: eventType, order_id: orderId });
         }
@@ -1484,14 +1480,14 @@ router.post('/whop/checkout', requireAuth, async (req, res) => {
     const { getSetting } = require('../services/systemState');
     const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
     if (getSetting('pause_whop_checkout')?.enabled) {
-      return res.status(503).json({ error: 'Los pagos con Whop están pausados temporalmente por administración.' });
+      return res.status(503).json({ error: 'Los pagos con tarjeta están pausados temporalmente por administración.' });
     }
-    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos antes de pagar con Whop.')) {
+    if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos antes de continuar.')) {
       return;
     }
     if (!isWhopConfigured()) {
       return res.status(503).json({
-        error: 'Whop aún no tiene configuradas sus credenciales (WHOP_API_KEY / WHOP_COMPANY_ID).',
+        error: 'La pasarela de pagos con tarjeta no está disponible en este momento.',
       });
     }
 
@@ -1571,7 +1567,7 @@ router.post('/whop/checkout', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[credo-one/whop/checkout]', err);
     return res.status(err.status && err.status < 500 ? err.status : 500).json({
-      error: err.message || 'No se pudo iniciar la sesión de pago en Whop.',
+      error: String(err.message || 'No se pudo iniciar la sesión de pago.').replace(/whop/gi, 'Pasarela'),
     });
   }
 });
@@ -1637,7 +1633,7 @@ router.post('/whop/confirm', requireAuth, async (req, res) => {
       captureId: cleanPayId,
       verifiedCents,
       organizationName: String(meta.organization_name || organization_name || ''),
-      paymentMethodLabel: snap.mode === 'sandbox' ? 'Whop Sandbox (Prueba)' : 'Whop Checkout',
+      paymentMethodLabel: snap.mode === 'sandbox' ? 'Suscripción con tarjeta (Prueba)' : 'Suscripción con tarjeta',
       subKeyOverride: subKey,
       eventKeyOverride: `whop-pay-${cleanPayId}`,
       req,
@@ -1646,7 +1642,7 @@ router.post('/whop/confirm', requireAuth, async (req, res) => {
     return res.status(201).json(result);
   } catch (err) {
     console.error('[credo-one/whop/confirm]', err);
-    return res.status(err.httpStatus || 500).json({ error: err.message || 'No se pudo confirmar tu pago con Whop.' });
+    return res.status(err.httpStatus || 500).json({ error: String(err.message || 'No se pudo confirmar tu pago.').replace(/whop/gi, 'Pasarela') });
   }
 });
 
@@ -1746,7 +1742,7 @@ async function handleWhopWebhook(req, res) {
                 `whop-camp-${paymentId}`,
                 paymentId,
                 paidCents,
-                `Whop · Campaña Publicitaria #${camp.id} · ${String(camp.title || '').slice(0, 60)}`,
+                `Campaña Publicitaria #${camp.id} · ${String(camp.title || '').slice(0, 60)}`,
                 JSON.stringify(event),
               ]
             );
@@ -1795,7 +1791,7 @@ async function handleWhopWebhook(req, res) {
               paymentId,
               sub.plan_sku,
               paidCents,
-              `Whop Renovación · ${sub.display_name}`,
+              `Renovación · ${sub.display_name}`,
               JSON.stringify(event),
             ]
           );
@@ -1829,7 +1825,7 @@ async function handleWhopWebhook(req, res) {
           captureId: paymentId,
           verifiedCents: paidCents,
           organizationName: String(meta.organization_name || ''),
-          paymentMethodLabel: 'Whop Checkout',
+          paymentMethodLabel: 'Suscripción con tarjeta',
           subKeyOverride: subKey,
           eventKeyOverride: `whop-pay-${paymentId}`,
         });

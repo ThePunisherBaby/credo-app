@@ -378,7 +378,7 @@
         <ul>
           <li><strong>Ciberataques, hackeos masivos e intrusiones de terceros:</strong> accesos no autorizados, ataques de denegación de servicio (DDoS), ransomware, malware, explotación de vulnerabilidades desconocidas o de día cero (<em>zero-day</em>), ingeniería social, robo de credenciales o exfiltración/filtración de bases de datos perpetrados por terceros maliciosos. En tales escenarios, el Operador actúa en calidad de víctima del ataque ilícito de terceros y no como responsable del delito informático.</li>
           <li><strong>Pérdida, corrupción o indisponibilidad de datos:</strong> borrado, alteración, corrupción, caída del servicio o pérdida temporal o definitiva de cuentas, perfiles, publicaciones, archivos multimedia, mensajes o registros por ataques, fallas de hardware, errores de software o eventos de fuerza mayor.</li>
-          <li><strong>Incidentes en proveedores externos de infraestructura:</strong> vulnerabilidades, brechas, interrupciones o fallos originados en terceros esenciales fuera del control directo del Operador (incluyendo proveedores de servidores VPS, almacenamiento en la nube, CDN/DNS, redes de telecomunicaciones, bibliotecas de código abierto, pasarelas de pago como PayPal o sistemas operativos del dispositivo del usuario).</li>
+          <li><strong>Incidentes en proveedores externos de infraestructura:</strong> vulnerabilidades, brechas, interrupciones o fallos originados en terceros esenciales fuera del control directo del Operador (incluyendo proveedores de servidores dedicados, almacenamiento en la nube, redes de distribución y seguridad perimetral, telecomunicaciones, bibliotecas de código abierto, pasarelas de pago certificadas o sistemas operativos del dispositivo del usuario).</li>
           <li><strong>Uso indebido de datos por terceros o negligencia del usuario:</strong> actos cometidos por terceros con información obtenida ilícitamente, así como compromisos de cuenta derivados de contraseñas débiles, reutilizadas, phishing sufrido por el usuario o dispositivos infectados.</li>
         </ul>
         <p>
@@ -432,7 +432,7 @@
           </div>
           <div class="summary-tile">
             <strong>Sin almacenamiento de tarjetas</strong>
-            <span>Todos los pagos son procesados directamente por PayPal o Whop bajo estándares PCI-DSS.</span>
+            <span>Todos los pagos son procesados directamente por pasarelas externas certificadas bajo estándares PCI-DSS.</span>
           </div>
         </div>
 
@@ -441,7 +441,7 @@
           <li><strong>Datos de cuenta y perfil:</strong> nombre completo, nombre de usuario, correo electrónico, número telefónico, país, idioma preferido, fotografía de perfil, biografía y, en cuentas del clero/instituciones, cargo o parroquia.</li>
           <li><strong>Datos de verificación de identidad y biometría (con consentimiento expreso):</strong> fotografía frontal del documento de identidad seleccionado por país, texto extraído mediante OCR local, fotografía tipo selfie para comprobación de titularidad, vector facial matemático (embedding 128-D cifrado con AES-256-GCM) y porcentaje de similitud biométrica.</li>
           <li><strong>Datos de seguridad y auditoría:</strong> dirección IP, agente de navegador, registros de inicio de sesión, eventos de protección WAF y prueba de aceptación de Términos y Condiciones (versión, fecha e IP).</li>
-          <li><strong>Datos de facturación y suscripciones:</strong> identificador de orden, pago o suscripción en PayPal o Whop, plan contratado, monto y estado del pago. <strong>Credo nunca recibe ni almacena números completos de tarjetas de crédito/débito ni códigos CVV.</strong></li>
+          <li><strong>Datos de facturación y suscripciones:</strong> identificador de referencia de orden, pago o suscripción, plan contratado, monto y estado del pago. <strong>Credo nunca recibe ni almacena números completos de tarjetas de crédito/débito ni códigos CVV.</strong></li>
           <li><strong>Contenido voluntario del usuario:</strong> publicaciones, comentarios, audios, videos, intenciones de oración, mensajes y campañas publicitarias creadas en Studio.</li>
         </ul>
 
@@ -464,9 +464,9 @@
         <h3>4. Terceros y Proveedores de Infraestructura</h3>
         <p>Credo no vende ni alquila datos personales a terceros. Solo interactúa con proveedores técnicos esenciales bajo acuerdos de seguridad:</p>
         <ul>
-          <li><strong>PayPal y Whop:</strong> procesamiento seguro de pagos, tarjetas, billeteras digitales y suscripciones recurrentes bajo certificación PCI-DSS.</li>
-          <li><strong>Cloudflare:</strong> seguridad perimetral, cifrado TLS y mitigación de ataques DDoS.</li>
-          <li><strong>Infraestructura de alojamiento y almacenamiento de medios (Hostinger VPS / InterServer):</strong> operación del servidor, base de datos y entrega de archivos multimedia públicos subidos a publicaciones.</li>
+          <li><strong>Procesadores de pago certificados:</strong> procesamiento seguro de tarjetas, billeteras digitales y suscripciones recurrentes bajo certificación PCI-DSS Nivel 1.</li>
+          <li><strong>Seguridad perimetral y red global:</strong> cifrado TLS, resolución DNS y mitigación de ataques DDoS.</li>
+          <li><strong>Infraestructura de alojamiento y almacenamiento de medios:</strong> operación de servidores dedicados, base de datos cifrada y entrega de archivos multimedia subidos a publicaciones.</li>
         </ul>
 
         <h3>5. Conservación y Eliminación de Datos (Derechos ARCO)</h3>
@@ -513,12 +513,12 @@
 
         <h3>1. Procesamiento de Pagos y Moneda</h3>
         <p>
-          Todos los precios se expresan en Dólares Estadounidenses (USD) salvo indicación distinta. Los pagos en línea se procesan a través de <strong>PayPal</strong> o <strong>Whop</strong> (tarjetas de débito/crédito, Apple Pay, Google Pay, saldo PayPal y métodos compatibles). Al confirmar un pago, usted acepta igualmente los términos de servicio de la pasarela seleccionada y autoriza el cargo correspondiente.
+          Todos los precios se expresan en Dólares Estadounidenses (USD) salvo indicación distinta. Los pagos en línea se procesan a través de pasarelas financieras certificadas PCI-DSS (tarjetas de débito/crédito, billeteras digitales y métodos compatibles). Al confirmar un pago, usted acepta igualmente las condiciones de procesamiento financiero aplicables y autoriza el cargo correspondiente.
         </p>
 
         <h3>2. Suscripciones Recurrentes (Credo One) y Cancelación</h3>
         <ul>
-          <li>Las suscripciones mensuales o anuales se renuevan automáticamente al cierre de cada período salvo que usted cancele antes de la fecha de renovación desde <strong>Credo One → Mi Plan y Movimientos → Cancelar plan</strong> o directamente desde su cuenta de PayPal.</li>
+          <li>Las suscripciones mensuales o anuales se renuevan automáticamente al cierre de cada período salvo que usted cancele antes de la fecha de renovación desde <strong>Credo One → Mi Plan y Movimientos → Cancelar plan</strong> o desde el panel de Facturación en Studio.</li>
           <li>Al cancelar una suscripción, no se generarán cargos futuros y conservará sus beneficios hasta el final del período ya abonado.</li>
           <li>El Operador podrá ajustar tarifas futuras notificándolo con antelación razonable; los cambios nunca afectarán períodos ya pagados.</li>
         </ul>
@@ -540,7 +540,7 @@
           <li>Derechos irrenunciables de desistimiento previstos por leyes imperativas de protección al consumidor aplicables al comprador.</li>
         </ul>
         <p>
-          Antes de abrir una disputa o contracargo (chargeback) bancario, el usuario se compromete a contactar a soporte en <a href="mailto:soporte@credoapp.tech">soporte@credoapp.tech</a> indicando el ID de transacción de PayPal para una resolución ágil en un máximo de 7 días hábiles. Los contracargos fraudulentos o abusivos conllevan la suspensión permanente de la cuenta.
+          Antes de abrir una disputa o contracargo (chargeback) bancario, el usuario se compromete a contactar a soporte en <a href="mailto:soporte@credoapp.tech">soporte@credoapp.tech</a> indicando el código de referencia de la transacción para una resolución ágil en un máximo de 7 días hábiles. Los contracargos fraudulentos o abusivos conllevan la suspensión permanente de la cuenta.
         </p>
       </article>
 

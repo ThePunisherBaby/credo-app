@@ -142,6 +142,7 @@ export async function mount({ root, app, signal }) {
 
     stage.innerHTML = items.map((it, idx) => {
       const thumb = makeThumbUrl(it);
+      const watch = makeWatchUrl(it);
       const isInternal = Boolean(it.post_id) && !it.is_external;
       const av = isInternal && it.avatar_url
         ? (/^https?:\/\/(aire96fm\.com\.do|reflexionandolapalabra\.com)/i.test(it.avatar_url)
@@ -187,7 +188,7 @@ export async function mount({ root, app, signal }) {
               <span>Guardar</span>
             </button>
             <button type="button" class="vid-rail-btn" data-act="share">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
               <span>Compartir</span>
             </button>
             ${watch ? `

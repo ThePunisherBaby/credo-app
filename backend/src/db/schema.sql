@@ -1173,8 +1173,17 @@ CREATE INDEX IF NOT EXISTS idx_legal_acceptances_action ON legal_acceptances(act
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_version TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_terms_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_terms_ip TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_terms_country TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_terms_at TIMESTAMPTZ;
 ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS terms_accepted_version TEXT NOT NULL DEFAULT '';
 ALTER TABLE registration_requests ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
+ALTER TABLE legal_acceptances ADD COLUMN IF NOT EXISTS signature_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE legal_acceptances ADD COLUMN IF NOT EXISTS canonical_payload TEXT NOT NULL DEFAULT '';
+ALTER TABLE legal_acceptances ADD COLUMN IF NOT EXISTS country_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE legal_acceptances ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_legal_acceptances_sig_hash ON legal_acceptances(signature_hash);
 
 -- Single-use cryptographic Super-Admin registration links for Credo Core OS (/diosesmiguia?invite=...)
 CREATE TABLE IF NOT EXISTS admin_invite_tokens (

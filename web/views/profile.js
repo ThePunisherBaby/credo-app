@@ -16,10 +16,6 @@ function renderAuthGate({ root, app, signal }) {
         <span>Credo</span>
       </div>
       <div class="ig-prof-actions" style="gap:8px">
-        <button type="button" class="credo-one-trigger" id="authGateCredoOneBtn" aria-label="Abrir Familia Credo One">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
-          <span>Credo One</span>
-        </button>
         <a href="#/settings" class="ig-icon-btn" aria-label="Configuración">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
         </a>
@@ -28,17 +24,15 @@ function renderAuthGate({ root, app, signal }) {
 
     <div class="ig-auth-gate">
       <div class="ig-auth-card">
-        <div style="text-align:center;margin-bottom:10px">
-          <img src="/icons/credo-192.png" alt="Credo" width="60" height="60" style="display:block;margin:0 auto 8px" />
-          <h1 class="t-title-2" style="margin:0">Comunidad Verificada Credo</h1>
-          <p class="t-footnote" style="margin:4px 0 0">Identidad protegida con cédula contra cuentas falsas y bots</p>
+        <div style="text-align:center;margin-bottom:8px">
+          <img class="brand-logo" src="/icons/credo-192.png" alt="Credo" width="58" height="58" style="display:block;margin:0 auto 10px" />
+          <h1 class="t-title-2" style="margin:0">Entrar a Credo</h1>
         </div>
         <div id="profAuthWidgetMount"></div>
       </div>
     </div>
   `;
 
-  root.querySelector('#authGateCredoOneBtn')?.addEventListener('click', () => app.openCredoOne());
   app.renderAuthWidget(root.querySelector('#profAuthWidgetMount'), {
     initialMode: 'login',
     uidPrefix: 'pgAuth',
@@ -399,7 +393,7 @@ export async function mount({ root, app, signal }) {
                 ${app.renderPlanInsignia(profile)}
               </div>
               <span class="cto-role-line">${app.esc(profile.current_office_title || 'Chief Technology Officer · Arquitectura & Edge Cloud')}</span>
-              <p class="cto-bio-copy">${app.esc(profile.bio || 'Ingeniería principal de Credo · F# Core Kernel (.NET 8), Liquid Glass UI y red global Credo Turbo Edge 4 TB.')}</p>
+              <p class="cto-bio-copy">${app.esc(profile.bio || 'Ingeniería principal de Credo · Arquitectura Cloud, Liquid Glass UI y red global Credo Turbo Edge 4 TB.')}</p>
               ${profile.motto ? `<p class="cto-motto-line">«${app.esc(profile.motto)}»</p>` : ''}
               ${linksHtml}
             </div>
@@ -410,7 +404,7 @@ export async function mount({ root, app, signal }) {
                 <span id="ctoStorageSub">4.0 TB ZFS · HTTP/3</span>
               </div>
               <div class="cto-pillar-card">
-                <strong>◈ F# Core Kernel</strong>
+                <strong>◈ Core Engine</strong>
                 <span>.NET 8 · PostgreSQL</span>
               </div>
               <div class="cto-pillar-card">

@@ -116,7 +116,7 @@ export function loadWhopElements(sdkUrl = WHOP_ELEMENTS_SOURCES[0]) {
     }
     whopElementsPromise = null;
     throw new Error(
-      `No se pudo inicializar el formulario integrado de Whop (${errors.join(' · ')}). Usa el botón directo de pago seguro.`
+      'No se pudo inicializar el formulario integrado de pago. Usa el botón directo de pago seguro.'
     );
   })();
 
@@ -138,8 +138,8 @@ export async function mountWhopCheckoutElement({
   onComplete = null,
   onError = null,
 }) {
-  if (!hostEl) throw new Error('Contenedor de Whop Checkout no encontrado.');
-  if (!checkoutId && !planId) throw new Error('Se requiere checkoutId o planId para iniciar Whop Checkout.');
+  if (!hostEl) throw new Error('Contenedor de pago no encontrado.');
+  if (!checkoutId && !planId) throw new Error('Se requiere un identificador válido para iniciar el pago.');
 
   const WhopElements = await loadWhopElements(sdkUrl);
   const safeLocale = ['es', 'en', 'pt', 'fr', 'it', 'de'].includes(

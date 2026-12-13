@@ -20,7 +20,7 @@ export async function mount({ root, app }) {
       <div class="ios-row" style="flex-direction:column;align-items:stretch;gap:10px">
         <div>
           <div class="ios-row-label">${app.esc(d.profile.theme || 'Apariencia')}</div>
-          <div class="ios-row-sub">Elige claro, oscuro OLED o seguir el sistema</div>
+          <div class="ios-row-sub">Elige claro, oscuro o seguir el sistema</div>
         </div>
         <div class="seg-tabs" style="margin-bottom:0" id="themePicker">
           <button type="button" class="seg-tab${savedTheme === 'system' ? ' is-active' : ''}" data-theme="system">${app.esc(d.profile.themeAuto || 'Sistema')}</button>

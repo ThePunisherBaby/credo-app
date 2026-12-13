@@ -122,6 +122,54 @@ function parsePlansFromFSharpSource() {
   };
 }
 
+const CLEAN_FEATURES_OVERRIDE = {
+  user_one_pro: [
+    'Todo lo incluido en Credo One Plus',
+    'Insignia Verificada Personal',
+    'Publicación multimedia de alcance abierto',
+    '1 enlace externo directo en tu biografía',
+    'Programador de publicaciones',
+    'Acceso a Credo One Studio (estadísticas + 1 campaña activa con 5,000 impresiones/mes)',
+  ],
+  biz_one_plus: [
+    'Insignia Comercial Verificada',
+    'Permiso oficial de publicación comercial e institucional',
+    'Botones de acción en publicaciones ("Ir a WhatsApp" o "Visitar Web")',
+    '2 asientos de equipo (Propietario + Editor)',
+    'Credo One Studio con hasta 3 campañas activas simultáneas',
+    'Bolsa garantizada de 20,000 impresiones mensuales en el feed',
+  ],
+  biz_one_pro: [
+    'Todo lo incluido en Credo One Plus',
+    'Posición prioritaria en la barra superior de transmisiones "En Vivo"',
+    'Cartelera fija de horarios y eventos en el perfil',
+    'Botones avanzados ("WhatsApp", "Web", "Ofrenda Digital", "Registro a Evento")',
+    '5 asientos de administración multinivel',
+    'Campañas ilimitadas con segmentación geográfica (país/ciudad) y destaque en Explorar',
+    'Bolsa garantizada de 75,000 impresiones mensuales + exportación CSV/PDF',
+  ],
+  biz_one_enterprise: [
+    'Insignia Dorada Corporativa + avatar institucional',
+    'Red de Subcuentas Afiliadas vinculadas con tu organización',
+    'Asientos ilimitados + flujo de aprobación de contenido',
+    'Registro de actividad completo e inmutable',
+    'Centro de Comando Masivo con 350,000+ impresiones mensuales garantizadas',
+    'Patrocinio nativo exclusivo ("Evangelio / Oración del día presentado por tu institución")',
+    'Banners destacados en Explorar, formularios de contacto integrados y reporte mensual PDF',
+  ],
+};
+
+function sanitizeCatalogCopy(catalog) {
+  if (!catalog || !Array.isArray(catalog.plans)) return catalog;
+  return {
+    ...catalog,
+    plans: catalog.plans.map((p) => ({
+      ...p,
+      features: CLEAN_FEATURES_OVERRIDE[p.sku] || (p.features || []).filter((f) => !/sla|factura\s*fiscal|rnc/i.test(String(f))),
+    })),
+  };
+}
+
 let cachedCatalog = null;
 
 function getKernelCatalog() {
@@ -129,10 +177,10 @@ function getKernelCatalog() {
   const fromBin = invokeBinary(['catalog']);
   if (fromBin && Array.isArray(fromBin.plans) && fromBin.plans.length === 5) {
     console.log(`[fsharp-kernel] Active engine: ${fromBin.engine} (seal=${fromBin.integrity_seal.slice(0, 12)}…)`);
-    cachedCatalog = fromBin;
+    cachedCatalog = sanitizeCatalogCopy(fromBin);
     return cachedCatalog;
   }
-  cachedCatalog = parsePlansFromFSharpSource();
+  cachedCatalog = sanitizeCatalogCopy(parsePlansFromFSharpSource());
   console.log(`[fsharp-kernel] Active engine: ${cachedCatalog.engine} (seal=${cachedCatalog.integrity_seal.slice(0, 12)}…)`);
   return cachedCatalog;
 }
@@ -153,7 +201,7 @@ function verifyPayment(sku, cycle, amountCents) {
       allowed: false,
       code: 'PAYMENT_AMOUNT_TAMPERED',
       http_status: 402,
-      message: `Monto recibido (${amountCents}¢) inferior al precio oficial F# (${expected}¢).`,
+      message: `El monto recibido no coincide con la tarifa oficial del plan.`,
     };
   }
   return { allowed: true, code: `VERIFIED_${spec.sku}_${expected}`, http_status: 200, message: 'OK' };

@@ -503,14 +503,14 @@ router.post('/campaigns/:id/paypal-order', requireAuth, requireOrgRole(['owner',
     const { getSetting } = require('../services/systemState');
     const { requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
     if (getSetting('pause_paypal_checkout')?.enabled) {
-      return res.status(503).json({ error: 'Los pagos con PayPal están pausados temporalmente por administración.' });
+      return res.status(503).json({ error: 'Esta modalidad de pago está pausada temporalmente por administración.' });
     }
     if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Publicidad antes de pagar tu campaña.')) {
       return;
     }
     const { createOrderV2, isPayPalConfigured } = require('../services/paypal');
     if (!isPayPalConfigured()) {
-      return res.status(503).json({ error: 'PayPal no está configurado en el servidor.' });
+      return res.status(503).json({ error: 'La pasarela de pago alternativo no está disponible en este momento.' });
     }
 
     const campaignId = Number(req.params.id);
@@ -601,7 +601,7 @@ router.post('/campaigns/:id/paypal-capture', requireAuth, requireOrgRole(['owner
       } else {
         const issue = capErr?.payload?.details?.[0]?.issue || '';
         if (issue === 'INSTRUMENT_DECLINED') {
-          return res.status(402).json({ error: 'Tu banco o tarjeta rechazó el cobro. Intenta con otra tarjeta o con PayPal.' });
+          return res.status(402).json({ error: 'Tu banco o tarjeta rechazó el cobro. Intenta con otra tarjeta.' });
         }
         throw capErr;
       }
@@ -683,13 +683,13 @@ router.post('/campaigns/:id/whop-checkout', requireAuth, requireOrgRole(['owner'
     const { isWhopConfigured, createCheckoutConfiguration, getWhopStatusSnapshot } = require('../services/whop');
 
     if (getSetting('pause_whop_checkout')?.enabled) {
-      return res.status(503).json({ error: 'Los pagos con Whop están pausados temporalmente por administración.' });
+      return res.status(503).json({ error: 'Los pagos con tarjeta están pausados temporalmente por administración.' });
     }
     if (!requireTermsAccepted(req, res, 'Debes aceptar los Términos y Condiciones y la Política de Pagos y Publicidad antes de pagar tu campaña.')) {
       return;
     }
     if (!isWhopConfigured()) {
-      return res.status(503).json({ error: 'Whop aún no está configurado en el servidor.' });
+      return res.status(503).json({ error: 'La pasarela de pagos con tarjeta no está disponible en este momento.' });
     }
 
     const campaignId = Number(req.params.id);
@@ -751,7 +751,7 @@ router.post('/campaigns/:id/whop-checkout', requireAuth, requireOrgRole(['owner'
     });
   } catch (err) {
     console.error('[studio/campaigns/whop-checkout]', err);
-    return res.status(500).json({ error: err.message || 'No se pudo iniciar el pago de la campaña en Whop.' });
+    return res.status(500).json({ error: String(err.message || 'No se pudo iniciar el pago de la campaña.').replace(/whop/gi, 'Pasarela') });
   }
 });
 
@@ -760,7 +760,7 @@ router.post('/campaigns/:id/whop-confirm', requireAuth, requireOrgRole(['owner',
   try {
     const { isWhopConfigured, getPayment, extractWhopPaymentCents } = require('../services/whop');
     if (!isWhopConfigured()) {
-      return res.status(503).json({ error: 'Whop no está configurado en el servidor.' });
+      return res.status(503).json({ error: 'La pasarela de pagos no está configurada en el servidor.' });
     }
     const campaignId = Number(req.params.id);
     const { rows } = await pool.query('SELECT * FROM campaigns WHERE id = $1 AND organization_id = $2', [campaignId, req.org.id]);
@@ -826,7 +826,7 @@ router.post('/campaigns/:id/whop-confirm', requireAuth, requireOrgRole(['owner',
         `whop-camp-${paymentId}`,
         paymentId,
         paidCents,
-        `Whop · Campaña Publicitaria #${camp.id} · ${camp.title.slice(0, 60)} (${camp.impressions_allocated.toLocaleString('es-DO')} alcance)`,
+        `Campaña Publicitaria #${camp.id} · ${camp.title.slice(0, 60)} (${camp.impressions_allocated.toLocaleString('es-DO')} alcance)`,
       ]
     );
 
@@ -834,7 +834,7 @@ router.post('/campaigns/:id/whop-confirm', requireAuth, requireOrgRole(['owner',
     return res.json({ ok: true, campaign: upd.rows[0] });
   } catch (err) {
     console.error('[studio/campaigns/whop-confirm]', err);
-    return res.status(500).json({ error: err.message || 'No se pudo confirmar el pago de la campaña en Whop.' });
+    return res.status(500).json({ error: String(err.message || 'No se pudo confirmar el pago de la campaña.').replace(/whop/gi, 'Pasarela') });
   }
 });
 

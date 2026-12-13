@@ -12,11 +12,14 @@ function proxyImg(url) {
 
 const FILTERS = [
   { id: 'all', label: 'Todos' },
-  { id: 'live', label: '● En Vivo', isLive: true },
+  { id: 'live', label: 'En Vivo', isLive: true },
   { id: 'accounts', label: 'Cuentas' },
   { id: 'vids', label: 'Vids' },
   { id: 'posts', label: 'Publicaciones' },
 ];
+
+const LIVE_SIGNAL_ICON =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7"/></svg>';
 
 function normText(s) {
   return String(s || '')
@@ -47,14 +50,13 @@ export async function mount({ root, app, signal, params }) {
 
   root.innerHTML = `
     <div class="explore-sticky-top">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
         <h1 class="t-title-2" id="exploreHeading" style="margin:0;font-size:1.35rem;letter-spacing:-0.025em">${app.esc(d.nav.explore || 'Explorar')}</h1>
-        <span class="t-caption" style="color:var(--label-2);font-weight:700">Cuentas · Radios · Vids</span>
       </div>
       <search aria-labelledby="exploreHeading">
-        <form id="exploreSearchForm" action="#/explore" method="GET" class="explore-search-row" style="margin:0">
+        <form id="exploreSearchForm" action="#/explore" method="GET" class="explore-search-row">
           <label for="exploreSearchInput" class="visually-hidden">Buscar cuentas, usuarios, radios o videos</label>
-          <div class="search-field" style="margin:0;min-height:44px;background:var(--surface-2);width:100%">
+          <div class="search-field" style="background:var(--surface-2);width:100%">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
             <input
               type="search"
@@ -73,8 +75,8 @@ export async function mount({ root, app, signal, params }) {
         <div class="explore-filter-strip" id="exploreFilters" role="tablist" aria-label="Filtros de exploración">
           ${FILTERS.map((f) => `
             <button type="button" class="explore-pill${activeFilter === f.id ? ' is-active' : ''}" data-efilter="${f.id}" role="tab" aria-selected="${activeFilter === f.id}">
-              ${f.isLive ? '<span class="live-dot" style="width:7px;height:7px" aria-hidden="true"></span>' : ''}
-              <span>${app.esc(f.label.replace(/^●\s*/, ''))}</span>
+              ${f.isLive ? LIVE_SIGNAL_ICON : ''}
+              <span>${app.esc(f.label)}</span>
             </button>
           `).join('')}
         </div>
@@ -120,37 +122,43 @@ export async function mount({ root, app, signal, params }) {
     if (!liveData) return `<div class="empty-box">Cargando señales en vivo…</div>`;
     const st = audioEngine.getState();
     const hero = liveData.hero;
-    const radios = filterByQuery(liveData.radios || [], (c) => `${c.name} ${c.tagline} ${c.current_program} ${c.host_name}`);
+    const allRadios = filterByQuery(liveData.radios || [], (c) => `${c.name} ${c.tagline} ${c.current_program} ${c.host_name}`);
+    const showHero = Boolean(hero && (!searchQ || normText(`${hero.name} ${hero.tagline} ${hero.current_program}`).includes(normText(searchQ))));
+    const otherRadios = showHero ? allRadios.filter((c) => c.id !== hero.id) : allRadios;
     const heroArt = proxyImg(hero?.cover_url);
     const heroIsPlaying = st.playing && st.channel?.id === hero?.id;
 
+    const playGlyph = (active) =>
+      active
+        ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="margin-left:1.5px" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+
     return `
-      ${hero && (!searchQ || normText(`${hero.name} ${hero.tagline} ${hero.current_program}`).includes(normText(searchQ))) ? `
+      ${showHero ? `
         <article class="hero-live-card" data-channel-id="${hero.id}">
-          ${heroArt ? `<img class="hero-live-bg" src="${app.esc(heroArt)}" alt="" aria-hidden="true" />` : ''}
-          <div class="hero-live-scrim" aria-hidden="true"></div>
           <div class="hero-live-content">
             <div class="hero-live-top">
-              <span class="live-badge-pill"><span class="live-dot" style="background:#fff" aria-hidden="true"></span>${app.esc(d.live.onAir)}</span>
-              <span class="listeners-pill">${app.esc(hero.frequency || 'RADIO')}</span>
+              <span class="live-badge-pill">${LIVE_SIGNAL_ICON}<span>En directo</span></span>
+              <span class="listeners-pill">${app.esc(hero.frequency || 'Radio Católica')}</span>
             </div>
 
             <div class="hero-live-row">
               ${heroArt ? `<img class="hero-live-art" src="${app.esc(heroArt)}" alt="${app.esc(hero.name)}" fetchpriority="high" />` : ''}
               <div style="flex:1;min-width:0">
-                <p style="margin:0;font-size:0.72rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#66B2FF">${app.esc(hero.tagline)}</p>
-                <h2 class="t-title-2" style="color:#fff;margin-top:4px">${app.esc(hero.name)}</h2>
-                <p style="margin:4px 0 0;font-size:0.86rem;color:rgba(255,255,255,0.85)">${app.esc(hero.current_program || '')}</p>
-                ${hero.city ? `<p style="margin:3px 0 0;font-size:0.74rem;color:rgba(255,255,255,0.65)">${app.esc(hero.city)}</p>` : ''}
+                <p style="margin:0;font-size:0.72rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--gold-text)">${app.esc(hero.tagline || 'Señal Principal')}</p>
+                <h2 class="t-title-2" style="margin-top:3px;color:var(--label)">${app.esc(hero.name)}</h2>
+                <p style="margin:3px 0 0;font-size:0.85rem;color:var(--label-2)">${app.esc(hero.current_program || '')}</p>
+                ${hero.city ? `<p style="margin:2px 0 0;font-size:0.74rem;color:var(--label-3)">${app.esc(hero.city)}</p>` : ''}
               </div>
             </div>
 
             <div style="display:flex;gap:10px;flex-wrap:wrap">
               <button type="button" class="btn btn-gold btn-sm" id="heroListenBtn">
-                ${heroIsPlaying ? '⏸ ' + app.esc(d.live.pauseNow) : '▶ ' + app.esc(d.live.listenNow)}
+                ${playGlyph(heroIsPlaying)}
+                <span>${heroIsPlaying ? 'Pausar señal' : app.esc(d.live.listenNow || 'Escuchar en vivo')}</span>
               </button>
-              <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.14);color:#fff" id="heroOpenSheetBtn">
-                Reproductor
+              <button type="button" class="btn btn-soft btn-sm" id="heroOpenSheetBtn">
+                Abrir reproductor
               </button>
             </div>
           </div>
@@ -158,27 +166,27 @@ export async function mount({ root, app, signal, params }) {
       ` : ''}
 
       <div class="section-bar">
-        <h2 class="t-title-2">Emisoras Católicas</h2>
-        <span class="t-footnote">${radios.length} en vivo</span>
+        <h2 class="t-title-3">Más Emisoras</h2>
+        <span class="t-footnote">${allRadios.length} disponibles</span>
       </div>
-      ${radios.length === 0
+      ${otherRadios.length === 0 && !showHero
         ? `<div class="empty-box">No hay emisoras que coincidan con tu búsqueda.</div>`
-        : `
-          <div class="radio-grid">
-            ${radios.map((ch) => {
+        : otherRadios.length === 0
+          ? ''
+          : `
+          <div class="live-station-list">
+            ${otherRadios.map((ch) => {
               const isCur = st.channel?.id === ch.id;
               const active = isCur && st.playing;
               const art = proxyImg(ch.cover_url);
               return `
-                <button type="button" class="station-card${isCur ? ' is-playing' : ''}" data-play-ch="${ch.id}">
-                  <div class="station-art-wrap" style="--st-accent:${app.esc(ch.accent_color || '#0A84FF')}">
-                    ${art ? `<img src="${app.esc(art)}" alt="${app.esc(ch.name)}" loading="lazy" />` : ''}
-                    <div class="station-art-scrim"></div>
-                    <span class="station-freq-badge">${app.esc(ch.frequency || 'EN VIVO')}</span>
-                    <span class="station-play-fab" aria-hidden="true">${active ? '⏸' : '▶'}</span>
+                <button type="button" class="live-station-row${isCur ? ' is-playing' : ''}" data-play-ch="${ch.id}">
+                  ${art ? `<img class="live-station-art" src="${app.esc(art)}" alt="${app.esc(ch.name)}" loading="lazy" />` : `<span class="live-station-art" style="display:grid;place-items:center;font-weight:800;color:var(--gold-text)">FM</span>`}
+                  <div class="live-station-meta">
+                    <strong>${app.esc(ch.name)}</strong>
+                    <span>${app.esc([ch.frequency, ch.current_program || ch.tagline].filter(Boolean).join(' · '))}</span>
                   </div>
-                  <strong class="station-name">${app.esc(ch.name)}</strong>
-                  <span class="station-prog">${app.esc(ch.current_program || ch.tagline || '')}</span>
+                  <span class="live-station-play" aria-hidden="true">${playGlyph(active)}</span>
                 </button>
               `;
             }).join('')}
@@ -317,7 +325,13 @@ export async function mount({ root, app, signal, params }) {
 
     if (activeFilter === 'accounts') {
       bodyEl.innerHTML = `
-        <div class="section-bar"><h2 class="t-title-2">Cuentas y Comunidad</h2><span class="t-footnote">${fAccounts.length}</span></div>
+        <div class="section-bar">
+          <div>
+            <h2 class="t-title-2">${searchQ ? 'Resultados de cuentas' : 'Cuentas Destacadas'}</h2>
+            ${!searchQ ? '<p class="t-caption" style="margin:2px 0 0">Seleccionadas según tu región, relevancia e interacciones recientes</p>' : ''}
+          </div>
+          <span class="t-footnote">${fAccounts.length}</span>
+        </div>
         ${renderAccountRows(fAccounts)}
       `;
       bindHandlers();
@@ -599,7 +613,7 @@ export async function mount({ root, app, signal, params }) {
 
   // Instant 0ms synchronous paint from local cache (zero skeletons on cached visits!)
   const cLive = app.getCached('/api/v1/live');
-  const cUsers = app.getCached('/api/v1/users?limit=50') || app.getCached('/api/v1/users?clergy_only=true&limit=25');
+  const cUsers = app.getCached('/api/v1/users?featured=true&limit=20');
   const cVids = app.getCached('/api/v1/vids');
   const cPosts = app.getCached('/api/v1/posts?scope=global&limit=20') || app.getCached('/api/v1/posts?scope=global&limit=6&offset=0');
   if (cLive || cUsers || cPosts) {
@@ -617,7 +631,7 @@ export async function mount({ root, app, signal, params }) {
   try {
     const [liveRes, usersRes, vidsRes, postsRes] = await Promise.allSettled([
       app.api('/api/v1/live', { signal }),
-      app.api('/api/v1/users?limit=50', { signal }),
+      app.api('/api/v1/users?featured=true&limit=20', { signal }),
       app.api('/api/v1/vids', { signal }),
       app.api('/api/v1/posts?scope=global&limit=20', { signal }),
     ]);

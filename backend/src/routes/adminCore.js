@@ -1349,6 +1349,7 @@ router.get('/users', async (req, res) => {
               verification_status, is_ceo, is_cto, is_admin, role,
               active_plan_sku, ad_free, studio_eligible, one_badge, plan_expires_at,
               cedula_encrypted, cedula_masked, cedula_official_name, cedula_verified,
+              terms_accepted_version, terms_accepted_at, last_terms_hash, last_terms_ip, last_terms_country, last_terms_at,
               account_status, moderation_status, muted_until, suspended_until, moderation_reason,
               last_ip, last_seen_at, posts_count, followers_count, created_at
          FROM users
@@ -1410,6 +1411,39 @@ router.get('/users/:id', async (req, res) => {
     const u = uRes.rows[0];
     if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
 
+    const { verifyLegalSignature } = require('../services/legalConsent');
+    const legalRes = await pool
+      .query(
+        `SELECT id, user_id, email, action_type, terms_version,
+                ip_address, country_code, city, user_agent,
+                signature_hash, canonical_payload, metadata_json, accepted_at
+           FROM legal_acceptances
+          WHERE user_id = $1 OR (LOWER(email) = LOWER($2) AND $2 <> '')
+          ORDER BY accepted_at DESC
+          LIMIT 50`,
+        [id, String(u.email || '').trim()]
+      )
+      .catch(() => ({ rows: [] }));
+
+    const legalSignatures = legalRes.rows.map((row) => {
+      const check = verifyLegalSignature(row);
+      return {
+        id: row.id,
+        action_type: row.action_type,
+        terms_version: row.terms_version,
+        ip_address: row.ip_address || '',
+        country_code: row.country_code || '',
+        city: row.city || '',
+        user_agent: row.user_agent || '',
+        signature_hash: row.signature_hash || '',
+        hmac_verified: Boolean(check.verified),
+        legacy: Boolean(check.legacy),
+        algorithm: check.algorithm,
+        metadata: row.metadata_json || {},
+        accepted_at: row.accepted_at,
+      };
+    });
+
     const rawCed = decryptCedula(u.cedula_encrypted);
     return res.json({
       user: {
@@ -1425,6 +1459,7 @@ router.get('/users/:id', async (req, res) => {
       transactions: txRes.rows,
       reports: repRes.rows,
       organizations: orgsRes.rows,
+      legal_signatures: legalSignatures,
     });
   } catch (err) {
     console.error('[admin/users/detail]', err);

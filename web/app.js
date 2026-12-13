@@ -1,7 +1,7 @@
 // app.js — Credo Apple-Grade Core Router, Persistent Player, Liquid Glass & On-Demand View Loader
 // STRICTLY mounts ONLY the active route's ES module and DOM into #appView.
 
-import { detectLocale, getDict } from './i18n.js?v=23';
+import { detectLocale, getDict } from './i18n.js?v=71';
 import {
   attachDismissableSheet,
   createSpringPill,
@@ -18,10 +18,10 @@ import {
   springPopElement,
   syncSheetDepthState,
   MOTION,
-} from './springs.mjs?v=69';
+} from './springs.mjs?v=71';
 import { enhanceLiquidGlass } from './glass.js?v=23';
 import { audioEngine } from './audio-engine.js?v=23';
-import { createCredoOneController } from './credo-one-sheet.js?v=69';
+import { createCredoOneController } from './credo-one-sheet.js?v=71';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -438,10 +438,10 @@ class CredoApp {
         }
       });
       // Preload core ES view modules silently so dock switching never waits for JS parsing
-      import('./views/explore.js?v=69').catch(() => {});
-      import('./views/prayer.js?v=69').catch(() => {});
-      import('./views/profile.js?v=69').catch(() => {});
-      import('./views/vids.js?v=69').catch(() => {});
+      import('./views/explore.js?v=71').catch(() => {});
+      import('./views/prayer.js?v=71').catch(() => {});
+      import('./views/profile.js?v=71').catch(() => {});
+      import('./views/vids.js?v=71').catch(() => {});
     };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(warm, { timeout: 900 });
@@ -806,30 +806,30 @@ class CredoApp {
     const warmRoute = (navId) => {
       if (!navId) return;
       if (navId === 'feed') {
-        import('./views/feed.js?v=69').catch(() => {});
+        import('./views/feed.js?v=71').catch(() => {});
         if (!this._isFresh('/api/v1/posts?scope=global&limit=6&offset=0', 15_000)) {
           this.api('/api/v1/posts?scope=global&limit=6&offset=0', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'vids') {
-        import('./views/vids.js?v=69').catch(() => {});
+        import('./views/vids.js?v=71').catch(() => {});
         if (!this._isFresh('/api/v1/vids', 20_000)) {
           this.api('/api/v1/vids', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'explore') {
-        import('./views/explore.js?v=69').catch(() => {});
+        import('./views/explore.js?v=71').catch(() => {});
         if (!this._isFresh('/api/v1/live', 30_000)) {
           this.api('/api/v1/live', { ttlMs: 30_000 }).catch(() => {});
         }
-        if (!this._isFresh('/api/v1/users?limit=50', 25_000)) {
-          this.api('/api/v1/users?limit=50', { ttlMs: 25_000 }).catch(() => {});
+        if (!this._isFresh('/api/v1/users?featured=true&limit=20', 25_000)) {
+          this.api('/api/v1/users?featured=true&limit=20', { ttlMs: 25_000 }).catch(() => {});
         }
       } else if (navId === 'prayer') {
-        import('./views/prayer.js?v=69').catch(() => {});
+        import('./views/prayer.js?v=71').catch(() => {});
         if (!this._isFresh('/api/v1/prayers/intentions?filter=recent', 20_000)) {
           this.api('/api/v1/prayers/intentions?filter=recent', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'profile') {
-        import('./views/profile.js?v=69').catch(() => {});
+        import('./views/profile.js?v=71').catch(() => {});
         if (this.user?.id) {
           const uPath = `/api/v1/posts?author_id=${this.user.id}&limit=24`;
           if (!this._isFresh(uPath, 20_000)) {
@@ -849,7 +849,7 @@ class CredoApp {
       const href = el.getAttribute('href') || '';
       const m = href.match(/^#\/user\/(\d+)/);
       if (m) {
-        import('./views/parishes.js?v=69').catch(() => {});
+        import('./views/parishes.js?v=71').catch(() => {});
         const p1 = `/api/v1/users/${m[1]}`;
         if (!this._isFresh(p1, 25_000)) this.api(p1, { ttlMs: 25_000 }).catch(() => {});
       }
@@ -1135,13 +1135,13 @@ class CredoApp {
         <span class="avatar" style="--av-sz:36px;--av-bg:${this.esc(u?.avatar_color || '#0A84FF')}">
           ${avUrl ? `<img src="${this.esc(avUrl)}" alt="" />` : (u ? this.initials(u.full_name) : '✝')}
         </span>
-        <span style="flex:1;min-width:0;display:flex;flex-direction:column">
+        <span style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center">
           <strong style="font-size:0.86rem;display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
             <span style="overflow:hidden;text-overflow:ellipsis">${this.esc(u ? u.full_name : d.profile.signIn)}</span>
             ${u ? this.renderCtoInsignia(u) : ''}
             ${planMeta ? this.renderPlanInsignia(u) : ''}
           </strong>
-          <small class="t-caption" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${this.esc(u ? (u.is_ceo ? 'Dirección Administrativa · Credo' : (this.isCtoUser(u) ? 'CTO · Arquitectura Credo' : (planMeta ? planMeta.name : (d.ranks[u.ecclesiastical_rank] || 'Fiel')))) : 'Entrar a Credo')}</small>
+          ${u ? `<small class="t-caption" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${this.esc(u.is_ceo ? 'Dirección Administrativa · Credo' : (this.isCtoUser(u) ? 'CTO · Arquitectura Credo' : (planMeta ? planMeta.name : (d.ranks[u.ecclesiastical_rank] || 'Fiel'))))}</small>` : ''}
         </span>
       `;
       accBtn.onclick = () => {
@@ -1206,7 +1206,7 @@ class CredoApp {
         name: user?.active_plan_name || 'Credo One Enterprise',
         shortName: 'Enterprise',
         tier: 'enterprise',
-        subtitle: 'Cuenta Corporativa · Patrocinio y SLA dedicado',
+        subtitle: 'Cuenta Corporativa · Patrocinio institucional',
       },
     };
     return map[sku] || {
@@ -1233,9 +1233,31 @@ class CredoApp {
     return `<span class="co-insignia co-insignia--icon co-insignia--${meta.tier}" title="${this.esc(meta.name)}" aria-label="${this.esc(meta.name)}">${checkSvg}</span>`;
   }
 
+  formatSpanishError(err) {
+    const msg = String(err?.message || err || '').trim();
+    if (!msg) return 'Ocurrió un inconveniente temporal. Intenta nuevamente.';
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+      return 'No pudimos conectar con el servidor en este momento. Verifica tu conexión.';
+    }
+    if (/is not defined|cannot read propert|undefined is not|unexpected token|failed to fetch dynamically/i.test(msg)) {
+      return 'Actualizando la vista de Credo. Recarga la pantalla si persiste.';
+    }
+    if (/^login failed$/i.test(msg)) return 'No se pudo iniciar sesión en este momento.';
+    if (/^failed to load/i.test(msg)) return 'No se pudo cargar la información solicitada.';
+    return msg;
+  }
+
   syncCredoOneButton(btn, user = this.user) {
     if (!btn) return;
+    // Strict UX rules:
+    // 1) Never show Credo One purchase button when signed out (!user)
+    // 2) Automatically hide Credo One purchase buttons as soon as user has an active Credo One plan
     const meta = this.getPlanMeta(user);
+    if (!user || meta) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
     btn.classList.remove(
       'credo-one-trigger--plus',
       'credo-one-trigger--pro',
@@ -1243,20 +1265,13 @@ class CredoApp {
       'credo-one-trigger--biz-pro',
       'credo-one-trigger--enterprise'
     );
-    if (meta) {
-      btn.classList.add(`credo-one-trigger--${meta.tier}`);
-      btn.setAttribute('aria-label', `Tu plan activo: ${meta.name}`);
-      btn.innerHTML = `
-        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke-opacity="0.45" stroke-width="1.6"/><path d="M6.3 10.2 8.8 12.6 13.7 7.4"/></svg>
-        <span>${this.esc(meta.shortName)}</span>
-      `;
-    } else {
-      btn.setAttribute('aria-label', 'Abrir Familia Credo One');
-      btn.innerHTML = `
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
-        <span>Credo One</span>
-      `;
-    }
+    btn.setAttribute('aria-label', 'Abrir Familia Credo One');
+    btn.innerHTML = `
+      <span class="co-jewel-glyph" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M12 2.5L14.6 9.4L21.5 12L14.6 14.6L12 21.5L9.4 14.6L2.5 12L9.4 9.4L12 2.5Z" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="#FFFFFF"/></svg>
+      </span>
+      <span>Credo One</span>
+    `;
   }
 
   parseRoute() {
@@ -1340,17 +1355,17 @@ class CredoApp {
     // Lazy-import ONLY the required view module
     let mod;
     try {
-      if (route === 'feed') mod = await import('./views/feed.js?v=69');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=69');
-      else if (route === 'vids') mod = await import('./views/vids.js?v=69');
-      else if (route === 'explore') mod = await import('./views/explore.js?v=69');
-      else if (route === 'prayer') mod = await import('./views/prayer.js?v=69');
-      else if (route === 'user') mod = await import('./views/parishes.js?v=69');
-      else if (route === 'settings') mod = await import('./views/settings.js?v=69');
-      else if (route === 'profile') mod = await import('./views/profile.js?v=69');
-      else mod = await import('./views/feed.js?v=69');
+      if (route === 'feed') mod = await import('./views/feed.js?v=71');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=71');
+      else if (route === 'vids') mod = await import('./views/vids.js?v=71');
+      else if (route === 'explore') mod = await import('./views/explore.js?v=71');
+      else if (route === 'prayer') mod = await import('./views/prayer.js?v=71');
+      else if (route === 'user') mod = await import('./views/parishes.js?v=71');
+      else if (route === 'settings') mod = await import('./views/settings.js?v=71');
+      else if (route === 'profile') mod = await import('./views/profile.js?v=71');
+      else mod = await import('./views/feed.js?v=71');
     } catch (err) {
-      root.innerHTML = `<div class="empty-box">Error cargando vista: ${this.esc(err.message)}</div>`;
+      root.innerHTML = `<div class="empty-box">${this.esc(this.formatSpanishError(err))}</div>`;
       return;
     }
 
@@ -1377,7 +1392,7 @@ class CredoApp {
       choreographContainer(root);
     } catch (err) {
       if (err?.name !== 'AbortError') {
-        root.innerHTML = `<div class="empty-box">Error en vista: ${this.esc(err?.message || String(err))}</div>`;
+        root.innerHTML = `<div class="empty-box">${this.esc(this.formatSpanishError(err))}</div>`;
       }
     }
   }
@@ -1502,9 +1517,12 @@ class CredoApp {
       this.toast(next ? `Temporizador: ${next} minutos` : 'Temporizador desactivado');
     };
 
-    document.getElementById('fpAirplayBtn').onclick = () => {
-      this.toast('Audio listo para AirPlay / Chromecast desde el Centro de Control');
-    };
+    const airBtn = document.getElementById('fpAirplayBtn');
+    if (airBtn) {
+      airBtn.onclick = () => {
+        this.toast('Audio listo para reproducción inalámbrica desde tu dispositivo');
+      };
+    }
     document.getElementById('fpShareBtn').onclick = async () => {
       const ch = audioEngine.getState().channel;
       const url = `${location.origin}/#/live`;
@@ -2197,11 +2215,25 @@ class CredoApp {
                 <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}LogPass" aria-pressed="false">Mostrar</button>
               </div>
             </div>
+            <div class="credo-terms-sign-wrap">
+              <button type="button" class="credo-terms-sign-btn" id="${uidPrefix}LogTermsBtn" aria-pressed="false">
+                <span class="credo-terms-sign-left">
+                  <span class="credo-terms-check-orb" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 10.4 8.4 14 15.4 6.6"/></svg>
+                  </span>
+                  <span class="credo-terms-sign-copy">
+                    <strong id="${uidPrefix}LogTermsTitle">Aceptar Términos y Condiciones</strong>
+                    <small id="${uidPrefix}LogTermsSub">Toca para firmar digitalmente con clave cifrada</small>
+                  </span>
+                </span>
+                <span class="credo-terms-hash-tag" id="${uidPrefix}LogTermsTag">HASH</span>
+              </button>
+              <div class="credo-terms-links">
+                Consultar <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a>
+              </div>
+            </div>
             <div id="${uidPrefix}LogErr" class="claim-form-err" hidden role="alert"></div>
             <button type="submit" class="btn btn-gold btn-block" id="${uidPrefix}LogSubmit">${this.esc(d.profile.signIn)}</button>
-            <p class="credo-legal-footer">
-              Al continuar aceptas nuestros <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a>.
-            </p>
           </form>
         ` : `
           <form id="${uidPrefix}RegForm" class="credo-reg-form" novalidate>
@@ -2487,22 +2519,63 @@ class CredoApp {
 
       const loginForm = container.querySelector(`#${uidPrefix}LoginForm`);
       if (loginForm) {
+        let loginTermsSigned = false;
+        const termsBtn = container.querySelector(`#${uidPrefix}LogTermsBtn`);
+        const termsTitle = container.querySelector(`#${uidPrefix}LogTermsTitle`);
+        const termsSub = container.querySelector(`#${uidPrefix}LogTermsSub`);
+        const termsTag = container.querySelector(`#${uidPrefix}LogTermsTag`);
+        const errBox = container.querySelector(`#${uidPrefix}LogErr`);
+
+        termsBtn?.addEventListener('click', () => {
+          loginTermsSigned = !loginTermsSigned;
+          termsBtn.classList.toggle('is-signed', loginTermsSigned);
+          termsBtn.classList.remove('is-error');
+          termsBtn.setAttribute('aria-pressed', String(loginTermsSigned));
+          if (termsTitle) {
+            termsTitle.textContent = loginTermsSigned
+              ? 'Términos y Condiciones aceptados'
+              : 'Aceptar Términos y Condiciones';
+          }
+          if (termsSub) {
+            termsSub.textContent = loginTermsSigned
+              ? 'Firma criptográfica lista para verificación'
+              : 'Toca para firmar digitalmente con clave cifrada';
+          }
+          if (termsTag) {
+            termsTag.textContent = loginTermsSigned ? '✓ HASH' : 'HASH';
+          }
+          if (loginTermsSigned && errBox) errBox.hidden = true;
+          this.springs?.springPopElement(termsBtn, 1.03);
+        });
+
         loginForm.addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const fd = new FormData(loginForm);
-          const errBox = container.querySelector(`#${uidPrefix}LogErr`);
           const subBtn = container.querySelector(`#${uidPrefix}LogSubmit`);
+          if (!loginTermsSigned) {
+            termsBtn?.classList.add('is-error');
+            if (errBox) {
+              errBox.textContent = 'Pulsa el botón «Aceptar Términos y Condiciones» para confirmar tu firma digital.';
+              errBox.hidden = false;
+            }
+            termsBtn?.focus();
+            return;
+          }
           errBox.hidden = true;
           subBtn.disabled = true;
           try {
             const res = await this.api('/api/v1/auth/login', {
               method: 'POST',
-              body: { identifier: fd.get('identifier'), password: fd.get('password') },
+              body: {
+                identifier: fd.get('identifier'),
+                password: fd.get('password'),
+                terms_accepted: true,
+              },
             });
             this._applySession(res);
             onAuthenticated?.(res);
           } catch (err) {
-            errBox.textContent = err.message || 'Credenciales incorrectas.';
+            errBox.textContent = this.formatSpanishError(err) || 'Credenciales incorrectas.';
             errBox.hidden = false;
             subBtn.disabled = false;
           }
@@ -3541,12 +3614,27 @@ class CredoApp {
           <input id="cTitle" name="title" type="text" placeholder="Ej. Homilía dominical · Permanezcan en mi amor" />
         </div>
         <div class="field">
-          <label for="cMediaFile">Fotografía HD o Video directo (MP4 / MOV / WebP hasta 500 MB)</label>
-          <input id="cMediaFile" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" />
+          <label for="cMediaFile">Archivo multimedia (máx. 500 MB)</label>
+          <input
+            id="cMediaFile"
+            type="file"
+            hidden
+            accept="image/*,video/*,audio/*,.jpg,.jpeg,.png,.webp,.gif,.avif,.heic,.heif,.bmp,.mp4,.mov,.webm,.m4v,.mkv,.avi,.mpeg,.3gp,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac"
+          />
+          <button type="button" class="credo-upload-zone" id="cMediaDropzone">
+            <span class="credo-upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </span>
+            <span class="credo-upload-copy">
+              <strong id="cMediaFileName">Subir foto, video o audio desde tu dispositivo</strong>
+              <span id="cMediaFileHint">Todos los formatos multimedia seguros · Límite 500 MB</span>
+            </span>
+            <span class="credo-upload-pill" id="cMediaFilePill">Subir</span>
+          </button>
         </div>
         <div class="field">
-          <label for="cYouTube">O enlace de YouTube / Shorts (opcional)</label>
-          <input id="cYouTube" name="youtube_url" type="url" placeholder="https://www.youtube.com/shorts/..." />
+          <label for="cExternalVideo">O enlace de video externo (opcional)</label>
+          <input id="cExternalVideo" name="youtube_url" type="url" placeholder="https://..." />
         </div>
         <div class="field">
           <label for="cBody">Contenido</label>
@@ -3567,6 +3655,47 @@ class CredoApp {
       </form>
       `
     );
+
+    const cFileInput = dlg.querySelector('#cMediaFile');
+    const cDropzone = dlg.querySelector('#cMediaDropzone');
+    const cFileName = dlg.querySelector('#cMediaFileName');
+    const cFileHint = dlg.querySelector('#cMediaFileHint');
+    const cFilePill = dlg.querySelector('#cMediaFilePill');
+
+    const syncComposerFileUi = (f) => {
+      if (!f) return;
+      const mb = (f.size / (1024 * 1024)).toFixed(f.size >= 10 * 1024 * 1024 ? 1 : 2);
+      if (f.size > 500 * 1024 * 1024) {
+        this.toast('El archivo supera el límite de 500 MB.');
+        cFileInput.value = '';
+        return;
+      }
+      cDropzone?.classList.add('has-file');
+      if (cFileName) cFileName.textContent = f.name;
+      if (cFileHint) cFileHint.textContent = `${mb} MB listos para subir`;
+      if (cFilePill) cFilePill.textContent = 'Cambiar';
+    };
+
+    cDropzone?.addEventListener('click', () => cFileInput?.click());
+    cFileInput?.addEventListener('change', () => syncComposerFileUi(cFileInput.files?.[0]));
+    cDropzone?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      cDropzone.classList.add('is-dragover');
+    });
+    cDropzone?.addEventListener('dragleave', () => cDropzone.classList.remove('is-dragover'));
+    cDropzone?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      cDropzone.classList.remove('is-dragover');
+      const dropped = e.dataTransfer?.files?.[0];
+      if (dropped && cFileInput) {
+        try {
+          const dt = new DataTransfer();
+          dt.items.add(dropped);
+          cFileInput.files = dt.files;
+        } catch {}
+        syncComposerFileUi(dropped);
+      }
+    });
 
     dlg.querySelector('#composeForm').addEventListener('submit', async (ev) => {
       ev.preventDefault();

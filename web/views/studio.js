@@ -1,27 +1,54 @@
 // views/studio.js — Credo One Studio (/studio/overview, /campaigns, /team, /billing)
 // Clean Adaptive Light/Dark UI (Zero muddy shadows) · Pay-Per-Campaign Reach ($1 USD = 500 reach, $1–$2,500 USD)
 
-import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=69';
+import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=71';
 
 const REACH_PER_USD = 500;
 const MIN_CAMPAIGN_USD = 1;
 const MAX_CAMPAIGN_USD = 2500;
 
+const ROLE_LABELS = {
+  owner: 'Propietario',
+  admin: 'Administrador',
+  editor: 'Editor',
+  moderator: 'Moderador',
+  analyst: 'Analista',
+};
+
 const ROLE_DESCRIPTIONS = {
-  owner: 'Control absoluto, facturación PayPal, eliminación de cuenta y gestión de Admins.',
-  admin: 'Configura perfil institucional, gestiona miembros (excepto Owner), aprueba y lanza campañas.',
+  owner: 'Control absoluto, facturación, métodos de pago y gestión de Administradores.',
+  admin: 'Configura perfil institucional, gestiona miembros (excepto Propietario), aprueba y lanza campañas.',
   editor: 'Crea publicaciones, transmisiones En Vivo y borradores de campañas (requiere aprobación en Enterprise).',
-  moderator: 'Responde y modera comentarios, mensajes y peticiones de oración de la comunidad.',
-  analyst: 'Acceso exclusivo de solo lectura a métricas y exportación de reportes CSV/PDF.',
+  moderator: 'Responde y modera comentarios, mensajes e intenciones de oración de la comunidad.',
+  analyst: 'Acceso exclusivo de solo lectura a métricas y exportación de reportes CSV.',
 };
 
 const CTA_PRESETS = [
-  { id: 'whatsapp', label: 'Enviar WhatsApp', defaultText: 'Ir a WhatsApp', icon: '💬' },
-  { id: 'web', label: 'Abrir Sitio Web', defaultText: 'Visitar Sitio Web', icon: '🌐' },
-  { id: 'offering', label: 'Realizar Ofrenda / Aporte', defaultText: 'Ofrendar Ahora', icon: '🙏', proOnly: true },
-  { id: 'event_register', label: 'Registro a Evento', defaultText: 'Registrarme al Evento', icon: '📅', proOnly: true },
-  { id: 'lead_form', label: 'Formulario de Lead Nativo', defaultText: 'Solicitar Información', icon: '✦', enterpriseOnly: true },
+  { id: 'whatsapp', label: 'Enviar Mensaje Directo', defaultText: 'Contactar ahora' },
+  { id: 'web', label: 'Abrir Sitio Web', defaultText: 'Visitar Sitio Web' },
+  { id: 'offering', label: 'Realizar Ofrenda / Aporte', defaultText: 'Ofrendar Ahora', proOnly: true },
+  { id: 'event_register', label: 'Registro a Evento', defaultText: 'Registrarme al Evento', proOnly: true },
+  { id: 'lead_form', label: 'Formulario de Contacto Nativo', defaultText: 'Solicitar Información', enterpriseOnly: true },
 ];
+
+const STUDIO_NAV_ICONS = {
+  overview: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>',
+  campaigns: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',
+  team: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  billing: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+};
+
+function sanitizeBrandLeak(str) {
+  return String(str || '')
+    .replace(/\b(PayPal|Whop)\b\s*[:·-]?\s*/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function isVideoMediaUrl(url, kind) {
+  if (kind === 'video') return true;
+  return /\.(mp4|webm|mov|m4v|mkv|ogv|avi|3gp)(\?|$)/i.test(String(url || ''));
+}
 
 const STATUS_LABELS = {
   active: 'Activa',
@@ -203,9 +230,11 @@ export async function mount({ root, app, signal, params }) {
       title: 'Acompáñanos en nuestra transmisión especial',
       body: 'Conéctate hoy con nuestra comunidad, comparte tus intenciones y descubre nuestras actividades semanales.',
       media_url: '/icons/art_gospel.jpg',
+      media_kind: 'photo',
+      media_name: '',
       cta_type: 'whatsapp',
-      cta_label: 'Ir a WhatsApp',
-      cta_url: 'https://wa.me/18095550199',
+      cta_label: 'Contactar ahora',
+      cta_url: 'https://credoapp.tech',
       target_country: 'DO',
       target_city: 'Santo Domingo',
       target_category: 'general',
@@ -264,7 +293,7 @@ export async function mount({ root, app, signal, params }) {
   }
 
   async function ensurePayPalSmartSdk(clientId) {
-    if (!clientId) throw new Error('PAYPAL_CLIENT_ID no configurado en el servidor.');
+    if (!clientId) throw new Error('Pasarela de pago secundario no configurada en el servidor.');
     if (window.paypal_pay?.Buttons) return window.paypal_pay;
     return new Promise((resolve, reject) => {
       const existing = document.getElementById('credo-paypal-sdk-v5-pay');
@@ -274,8 +303,8 @@ export async function mount({ root, app, signal, params }) {
       s.setAttribute('data-namespace', 'paypal_pay');
       s.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(clientId)}&intent=capture&currency=USD&components=buttons,messages&enable-funding=card,paylater&disable-funding=sepa,giropay,sofort,bancontact,eps,ideal,mybank,p24&locale=es_DO`;
       s.async = true;
-      s.onload = () => (window.paypal_pay?.Buttons ? resolve(window.paypal_pay) : reject(new Error('PayPal SDK no disponible')));
-      s.onerror = () => reject(new Error('No se pudo cargar el SDK oficial de PayPal.'));
+      s.onload = () => (window.paypal_pay?.Buttons ? resolve(window.paypal_pay) : reject(new Error('Módulo de billetera digital no disponible')));
+      s.onerror = () => reject(new Error('No se pudo cargar el módulo de billetera digital.'));
       document.head.appendChild(s);
     });
   }
@@ -289,21 +318,20 @@ export async function mount({ root, app, signal, params }) {
     let currentOrderId = campaign.paypal_order_id || '';
     let cachedApproveUrl = '';
 
-    // Render unobstructed inline checkout inside .studio-main (never inside <dialog showModal()> top-layer!)
     const mainEl = root.querySelector('.studio-main');
     if (!mainEl) return;
 
     mainEl.innerHTML = `
-      <div class="studio-glass-panel" style="padding:20px;display:flex;flex-direction:column;gap:16px;max-width:640px">
+      <div class="studio-glass-panel" style="padding:22px;display:flex;flex-direction:column;gap:16px;max-width:640px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div>
-            <span class="co-badge-popular">Pago Seguro · Whop &amp; PayPal</span>
+            <span class="co-badge-popular">Pago Seguro Cifrado</span>
             <h2 style="margin:6px 0 2px;font-size:1.18rem;font-weight:800;color:var(--st-ink)">Pagar y Activar Campaña</h2>
           </div>
           <button type="button" class="co-back-btn" style="margin:0" id="campPayBackBtn">← Volver a Campañas</button>
         </div>
 
-        <div style="padding:14px;border-radius:12px;background:var(--st-card-2);border:1px solid var(--st-border)">
+        <div style="padding:14px;border-radius:14px;background:var(--st-card-2);border:1px solid var(--st-border)">
           <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--st-muted);font-weight:700">Resumen de Alcance Garantizado</div>
           <strong style="display:block;font-size:1.02rem;margin-top:4px;color:var(--st-ink)">${app.esc(campaign.title)}</strong>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--st-border)">
@@ -321,8 +349,8 @@ export async function mount({ root, app, signal, params }) {
         </div>
 
         <div id="campEngineTabs" class="co-flow-tabs" hidden style="margin-bottom:2px">
-          <button type="button" class="co-flow-tab is-active" data-camp-engine="whop">Tarjeta / Apple Pay</button>
-          <button type="button" class="co-flow-tab" data-camp-engine="paypal">PayPal</button>
+          <button type="button" class="co-flow-tab is-active" data-camp-engine="whop">Tarjeta</button>
+          <button type="button" class="co-flow-tab" data-camp-engine="paypal">Billetera digital</button>
         </div>
 
         <label class="credo-legal-check" style="font-size:0.8rem">
@@ -337,7 +365,7 @@ export async function mount({ root, app, signal, params }) {
         <div id="campPayErr" class="co-inline-error" hidden role="alert"></div>
 
         <div id="campWhopEnginePane" hidden style="display:flex;flex-direction:column;gap:8px">
-          <div id="campWhopEmbedHost" style="min-height:110px;border-radius:12px;overflow:hidden;border:1px solid var(--st-border);background:var(--st-card-2)">
+          <div id="campWhopEmbedHost" style="min-height:110px;border-radius:14px;overflow:hidden;border:1px solid var(--st-border);background:var(--st-card-2)">
             <div style="padding:16px;text-align:center">
               <button type="button" class="co-cta-btn co-cta-sapphire" id="campUnlockWhopBtn" style="width:auto;padding-inline:22px;min-height:40px">
                 <span>Continuar al pago</span>
@@ -350,11 +378,11 @@ export async function mount({ root, app, signal, params }) {
         </div>
 
         <div id="campPayPalEnginePane" style="display:flex;flex-direction:column;gap:8px">
-          <div id="campPayPalSdkHost" style="min-height:96px;padding:12px;border-radius:12px;background:#FFFFFF;border:1px solid var(--st-border)">
-            <div style="text-align:center;color:#475569;font-size:0.84rem;padding:18px 0">Cargando botones oficiales de PayPal y Tarjeta…</div>
+          <div id="campPayPalSdkHost" style="min-height:96px;padding:12px;border-radius:14px;background:#FFFFFF;border:1px solid var(--st-border)">
+            <div style="text-align:center;color:#475569;font-size:0.84rem;padding:18px 0">Cargando módulo de pago seguro…</div>
           </div>
           <button type="button" class="co-cta-btn co-cta-glass" id="campDirectRedirectBtn" style="min-height:42px;font-size:0.84rem">
-            <span>Abrir pago en ventana directa de PayPal ($${totalUsd} USD) ↗</span>
+            <span>Continuar en ventana de pago seguro ($${totalUsd} USD) ↗</span>
           </button>
           <button type="button" class="co-cta-btn co-cta-sapphire" id="campConfirmPaypalBtn" ${currentOrderId ? '' : 'hidden'}>
             <span>✓ Confirmar Pago y Activar Campaña</span>
@@ -406,7 +434,7 @@ export async function mount({ root, app, signal, params }) {
           method: 'POST',
           body: { org_id: org.id, terms_accepted: true },
         });
-        if (!res?.checkout_id) throw new Error('Whop no devolvió checkout_id.');
+        if (!res?.checkout_id) throw new Error('No se pudo inicializar la sesión de pago.');
         checkoutRes = res;
         whopMounted = true;
         if (whopFallback && res.purchase_url) {
@@ -431,7 +459,7 @@ export async function mount({ root, app, signal, params }) {
           onComplete: async (payload) => {
             if (payload?.result && payload.result !== 'payment') return;
             const payId = String(payload?.paymentId || payload?.receipt_id || '').trim();
-            setStatus('Pago confirmado en Whop. Enviando campaña a revisión de Credo OS…');
+            setStatus('Pago confirmado. Enviando campaña a revisión de Credo OS…');
             if (payId) {
               for (let i = 0; i < 3; i += 1) {
                 try {
@@ -449,10 +477,10 @@ export async function mount({ root, app, signal, params }) {
             await loadContext();
             await loadSectionData();
             renderStudio();
-            app.toast('¡Pago confirmado con Whop! Tu anuncio está en revisión por Credo OS.');
+            app.toast('¡Pago confirmado! Tu anuncio está en revisión por Credo OS.');
           },
           onError: (e) => {
-            if (e?.message) setErr(e.message);
+            if (e?.message) setErr(sanitizeBrandLeak(e.message));
           },
         });
       } catch (err) {
@@ -462,18 +490,18 @@ export async function mount({ root, app, signal, params }) {
           if (whopFallback) whopFallback.hidden = true;
           whopHost.innerHTML = `
             <div style="padding:20px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px">
-              <strong style="font-size:0.88rem;color:var(--st-ink)">Sesión segura de Whop Checkout lista</strong>
+              <strong style="font-size:0.88rem;color:var(--st-ink)">Sesión de pago seguro lista</strong>
               <p style="margin:0;font-size:0.8rem;color:var(--st-muted);line-height:1.45;max-width:400px">
-                Tu navegador restringió el formulario embebido. Completa tu pago en la pasarela cifrada oficial de Whop y volverás automáticamente a Studio.
+                Tu navegador restringió el formulario integrado. Completa tu pago en la pasarela cifrada y volverás automáticamente a Studio.
               </p>
               <a href="${app.esc(checkoutRes.purchase_url)}" target="_self" class="co-cta-btn co-cta-sapphire" style="width:auto;padding-inline:20px;text-decoration:none">
-                <span>Continuar pago seguro en Whop Checkout →</span>
+                <span>Continuar al pago seguro →</span>
               </a>
             </div>
           `;
         } else {
-          whopHost.innerHTML = `<div style="padding:16px;text-align:center;color:#EF4444;font-size:0.84rem">No se pudo iniciar la sesión de pago en Whop.</div>`;
-          setErr(err.message || 'No se pudo iniciar Whop Checkout.');
+          whopHost.innerHTML = `<div style="padding:16px;text-align:center;color:#EF4444;font-size:0.84rem">No se pudo iniciar la sesión de pago seguro.</div>`;
+          setErr(sanitizeBrandLeak(err.message) || 'No se pudo iniciar la sesión de pago.');
         }
       }
     };
@@ -569,7 +597,7 @@ export async function mount({ root, app, signal, params }) {
           style: { shape: 'pill', color: 'blue', layout: 'vertical', label: 'pay', height: 44 },
           onClick: () => {
             setErr('');
-            setStatus('Conectando con PayPal seguro…');
+            setStatus('Conectando con pasarela de pago segura…');
           },
           createOrder: async () => {
             const res = await createCampaignOrder();
@@ -580,22 +608,22 @@ export async function mount({ root, app, signal, params }) {
               await captureAndActivate(data.orderID || data.orderId);
             } catch (err) {
               setStatus('');
-              setErr(err.message || 'No se pudo capturar el pago de la campaña.');
+              setErr(sanitizeBrandLeak(err.message) || 'No se pudo capturar el pago de la campaña.');
             }
           },
           onCancel: () => setStatus(''),
           onError: (err) => {
             setStatus('');
-            setErr(err?.message || 'Error procesando PayPal. Puedes usar el botón directo debajo.');
+            setErr(sanitizeBrandLeak(err?.message) || 'Error procesando el pago. Puedes usar el botón directo debajo.');
           },
         });
         await buttons.render(sdkHost);
       }
     } catch (sdkErr) {
       if (sdkHost) {
-        sdkHost.innerHTML = `<div style="text-align:center;color:#64748B;font-size:0.82rem;padding:12px">Usa el botón directo de PayPal debajo para completar tu pago.</div>`;
+        sdkHost.innerHTML = `<div style="text-align:center;color:#64748B;font-size:0.82rem;padding:12px">Usa el botón directo debajo para completar tu pago seguro.</div>`;
       }
-      console.warn('[studio/paypal-sdk]', sdkErr?.message || sdkErr);
+      console.warn('[studio/wallet-sdk]', sdkErr?.message || sdkErr);
     }
 
     redirectBtn?.addEventListener('click', async () => {
@@ -607,9 +635,9 @@ export async function mount({ root, app, signal, params }) {
           window.location.href = res.approve_url;
           return;
         }
-        throw new Error('PayPal no devolvió el enlace de aprobación.');
+        throw new Error('No se recibió el enlace de pago.');
       } catch (err) {
-        setErr(err.message || 'No se pudo iniciar el pago en PayPal.');
+        setErr(sanitizeBrandLeak(err.message) || 'No se pudo iniciar el pago.');
         redirectBtn.disabled = false;
       }
     });
@@ -620,7 +648,7 @@ export async function mount({ root, app, signal, params }) {
         await captureAndActivate(currentOrderId);
       } catch (err) {
         setStatus('');
-        setErr(err.message || 'El pago aún no aparece completado en PayPal.');
+        setErr(sanitizeBrandLeak(err.message) || 'El pago aún no aparece confirmado.');
         confirmBtn.disabled = false;
       }
     });
@@ -651,53 +679,125 @@ export async function mount({ root, app, signal, params }) {
     if (!d) return `<div class="studio-glass-panel" style="padding:24px"><div class="skeleton" style="height:200px;border-radius:10px"></div></div>`;
     const k = d.kpis;
     const fmtDelta = (v) => `${v >= 0 ? '+' : ''}${v}% vs 30d ant.`;
+    const topCamps = Array.isArray(d.top_campaigns) ? d.top_campaigns : [];
 
     return `
       <div class="studio-kpi-grid">
         <div class="studio-glass-panel studio-kpi-card">
-          <span class="studio-kpi-label">Impresiones Totales</span>
+          <div class="studio-kpi-head">
+            <span class="studio-kpi-label">Impresiones Totales</span>
+            <span class="studio-kpi-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </span>
+          </div>
           <strong class="studio-kpi-val">${fmtNum(k.impressions.value)}</strong>
           <span class="studio-kpi-delta${k.impressions.delta_pct < 0 ? ' is-neg' : ''}">${fmtDelta(k.impressions.delta_pct)}</span>
         </div>
+
         <div class="studio-glass-panel studio-kpi-card">
-          <span class="studio-kpi-label">Clics en Botones CTA</span>
+          <div class="studio-kpi-head">
+            <span class="studio-kpi-label">Clics en Botones CTA</span>
+            <span class="studio-kpi-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 9 5 12 1.8-5.2L21 14Z"/><path d="M7.2 2.2 8 5.1"/><path d="m5.1 8-2.9-.8"/><path d="M14 4.1 12 6"/><path d="m6 12-1.9 2"/></svg>
+            </span>
+          </div>
           <strong class="studio-kpi-val">${fmtNum(k.clicks.value)}</strong>
           <span class="studio-kpi-delta${k.clicks.delta_pct < 0 ? ' is-neg' : ''}">${fmtDelta(k.clicks.delta_pct)}</span>
         </div>
+
         <div class="studio-glass-panel studio-kpi-card">
-          <span class="studio-kpi-label">Conversión (CTR)</span>
+          <div class="studio-kpi-head">
+            <span class="studio-kpi-label">Conversión (CTR)</span>
+            <span class="studio-kpi-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+            </span>
+          </div>
           <strong class="studio-kpi-val">${k.ctr.value}%</strong>
           <span class="studio-kpi-delta${k.ctr.delta_pct < 0 ? ' is-neg' : ''}">${k.ctr.delta_pct >= 0 ? '+' : ''}${k.ctr.delta_pct} pts</span>
         </div>
+
         <div class="studio-glass-panel studio-kpi-card">
-          <span class="studio-kpi-label">Alcance · Pico Vivo</span>
+          <div class="studio-kpi-head">
+            <span class="studio-kpi-label">Alcance · Pico Vivo</span>
+            <span class="studio-kpi-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"/></svg>
+            </span>
+          </div>
           <strong class="studio-kpi-val">${fmtNum(k.reach.value)}</strong>
-          <span class="studio-kpi-delta">🔴 ${fmtNum(k.reach.live_peak)} oyentes</span>
+          <span class="studio-kpi-delta" style="display:inline-flex;align-items:center;gap:6px">
+            <i style="width:7px;height:7px;border-radius:50%;background:#10B981;display:inline-block" aria-hidden="true"></i>
+            ${fmtNum(k.reach.live_peak)} oyentes
+          </span>
         </div>
       </div>
 
-      <section class="studio-glass-panel studio-chart-card">
-        <div class="studio-chart-head">
-          <div>
-            <h2 style="margin:0;font-size:1rem;font-weight:800;color:var(--st-ink)">Impresiones Orgánicas vs. Impulsadas</h2>
-            <div class="studio-chart-legend" style="margin-top:6px">
-              <span><i class="studio-dot" style="background:#0A84FF"></i>Impulsadas (Pagadas)</span>
-              <span><i class="studio-dot" style="background:#D4AF37"></i>Orgánicas</span>
+      <div class="studio-overview-bento">
+        <section class="studio-glass-panel studio-chart-card">
+          <div class="studio-chart-head">
+            <div>
+              <h2 style="margin:0;font-size:1rem;font-weight:800;color:var(--st-ink)">Impresiones Orgánicas vs. Impulsadas</h2>
+              <div class="studio-chart-legend" style="margin-top:6px">
+                <span><i class="studio-dot" style="background:#0A84FF"></i>Impulsadas</span>
+                <span><i class="studio-dot" style="background:#D4AF37"></i>Orgánicas</span>
+              </div>
+            </div>
+            <div class="co-cycle-switch" role="group" aria-label="Rango de días">
+              ${[7, 30, 90].map((r) => `
+                <button type="button" class="co-cycle-btn${state.range === r ? ' is-active' : ''}" data-studio-range="${r}">${r}D</button>
+              `).join('')}
             </div>
           </div>
-          <div class="co-cycle-switch" role="group" aria-label="Rango de días">
-            ${[7, 30, 90].map((r) => `
-              <button type="button" class="co-cycle-btn${state.range === r ? ' is-active' : ''}" data-studio-range="${r}">${r}D</button>
-            `).join('')}
+          <div class="studio-svg-wrap">${buildSmoothAreaChart(d.series)}</div>
+        </section>
+
+        <aside class="studio-glass-panel studio-side-card">
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+              <strong style="font-size:0.94rem;font-weight:800;color:var(--st-ink)">Impulso por Alcance</strong>
+              <span class="co-status-pill co-status-completed">500 / \$1</span>
+            </div>
+            <p style="margin:0 0 14px;font-size:0.8rem;color:var(--st-muted);line-height:1.45">
+              Lanza campañas segmentadas por país y ciudad con presupuesto flexible desde \$1 hasta \$2,500 USD.
+            </p>
+            ${topCamps.length > 0 ? `
+              <div class="studio-mini-camp-list">
+                ${topCamps.slice(0, 3).map((c) => `
+                  <div class="studio-mini-camp-item">
+                    <div style="min-width:0">
+                      <strong style="display:block;font-size:0.8rem;color:var(--st-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${app.esc(c.title)}</strong>
+                      <small style="font-size:0.72rem;color:var(--st-muted)">${fmtNum(c.impressions_served)} / ${fmtNum(c.impressions_allocated)} · CTR ${c.ctr}%</small>
+                    </div>
+                    <span class="co-status-pill co-status-${app.esc(c.status)}">${app.esc(STATUS_LABELS[c.status] || c.status)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `
+              <div style="display:flex;flex-direction:column;gap:8px">
+                ${[
+                  [15, '7,500 personas'],
+                  [50, '25,000 personas'],
+                  [150, '75,000 personas'],
+                ].map(([usd, reachLbl]) => `
+                  <button type="button" class="studio-mini-camp-item" data-quick-budget="${usd}" style="cursor:pointer;width:100%;text-align:left;color:var(--st-ink)">
+                    <span style="font-size:0.8rem;font-weight:700">Invertir \$${usd} USD</span>
+                    <span style="font-size:0.76rem;font-weight:800;color:#0A84FF">${reachLbl} →</span>
+                  </button>
+                `).join('')}
+              </div>
+            `}
           </div>
-        </div>
-        <div class="studio-svg-wrap">${buildSmoothAreaChart(d.series)}</div>
-      </section>
+          ${['owner', 'admin', 'editor'].includes(org.my_role) ? `
+            <button type="button" class="co-cta-btn co-cta-sapphire" id="overviewQuickCreateBtn" style="width:100%">
+              <span>Crear campaña ahora</span>
+            </button>
+          ` : ''}
+        </aside>
+      </div>
 
       <section class="studio-glass-panel" style="padding:16px">
         <div class="co-table-wrap" tabindex="0" role="region" aria-labelledby="topCampCaption">
           <table class="co-table">
-            <caption id="topCampCaption">Top 5 Campañas por Conversión</caption>
+            <caption id="topCampCaption">Rendimiento de Campañas</caption>
             <thead>
               <tr>
                 <th>Campaña</th>
@@ -709,9 +809,9 @@ export async function mount({ root, app, signal, params }) {
               </tr>
             </thead>
             <tbody>
-              ${(d.top_campaigns || []).length === 0 ? `
-                <tr><td colspan="6" style="text-align:center;color:var(--st-muted);padding:22px">Aún no has creado campañas en ${app.esc(org.name)}.</td></tr>
-              ` : d.top_campaigns.map((c) => `
+              ${topCamps.length === 0 ? `
+                <tr><td colspan="6" style="text-align:center;color:var(--st-muted);padding:22px">Aún no hay campañas activas en ${app.esc(org.name)}.</td></tr>
+              ` : topCamps.map((c) => `
                 <tr>
                   <th scope="row">${app.esc(c.title)}</th>
                   <td data-label="CTA">${app.esc(c.cta_label || c.cta_type)}</td>
@@ -731,6 +831,7 @@ export async function mount({ root, app, signal, params }) {
     const d = state.draft;
     const totals = getDraftTotals();
     const isEnt = Boolean(org.plan?.is_enterprise);
+    const isVid = isVideoMediaUrl(d.media_url, d.media_kind);
     return `
       <div class="studio-phone-frame" aria-label="Vista previa móvil en tiempo real">
         <div class="studio-phone-notch" aria-hidden="true"></div>
@@ -749,7 +850,11 @@ export async function mount({ root, app, signal, params }) {
           </div>
 
           <div class="studio-preview-media">
-            ${d.media_url ? `<img src="${app.esc(d.media_url)}" alt="Vista previa" />` : '<span>Sin imagen adjunta</span>'}
+            ${d.media_url
+              ? (isVid
+                  ? `<video src="${app.esc(d.media_url)}" muted playsinline autoplay loop></video>`
+                  : `<img src="${app.esc(d.media_url)}" alt="Vista previa" />`)
+              : '<span>Sube una imagen o video</span>'}
           </div>
 
           <div class="studio-preview-cta${isEnt ? ' studio-preview-cta--gold' : ''}">
@@ -811,8 +916,19 @@ export async function mount({ root, app, signal, params }) {
               </div>
 
               <div class="co-field">
-                <label for="campMedia">URL de Imagen o Arte</label>
-                <input id="campMedia" name="media_url" value="${app.esc(state.draft.media_url)}" placeholder="/icons/art_gospel.jpg o https://..." />
+                <label for="campUploadZone">Imagen o Video del anuncio</label>
+                <input type="hidden" id="campMedia" name="media_url" value="${app.esc(state.draft.media_url)}" />
+                <input type="file" id="campMediaFile" accept="image/*,video/*" hidden />
+                <div class="credo-upload-zone" id="campUploadZone" role="button" tabindex="0" aria-label="Subir imagen o video desde tu dispositivo">
+                  <div class="credo-upload-icon" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  </div>
+                  <div class="credo-upload-meta">
+                    <strong id="campUploadTitle">${state.draft.media_name ? `Archivo cargado: ${app.esc(state.draft.media_name)}` : 'Subir archivo desde tu PC o dispositivo'}</strong>
+                    <small id="campUploadSub">Arrastra aquí o haz clic para elegir imagen o video (máximo 500 MB)</small>
+                  </div>
+                  <span class="co-cycle-btn is-active" style="padding:6px 12px;font-size:0.76rem;flex-shrink:0" id="campUploadBtnLbl">Subir archivo</span>
+                </div>
               </div>
 
               <div class="co-form-grid">
@@ -823,19 +939,19 @@ export async function mount({ root, app, signal, params }) {
                       const lockedEnt = cta.enterpriseOnly && !plan.is_enterprise;
                       const lockedPro = cta.proOnly && ['user_one_pro', 'biz_one_plus'].includes(plan.plan_sku);
                       const disabled = lockedEnt || lockedPro;
-                      return `<option value="${cta.id}"${state.draft.cta_type === cta.id ? ' selected' : ''}${disabled ? ' disabled' : ''}>${cta.icon} ${cta.label}${lockedEnt ? ' [Solo Enterprise]' : lockedPro ? ' [Solo Pro+]' : ''}</option>`;
+                      return `<option value="${cta.id}"${state.draft.cta_type === cta.id ? ' selected' : ''}${disabled ? ' disabled' : ''}>${cta.label}${lockedEnt ? ' [Solo Enterprise]' : lockedPro ? ' [Solo Pro+]' : ''}</option>`;
                     }).join('')}
                   </select>
                 </div>
 
                 <div class="co-field">
                   <label for="campCtaLabel">Texto del botón</label>
-                  <input id="campCtaLabel" name="cta_label" value="${app.esc(state.draft.cta_label)}" placeholder="Ej. Ir a WhatsApp" />
+                  <input id="campCtaLabel" name="cta_label" value="${app.esc(state.draft.cta_label)}" placeholder="Ej. Contactar ahora" />
                 </div>
 
                 <div class="co-field">
-                  <label for="campCtaUrl">URL destino / WhatsApp</label>
-                  <input id="campCtaUrl" name="cta_url" value="${app.esc(state.draft.cta_url)}" placeholder="https://wa.me/1809... o https://..." />
+                  <label for="campCtaUrl">Enlace de destino</label>
+                  <input id="campCtaUrl" name="cta_url" value="${app.esc(state.draft.cta_url)}" placeholder="https://..." />
                 </div>
 
                 <div class="co-field">
@@ -892,7 +1008,7 @@ export async function mount({ root, app, signal, params }) {
 
                 <div class="studio-budget-summary">
                   <div class="studio-budget-metric">
-                    <span>Inversión total (Whop / PayPal)</span>
+                    <span>Inversión total</span>
                     <strong id="campTotalUsdVal">\$${totals.totalUsd} USD</strong>
                   </div>
                   <div class="studio-budget-metric">
@@ -904,7 +1020,7 @@ export async function mount({ root, app, signal, params }) {
                 ${isExecutive ? `
                   <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;font-weight:700;color:var(--st-gold);cursor:pointer;padding-top:6px;border-top:1px solid var(--st-border)">
                     <input type="checkbox" id="campCompActivate" name="comp_activate" ${state.draft.comp_activate ? 'checked' : ''} style="width:16px;height:16px;accent-color:#D4AF37" />
-                    <span>Activar sin cobro PayPal (Cortesía institucional Super-Admin)</span>
+                    <span>Activar sin cobro (Cortesía institucional Dirección Administrativa)</span>
                   </label>
                 ` : ''}
 
@@ -1036,7 +1152,7 @@ export async function mount({ root, app, signal, params }) {
           </div>
           ${['owner', 'admin'].includes(org.my_role) ? (
             atLimit
-              ? `<button type="button" class="co-cta-btn co-cta-gold" style="width:auto;min-height:38px;padding:6px 16px" id="studioSeatUpgradeBtn">🔒 Ampliar Asientos</button>`
+              ? `<button type="button" class="co-cta-btn co-cta-gold" style="width:auto;min-height:38px;padding:6px 16px" id="studioSeatUpgradeBtn">✦ Ampliar Asientos</button>`
               : `<button type="button" class="co-cta-btn co-cta-sapphire" style="width:auto;min-height:38px;padding:6px 16px" id="studioInviteBtn">+ Invitar Miembro</button>`
           ) : ''}
         </div>
@@ -1044,7 +1160,7 @@ export async function mount({ root, app, signal, params }) {
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="co-cycle-btn${state.teamSubtab === 'members' ? ' is-active' : ''}" data-team-tab="members">Equipo y Roles</button>
           <button type="button" class="co-cycle-btn${state.teamSubtab === 'approvals' ? ' is-active' : ''}" data-team-tab="approvals">Cola de Aprobación (${approvals.filter((a) => a.status === 'pending').length})</button>
-          <button type="button" class="co-cycle-btn${state.teamSubtab === 'audit' ? ' is-active' : ''}" data-team-tab="audit">Audit Logs ${org.plan?.audit_logs_enabled ? '✦' : '🔒'}</button>
+          <button type="button" class="co-cycle-btn${state.teamSubtab === 'audit' ? ' is-active' : ''}" data-team-tab="audit">Registro de Auditoría${org.plan?.audit_logs_enabled ? ' ✦' : ''}</button>
         </div>
 
         ${state.teamSubtab === 'members' ? `
@@ -1054,7 +1170,7 @@ export async function mount({ root, app, signal, params }) {
               <thead>
                 <tr>
                   <th>Usuario / Correo</th>
-                  <th>Rol RBAC</th>
+                  <th>Rol</th>
                   <th>Estado</th>
                   <th>Acciones</th>
                 </tr>
@@ -1067,7 +1183,7 @@ export async function mount({ root, app, signal, params }) {
                       <small style="color:var(--st-muted);font-weight:500">${app.esc(m.email || m.invited_email)}</small>
                     </th>
                     <td data-label="Rol">
-                      <span class="studio-role-badge${m.role === 'owner' ? ' studio-role-badge--owner' : ''}">${app.esc(m.role)}</span>
+                      <span class="studio-role-badge${m.role === 'owner' ? ' studio-role-badge--owner' : ''}">${app.esc(ROLE_LABELS[m.role] || m.role)}</span>
                     </td>
                     <td data-label="Estado"><span class="co-status-pill co-status-${m.status === 'active' ? 'active' : 'pending_approval'}">${m.status === 'active' ? 'Activo' : 'Invitado'}</span></td>
                     <td data-label="Acciones">
@@ -1082,8 +1198,8 @@ export async function mount({ root, app, signal, params }) {
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px">
             ${Object.entries(ROLE_DESCRIPTIONS).map(([r, desc]) => `
-              <div style="padding:12px;border-radius:12px;background:var(--st-card-2);border:1px solid var(--st-border)">
-                <span class="studio-role-badge${r === 'owner' ? ' studio-role-badge--owner' : ''}" style="margin-bottom:6px;display:inline-block">${r}</span>
+              <div style="padding:12px;border-radius:14px;background:var(--st-card-2);border:1px solid var(--st-border)">
+                <span class="studio-role-badge${r === 'owner' ? ' studio-role-badge--owner' : ''}" style="margin-bottom:6px;display:inline-block">${app.esc(ROLE_LABELS[r] || r)}</span>
                 <p style="margin:4px 0 0;font-size:0.75rem;color:var(--st-muted);line-height:1.4">${desc}</p>
               </div>`).join('')}
           </div>
@@ -1112,7 +1228,7 @@ export async function mount({ root, app, signal, params }) {
             <span class="co-badge-gold">Exclusivo Credo One Enterprise</span>
             <h3 style="margin:10px 0 6px;color:var(--st-ink)">Registro de Auditoría Inmutable</h3>
             <p style="margin:0 0 16px;color:var(--st-muted);font-size:0.84rem">Registra usuario, rol, acción exacta, recurso afectado, IP y marca de tiempo de cada cambio corporativo.</p>
-            <button type="button" class="co-cta-btn co-cta-gold" style="width:auto;padding-inline:20px" id="auditUpgradeBtn">Solicitar Credo One Enterprise</button>
+            <button type="button" class="co-cta-btn co-cta-gold" style="width:auto;padding-inline:20px" id="auditUpgradeBtn">Suscribirme a Credo One Enterprise</button>
           </div>
         ` : `
           <div class="co-table-wrap" tabindex="0" role="region" aria-labelledby="auditCap">
@@ -1159,7 +1275,7 @@ export async function mount({ root, app, signal, params }) {
           <div>
             <span class="${p.is_enterprise ? 'co-badge-gold' : 'co-badge-popular'}">${p.is_enterprise ? '✦ Enterprise' : 'Suscripción Activa'}</span>
             <h2 style="margin:8px 0 4px;font-size:1.3rem;font-weight:800;color:var(--st-ink)">${app.esc(p.display_name || 'Credo One')}</h2>
-            <p style="margin:0;color:var(--st-muted);font-size:0.84rem">SKU: <code>${app.esc(p.plan_sku || '')}</code> · Ciclo: <strong>${p.billing_cycle === 'annual' ? 'Anual' : p.billing_cycle === 'custom' ? 'Corporativo' : 'Mensual'}</strong> · Próximo corte: <strong>${app.esc(nextDate)}</strong></p>
+            <p style="margin:0;color:var(--st-muted);font-size:0.84rem">Ciclo: <strong>${p.billing_cycle === 'annual' ? 'Anual' : 'Mensual'}</strong> · Próximo corte: <strong>${app.esc(nextDate)}</strong></p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${['biz_one_pro', 'biz_one_enterprise'].includes(p.plan_sku) ? `
@@ -1172,12 +1288,12 @@ export async function mount({ root, app, signal, params }) {
 
         <div class="co-table-wrap" tabindex="0" role="region" aria-labelledby="txTableCap">
           <table class="co-table">
-            <caption id="txTableCap">Historial de Pagos PayPal (Suscripciones y Campañas)</caption>
+            <caption id="txTableCap">Historial de Facturación (Suscripciones y Campañas)</caption>
             <thead>
               <tr>
                 <th>Fecha</th>
                 <th>Descripción</th>
-                <th>Referencia PayPal</th>
+                <th>Referencia</th>
                 <th>Monto</th>
                 <th>Estado</th>
               </tr>
@@ -1192,7 +1308,7 @@ export async function mount({ root, app, signal, params }) {
                 return `
                 <tr>
                   <th scope="row">${new Date(tx.created_at).toLocaleDateString('es-DO')}</th>
-                  <td data-label="Descripción">${app.esc(tx.description || tx.plan_sku)}</td>
+                  <td data-label="Descripción">${app.esc(sanitizeBrandLeak(tx.description || tx.plan_sku))}</td>
                   <td data-label="Referencia"><code>${app.esc(tx.paypal_sale_id || '—')}</code></td>
                   <td data-label="Monto"><strong>${fmtUsd(tx.amount_cents)} ${app.esc(tx.currency || 'USD')}</strong></td>
                   <td data-label="Estado"><span class="co-status-pill ${isRefunded ? 'co-status-rejected' : 'co-status-active'}">${stLabel}</span></td>
@@ -1215,9 +1331,9 @@ export async function mount({ root, app, signal, params }) {
     const isEnt = Boolean(org.plan?.is_enterprise);
 
     const navItems = [
-      ['overview', 'Dashboard'],
+      ['overview', 'Resumen'],
       ['campaigns', 'Campañas'],
-      ['team', 'Equipo y RBAC'],
+      ['team', 'Equipo'],
       ['billing', 'Facturación'],
     ];
 
@@ -1230,24 +1346,34 @@ export async function mount({ root, app, signal, params }) {
             ? renderBillingModule(org)
             : renderOverviewModule(org);
 
+    const roleLabel = ROLE_LABELS[org.my_role] || org.my_role;
+
     root.innerHTML = `
       <div class="studio-shell">
         <aside class="studio-glass-panel studio-sidebar">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <strong style="font-size:0.96rem;letter-spacing:-0.02em;color:var(--st-ink)">✦ Credo One Studio</strong>
-            <a href="#/feed" style="font-size:0.78rem;color:var(--st-muted);text-decoration:none;font-weight:700">← App</a>
+            <strong style="display:inline-flex;align-items:center;gap:7px;font-size:0.95rem;letter-spacing:-0.02em;color:var(--st-ink)">
+              <span style="width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#0A84FF,#38BDF8);color:#fff;display:inline-grid;place-items:center;flex-shrink:0" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4 18.8 7.6 15.6 19.6H8.4L5.2 7.6 12 2.4Z"/></svg>
+              </span>
+              <span>Credo Studio</span>
+            </strong>
+            <a href="#/feed" style="font-size:0.76rem;color:var(--st-muted);text-decoration:none;font-weight:700;padding:4px 8px;border-radius:8px;background:var(--st-card-2);border:1px solid var(--st-border)">← App</a>
           </div>
 
           <div class="studio-org-switcher">
-            <label for="studioOrgSelect">Cuenta / Organización Activa</label>
+            <label for="studioOrgSelect">Organización Activa</label>
             <select id="studioOrgSelect" class="studio-org-select">
-              ${state.orgs.map((o) => `<option value="${o.id}"${o.id === org.id ? ' selected' : ''}>${app.esc(o.name)} (${app.esc(o.my_role)})</option>`).join('')}
+              ${state.orgs.map((o) => `<option value="${o.id}"${o.id === org.id ? ' selected' : ''}>${app.esc(o.name)} · ${app.esc(ROLE_LABELS[o.my_role] || o.my_role)}</option>`).join('')}
             </select>
           </div>
 
           <nav class="studio-nav" aria-label="Módulos de Credo One Studio">
             ${navItems.map(([id, label]) => `
-              <button type="button" class="studio-nav-btn${state.section === id ? ' is-active' : ''}" data-studio-sec="${id}">${label}</button>
+              <button type="button" class="studio-nav-btn${state.section === id ? ' is-active' : ''}" data-studio-sec="${id}">
+                ${STUDIO_NAV_ICONS[id] || ''}
+                <span>${label}</span>
+              </button>
             `).join('')}
           </nav>
 
@@ -1260,16 +1386,16 @@ export async function mount({ root, app, signal, params }) {
           <header class="studio-glass-panel studio-topbar">
             <div class="studio-pool-wrap">
               <div class="studio-pool-meta">
-                <span>Tarifa Publicitaria por Campaña</span>
-                <strong>\$1 USD/día = 500 personas · Máx \$1,000 USD</strong>
+                <span>Alcance Publicitario Garantizado</span>
+                <strong>\$1 USD = 500 personas · Hasta \$2,500 USD</strong>
               </div>
               <div style="font-size:0.74rem;color:var(--st-muted)">
-                ${org.active_campaigns || 0} campaña${(org.active_campaigns || 0) === 1 ? '' : 's'} activa${(org.active_campaigns || 0) === 1 ? '' : 's'} · Pago directo por alcance en PayPal
+                ${org.active_campaigns || 0} campaña${(org.active_campaigns || 0) === 1 ? '' : 's'} activa${(org.active_campaigns || 0) === 1 ? '' : 's'} · Presupuesto flexible por alcance
               </div>
             </div>
 
             <div class="studio-top-actions">
-              <span class="studio-role-badge${org.my_role === 'owner' ? ' studio-role-badge--owner' : ''}">Rol: ${app.esc(org.my_role)}</span>
+              <span class="studio-role-badge${org.my_role === 'owner' ? ' studio-role-badge--owner' : ''}">${app.esc(roleLabel)}</span>
               ${['owner', 'admin', 'editor'].includes(org.my_role) ? `
                 <button type="button" class="co-cta-btn ${isEnt ? 'co-cta-gold' : 'co-cta-sapphire'}" style="width:auto;min-height:38px;padding:6px 15px" id="studioQuickNewCamp">+ Nueva Campaña</button>
               ` : ''}
@@ -1312,14 +1438,22 @@ export async function mount({ root, app, signal, params }) {
       app.openCredoOne({ audience: org.plan?.audience || 'business' })
     );
 
-    const openCreator = async () => {
+    const openCreator = async (presetBudgetUsd = 0) => {
       state.section = 'campaigns';
       state.creatorOpen = true;
+      if (presetBudgetUsd >= MIN_CAMPAIGN_USD && presetBudgetUsd <= MAX_CAMPAIGN_USD) {
+        state.draft.total_budget_usd = presetBudgetUsd;
+      }
+      history.replaceState(null, '', '#/studio/campaigns');
       if (!state.campaignsData) await loadSectionData();
       renderStudio({ morphDir: 1 });
     };
-    root.querySelector('#studioQuickNewCamp')?.addEventListener('click', openCreator);
-    root.querySelector('#openCreatorBtn2')?.addEventListener('click', openCreator);
+    root.querySelector('#studioQuickNewCamp')?.addEventListener('click', () => openCreator());
+    root.querySelector('#overviewQuickCreateBtn')?.addEventListener('click', () => openCreator());
+    root.querySelector('#openCreatorBtn2')?.addEventListener('click', () => openCreator());
+    root.querySelectorAll('[data-quick-budget]').forEach((btn) => {
+      btn.addEventListener('click', () => openCreator(Number(btn.dataset.quickBudget) || 15));
+    });
     root.querySelector('#closeCreatorBtn')?.addEventListener('click', () => {
       state.creatorOpen = false;
       renderStudio({ morphDir: -1 });
@@ -1422,12 +1556,91 @@ export async function mount({ root, app, signal, params }) {
           state.draft.title = found.title || state.draft.title;
           state.draft.body = found.content || '';
           state.draft.media_url = found.image_url || state.draft.media_url;
+          state.draft.media_kind = found.media_kind || (isVideoMediaUrl(state.draft.media_url) ? 'video' : 'photo');
+          state.draft.media_name = '';
           campForm.querySelector('#campTitle').value = state.draft.title;
           campForm.querySelector('#campBody').value = state.draft.body;
           campForm.querySelector('#campMedia').value = state.draft.media_url;
         }
         syncBudgetUI();
       });
+
+      const campUploadZone = campForm.querySelector('#campUploadZone');
+      const campFileInput = campForm.querySelector('#campMediaFile');
+      const campMediaHidden = campForm.querySelector('#campMedia');
+      const campUploadTitle = campForm.querySelector('#campUploadTitle');
+      const campUploadSub = campForm.querySelector('#campUploadSub');
+      const campUploadBtnLbl = campForm.querySelector('#campUploadBtnLbl');
+
+      const handleCampaignFileUpload = async (file) => {
+        if (!file) return;
+        if (file.size > 500 * 1024 * 1024) {
+          app.toast('El archivo supera el límite de 500 MB.');
+          return;
+        }
+        const errBox = root.querySelector('#studioCampErr');
+        const submitBtn = root.querySelector('#submitCampaignBtn');
+        if (errBox) errBox.hidden = true;
+        if (submitBtn) submitBtn.disabled = true;
+        if (campUploadTitle) campUploadTitle.textContent = `Subiendo ${file.name}… 0%`;
+        if (campUploadSub) campUploadSub.textContent = 'Optimizando y verificando formato seguro…';
+        try {
+          const up = await app.uploadMediaFast(file, {
+            onProgress: (pct) => {
+              if (campUploadTitle) campUploadTitle.textContent = `Subiendo ${file.name}… ${pct}%`;
+            },
+          });
+          state.draft.media_url = up.url;
+          state.draft.media_kind = up.media_kind || (file.type.startsWith('video/') ? 'video' : 'photo');
+          state.draft.media_name = file.name;
+          if (campMediaHidden) campMediaHidden.value = up.url;
+          if (campUploadTitle) campUploadTitle.textContent = `Archivo listo: ${file.name}`;
+          if (campUploadSub) {
+            const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+            campUploadSub.textContent = `${sizeMb} MB · Haz clic para reemplazar`;
+          }
+          if (campUploadBtnLbl) campUploadBtnLbl.textContent = 'Cambiar';
+          syncBudgetUI();
+          app.toast('Archivo cargado en la vista previa');
+        } catch (upErr) {
+          if (campUploadTitle) campUploadTitle.textContent = 'Subir archivo desde tu PC o dispositivo';
+          if (campUploadSub) campUploadSub.textContent = 'Arrastra aquí o haz clic para elegir imagen o video (máximo 500 MB)';
+          if (errBox) {
+            errBox.textContent = upErr.message || 'No se pudo subir el archivo.';
+            errBox.hidden = false;
+          }
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      };
+
+      if (campUploadZone && campFileInput) {
+        campUploadZone.addEventListener('click', () => campFileInput.click());
+        campUploadZone.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            campFileInput.click();
+          }
+        });
+        campUploadZone.addEventListener('dragover', (ev) => {
+          ev.preventDefault();
+          campUploadZone.classList.add('is-dragover');
+        });
+        campUploadZone.addEventListener('dragleave', () => {
+          campUploadZone.classList.remove('is-dragover');
+        });
+        campUploadZone.addEventListener('drop', (ev) => {
+          ev.preventDefault();
+          campUploadZone.classList.remove('is-dragover');
+          const dropped = ev.dataTransfer?.files?.[0];
+          if (dropped) handleCampaignFileUpload(dropped);
+        });
+        campFileInput.addEventListener('change', () => {
+          const picked = campFileInput.files?.[0];
+          if (picked) handleCampaignFileUpload(picked);
+          campFileInput.value = '';
+        });
+      }
 
       const bindField = (sel, key) => {
         campForm.querySelector(sel)?.addEventListener('input', (e) => {
@@ -1437,7 +1650,6 @@ export async function mount({ root, app, signal, params }) {
       };
       bindField('#campTitle', 'title');
       bindField('#campBody', 'body');
-      bindField('#campMedia', 'media_url');
       bindField('#campCtaLabel', 'cta_label');
       bindField('#campCtaUrl', 'cta_url');
       bindField('#campCity', 'target_city');
@@ -1546,12 +1758,12 @@ export async function mount({ root, app, signal, params }) {
             <input id="invEmail" name="email" type="email" required placeholder="colaborador@iglesia.org" />
           </div>
           <div class="field">
-            <label for="invRole">Rol RBAC</label>
+            <label for="invRole">Rol en el equipo</label>
             <select id="invRole" name="role">
-              ${org.my_role === 'owner' ? '<option value="admin">Admin</option>' : ''}
+              ${org.my_role === 'owner' ? '<option value="admin">Administrador</option>' : ''}
               <option value="editor" selected>Editor</option>
-              <option value="moderator">Moderator</option>
-              <option value="analyst">Analyst</option>
+              <option value="moderator">Moderador</option>
+              <option value="analyst">Analista</option>
             </select>
           </div>
           <button type="submit" class="btn btn-gold btn-block">Enviar invitación</button>
@@ -1697,7 +1909,7 @@ export async function mount({ root, app, signal, params }) {
           });
           app.toast('¡Pago verificado! Tu anuncio pasó a revisión editorial en Credo OS.');
         } catch (err) {
-          app.toast(err.message || 'No se pudo verificar el pago de PayPal');
+          app.toast(sanitizeBrandLeak(err.message) || 'No se pudo verificar el pago.');
         }
         history.replaceState(null, '', `${window.location.pathname}#/studio/campaigns`);
       } else if (paidCampId && (whopPayId || isWhopCampReturn) && org) {
@@ -1707,12 +1919,12 @@ export async function mount({ root, app, signal, params }) {
               method: 'POST',
               body: { org_id: returnOrgId || org.id, payment_id: whopPayId },
             });
-            app.toast('¡Pago confirmado en Whop! Tu anuncio pasó a revisión editorial en Credo OS.');
+            app.toast('¡Pago confirmado! Tu anuncio pasó a revisión editorial en Credo OS.');
           } catch (err) {
-            app.toast(err.message || 'Pago recibido en Whop; sincronizando confirmación…');
+            app.toast(sanitizeBrandLeak(err.message) || 'Pago recibido; sincronizando confirmación…');
           }
         } else {
-          app.toast('Pago procesado en Whop. Tu anuncio pasará a revisión editorial de Credo OS en segundos.');
+          app.toast('Pago procesado. Tu anuncio pasará a revisión editorial de Credo OS en segundos.');
         }
         history.replaceState(null, '', `${window.location.pathname}#/studio/campaigns`);
       }

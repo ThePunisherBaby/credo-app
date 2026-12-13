@@ -474,7 +474,7 @@ async function createSubscriptionV1({
  */
 async function setupPayPalProductsAndPlans() {
   const { rows: plans } = await pool.query(
-    `SELECT * FROM subscription_plans WHERE is_enterprise = FALSE ORDER BY sort_order ASC`
+    `SELECT * FROM subscription_plans ORDER BY sort_order ASC`
   );
 
   const existingProductsRes = await paypalRequest('GET', '/v1/catalogs/products?page_size=20&page=1').catch(() => ({

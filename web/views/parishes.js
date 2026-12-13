@@ -161,7 +161,7 @@ async function mountUserProfile({ root, app, signal, userId }) {
                 ${app.renderPlanInsignia(u)}
               </div>
               <span class="cto-role-line">${app.esc(u.current_office_title || 'Chief Technology Officer · Arquitectura & Edge Cloud')}</span>
-              <p class="cto-bio-copy">${app.esc(u.bio || 'Ingeniería principal de Credo · F# Core Kernel (.NET 8), Liquid Glass UI y red global Credo Turbo Edge 4 TB.')}</p>
+                <p class="cto-bio-copy">${app.esc(u.bio || 'Ingeniería principal de Credo · Arquitectura Cloud, Liquid Glass UI y red global Credo Turbo Edge 4 TB.')}</p>
               ${u.motto ? `<p class="cto-motto-line">«${app.esc(u.motto)}»</p>` : ''}
               ${linksHtml}
             </div>
@@ -172,7 +172,7 @@ async function mountUserProfile({ root, app, signal, userId }) {
                 <span>4.0 TB ZFS · HTTP/3</span>
               </div>
               <div class="cto-pillar-card">
-                <strong>◈ F# Core Kernel</strong>
+                <strong>◈ Core Engine</strong>
                 <span>.NET 8 · PostgreSQL</span>
               </div>
               <div class="cto-pillar-card">
@@ -261,7 +261,7 @@ async function mountUserProfile({ root, app, signal, userId }) {
         </div>
         <div class="ig-prof-actions">
           <button type="button" class="ig-icon-btn" id="pubShareTopBtn" aria-label="Compartir perfil">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
           </button>
         </div>
       </header>

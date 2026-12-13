@@ -3,6 +3,15 @@
 
 const supportsLazyMedia = typeof HTMLMediaElement !== 'undefined' && Object.hasOwn(HTMLMediaElement.prototype, 'loading');
 
+const PRAY_HANDS_SVG =
+  '<svg class="amen-pray-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2c-.68 0-1.22.55-1.22 1.22v6.75L7.62 14.3a2.2 2.2 0 0 0-.64 1.55V19h3.58L12 16.9V4.42c0-.67-.54-1.22-1.22-1.22Z"/><path d="M12 3.2c.68 0 1.22.55 1.22 1.22v6.75l3.16 3.13c.41.41.64.97.64 1.55V19h-3.58L12 16.9V4.42c0-.67.54-1.22 1.22-1.22Z"/><path d="M6.4 19h11.2"/></svg>';
+
+const PRAY_BURST_SVG =
+  '<svg viewBox="0 0 24 24" width="64" height="64" fill="rgba(255,255,255,0.96)" stroke="#0A84FF" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2c-.68 0-1.22.55-1.22 1.22v6.75L7.62 14.3a2.2 2.2 0 0 0-.64 1.55V19h3.58L12 16.9V4.42c0-.67-.54-1.22-1.22-1.22Z"/><path d="M12 3.2c.68 0 1.22.55 1.22 1.22v6.75l3.16 3.13c.41.41.64.97.64 1.55V19h-3.58L12 16.9V4.42c0-.67.54-1.22 1.22-1.22Z"/></svg>';
+
+const PAPER_PLANE_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>';
+
 export async function mount({ root, app, signal }) {
   const d = app.dict();
   const state = {
@@ -44,8 +53,10 @@ export async function mount({ root, app, signal }) {
         <h1 class="t-large-title" style="font-size:1.46rem;line-height:1.05;letter-spacing:-0.03em;margin:0">${app.esc(d.appName)}</h1>
       </div>
       <div class="page-head-actions">
-        <button type="button" class="credo-one-trigger" id="feedCredoOneBtn" aria-label="Abrir Familia Credo One">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+        <button type="button" class="credo-one-trigger" id="feedCredoOneBtn" hidden aria-label="Abrir Familia Credo One">
+          <span class="co-jewel-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M12 2.5L14.6 9.4L21.5 12L14.6 14.6L12 21.5L9.4 14.6L2.5 12L9.4 9.4L12 2.5Z" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="#FFFFFF"/></svg>
+          </span>
           <span>Credo One</span>
         </button>
         <a href="#/explore" class="icon-btn-44" id="feedSearchToggle" aria-label="${app.esc(d.nav.explore || 'Explorar')}">
@@ -308,14 +319,14 @@ export async function mount({ root, app, signal }) {
       mediaBlock = `
         <div class="ig-media" data-dbltap="${p.id}" style="cursor:pointer">
           <img class="ig-media-photo" src="${app.esc(mediaSrc)}" alt="${app.esc(p.title || author.full_name)}" ${imgAttrs} width="640" height="640" />
-          <span class="ig-heart-burst" aria-hidden="true">🙏</span>
+          <span class="ig-heart-burst" aria-hidden="true">${PRAY_BURST_SVG}</span>
         </div>
       `;
     } else {
       mediaBlock = `
         <div class="ig-quote-canvas" data-dbltap="${p.id}" style="cursor:pointer;position:relative">
           “${app.esc(cleanBody.slice(0, 220))}${cleanBody.length > 220 ? '…' : ''}”
-          <span class="ig-heart-burst" aria-hidden="true">🙏</span>
+          <span class="ig-heart-burst" aria-hidden="true">${PRAY_BURST_SVG}</span>
         </div>
       `;
     }
@@ -371,7 +382,7 @@ export async function mount({ root, app, signal }) {
         <footer class="ig-actions">
           <div class="post-act-group">
             <button type="button" class="act-btn${isAmen ? ' is-active' : ''}" data-react-post="${p.id}" aria-pressed="${isAmen}">
-              <span class="amen-emoji" aria-hidden="true">🙏</span>
+              <span class="amen-emoji" aria-hidden="true" style="display:inline-flex;align-items:center">${PRAY_HANDS_SVG}</span>
               <span>${app.esc(d.feed.amen)}</span>
               <strong class="amen-count" data-amen-count="${p.id}">${p.reactions?.amen || 0}</strong>
             </button>
@@ -385,7 +396,7 @@ export async function mount({ root, app, signal }) {
               <svg viewBox="0 0 24 24" width="18" height="18" fill="${isSaved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
             </button>
             <button type="button" class="act-btn" data-share-post="${p.id}" aria-label="${app.esc(d.feed.share)}">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+              ${PAPER_PLANE_SVG}
             </button>
           </div>
         </footer>`}

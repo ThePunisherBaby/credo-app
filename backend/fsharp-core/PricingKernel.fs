@@ -76,7 +76,7 @@ module PricingKernel =
             BadgeCode = "verified_personal"
             SortOrder = 20
             Features =
-              [ "Todo lo incluido en User One Plus"
+              [ "Todo lo incluido en Credo One Plus"
                 "Insignia Verificada Personal"
                 "Publicación multimedia de alcance abierto"
                 "1 enlace externo directo en tu biografía"
@@ -108,7 +108,7 @@ module PricingKernel =
               [ "Insignia Comercial Verificada"
                 "Permiso oficial de publicación comercial e institucional"
                 "Botones de acción en publicaciones (\"Ir a WhatsApp\" o \"Visitar Web\")"
-                "2 asientos de equipo (Owner + Editor)"
+                "2 asientos de equipo (Propietario + Editor)"
                 "Credo One Studio con hasta 3 campañas activas simultáneas"
                 "Bolsa garantizada de 20,000 impresiones mensuales en el feed" ] }
 
@@ -134,11 +134,11 @@ module PricingKernel =
             BadgeCode = "verified_business"
             SortOrder = 40
             Features =
-              [ "Todo lo incluido en Empresas One Plus"
+              [ "Todo lo incluido en Credo One Plus"
                 "Posición prioritaria en la barra superior de transmisiones \"En Vivo\""
                 "Cartelera fija de horarios y eventos en el perfil"
                 "Botones avanzados (\"WhatsApp\", \"Web\", \"Ofrenda Digital\", \"Registro a Evento\")"
-                "5 asientos de administración multinivel (Owner, Admin, Editor, Moderator, Analyst)"
+                "5 asientos de administración multinivel"
                 "Campañas ilimitadas con segmentación geográfica (país/ciudad) y destaque en Explorar"
                 "Bolsa garantizada de 75,000 impresiones mensuales + exportación CSV/PDF" ] }
 
@@ -164,13 +164,13 @@ module PricingKernel =
             BadgeCode = "enterprise_gold"
             SortOrder = 50
             Features =
-              [ "Insignia Dorada Corporativa + avatar institucional cuadrado"
-                "Red de Subcuentas Afiliadas vinculadas con el mini-logo de la matriz"
-                "Asientos ilimitados + flujo obligatorio de aprobación (Borrador → Revisión → Publicado)"
-                "Registro de Auditoría completo e inmutable (Audit Logs)"
+              [ "Insignia Dorada Corporativa + avatar institucional"
+                "Red de Subcuentas Afiliadas vinculadas con tu organización"
+                "Asientos ilimitados + flujo de aprobación de contenido"
+                "Registro de actividad completo e inmutable"
                 "Centro de Comando Masivo con 350,000+ impresiones mensuales garantizadas"
-                "Patrocinio nativo exclusivo (\"Evangelio / Oración del día presentado por [Marca]\")"
-                "Banners fijos en Explorar, formularios nativos de leads in-app y reporte ejecutivo mensual PDF" ] } ]
+                "Patrocinio nativo exclusivo (\"Evangelio / Oración del día presentado por tu institución\")"
+                "Banners destacados en Explorar, formularios de contacto integrados y reporte mensual PDF" ] } ]
 
     let allPlans () : PlanSpec list = plansList
 

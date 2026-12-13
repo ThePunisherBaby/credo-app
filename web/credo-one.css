@@ -5,40 +5,86 @@
    Physics: Apple Spring cubic-bezier(0.32, 0.72, 0, 1)
    ============================================================================ */
 
-/* --- Global Credo One Pill Trigger (Navigation & Profile) --- */
+@property --co-blue-spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes coBluePerimeterSpin {
+  to {
+    --co-blue-spin: 360deg;
+  }
+}
+
+@keyframes coAuroraFlow {
+  0% {
+    background-position: 0% 0%, 100% 0%, 50% 100%, 0% 0%;
+  }
+  50% {
+    background-position: 100% 35%, 0% 65%, 25% 15%, 0% 0%;
+  }
+  100% {
+    background-position: 20% 80%, 80% 20%, 75% 85%, 0% 0%;
+  }
+}
+
+/* --- Global Credo One Jewel Pill Trigger (Navigation & Profile) --- */
 .credo-one-trigger {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 7px;
+  padding: 6px 14px 6px 11px;
   min-height: 34px;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(22, 28, 42, 0.88));
-  color: #FFFFFF;
+  corner-shape: round;
+  border: 1.4px solid transparent;
+  background:
+    linear-gradient(135deg, #0B1326 0%, #101D38 55%, #0B152B 100%) padding-box,
+    conic-gradient(
+      from var(--co-blue-spin),
+      #1E3A8A 0deg,
+      #38BDF8 72deg,
+      #0A84FF 145deg,
+      #93C5FD 210deg,
+      #1D4ED8 285deg,
+      #1E3A8A 360deg
+    ) border-box;
+  color: #F8FAFC;
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: -0.01em;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), border-color 180ms ease, box-shadow 180ms ease;
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), filter 180ms ease;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: coBluePerimeterSpin 8s linear infinite;
+  }
+}
+.co-jewel-glyph {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(125, 211, 252, 0.35), rgba(10, 132, 255, 0.16));
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
 }
 .credo-one-trigger svg {
-  color: #D4AF37;
+  color: #7DD3FC;
   flex-shrink: 0;
 }
 .credo-one-trigger:hover {
-  border-color: rgba(212, 175, 55, 0.55);
-  box-shadow: 0 6px 22px rgba(10, 132, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  filter: brightness(1.1);
 }
 .credo-one-trigger:active {
   transform: scale(0.95);
 }
 .credo-one-trigger--rail {
   width: 100%;
-  min-height: 40px;
+  min-height: 42px;
   margin-bottom: 8px;
   font-size: 0.84rem;
 }
@@ -223,6 +269,7 @@ body.co-sheet-open {
   -webkit-backdrop-filter: blur(8px);
 }
 dialog.co-sheet-dialog {
+  color-scheme: dark;
   position: fixed;
   inset: auto 0 0 0;
   z-index: 960;
@@ -244,21 +291,28 @@ dialog.co-sheet-dialog[open] {
 }
 
 .co-sheet-surface {
+  color-scheme: dark;
   display: flex;
   flex-direction: column;
   height: min(90dvh, 880px);
   max-height: 92dvh;
-  border-radius: 28px 28px 0 0;
+  border-radius: 34px 34px 0 0;
+  corner-shape: squircle;
   background:
-    radial-gradient(ellipse 70% 45% at 50% -10%, rgba(10, 132, 255, 0.16), transparent 65%),
-    radial-gradient(ellipse 40% 30% at 88% 8%, rgba(212, 175, 55, 0.11), transparent 60%),
-    rgba(15, 17, 21, 0.94);
+    radial-gradient(ellipse 68% 52% at 18% 12%, rgba(10, 132, 255, 0.28), transparent 66%),
+    radial-gradient(ellipse 60% 48% at 84% 18%, rgba(56, 189, 248, 0.2), transparent 64%),
+    radial-gradient(ellipse 75% 55% at 50% 92%, rgba(29, 78, 216, 0.24), transparent 68%),
+    linear-gradient(160deg, #060A14 0%, #0A1328 48%, #070C18 100%);
+  background-size: 180% 180%, 190% 190%, 170% 170%, 100% 100%;
   backdrop-filter: blur(28px) saturate(185%);
   -webkit-backdrop-filter: blur(28px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(125, 211, 252, 0.16);
   border-bottom: 0;
   box-shadow: 0 -24px 80px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   overflow: hidden;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: coAuroraFlow 14s ease-in-out infinite alternate;
+  }
 }
 
 .co-sheet-chrome {
@@ -351,22 +405,31 @@ dialog.co-sheet-dialog[open] {
 }
 .co-seg-audience {
   width: min(392px, 100%);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(6, 11, 24, 0.76) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
   padding: 4px;
   border-radius: 999px;
   margin: 0;
 }
-.co-seg-audience .seg-tab {
-  color: #9CA3AF;
+.co-sheet-surface .co-seg-audience > .seg-pill-indicator {
+  background: #FFFFFF !important;
+}
+.co-sheet-surface .co-seg-audience .seg-tab {
+  color: #CBD5E1 !important;
   min-height: 36px;
-  padding: 0 12px;
+  padding: 0 14px;
   font-size: 0.81rem;
+  font-weight: 700;
   overflow: visible;
   text-overflow: clip;
 }
-.co-seg-audience .seg-tab.is-active {
-  color: #FFFFFF;
+.co-sheet-surface .co-seg-audience .seg-tab.is-active {
+  color: #060B16 !important;
+  font-weight: 800;
+}
+.co-sheet-surface .co-seg-audience:not(:has(> .seg-pill-indicator)) .seg-tab.is-active {
+  background: #FFFFFF !important;
+  color: #060B16 !important;
 }
 
 .co-cycle-switch {
@@ -374,49 +437,61 @@ dialog.co-sheet-dialog[open] {
   overflow: hidden;
   display: inline-flex;
   align-items: center;
-  padding: 3px;
+  padding: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(6, 11, 24, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.24);
   gap: 2px;
 }
-.co-cycle-switch > .seg-pill-indicator {
-  top: 3px;
-  bottom: 3px;
+.co-sheet-surface .co-cycle-switch > .seg-pill-indicator {
+  top: 4px;
+  bottom: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 12px rgba(0, 0, 0, 0.3);
+  background: #FFFFFF !important;
 }
 .co-cycle-btn {
   position: relative;
   z-index: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 7px 14px;
   border-radius: 999px;
-  border: 0;
+  corner-shape: round;
+  border: 1px solid transparent;
   background: transparent;
-  color: #9CA3AF;
+  color: #CBD5E1;
   font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background 220ms cubic-bezier(0.32, 0.72, 0, 1), color 180ms ease;
+  transition: background 220ms cubic-bezier(0.32, 0.72, 0, 1), color 180ms ease, border-color 180ms ease;
 }
-.co-cycle-btn.is-active {
-  background: rgba(255, 255, 255, 0.13);
-  color: #FFFFFF;
-}
-.co-cycle-switch.has-spring-pill .co-cycle-btn.is-active {
+.co-sheet-surface .co-cycle-btn {
+  border: 0;
   background: transparent;
+  color: #CBD5E1 !important;
+}
+.co-sheet-surface .co-cycle-btn.is-active {
+  background: #FFFFFF;
+  color: #060B16 !important;
+  font-weight: 800;
+}
+.co-sheet-surface .co-cycle-switch.has-spring-pill .co-cycle-btn.is-active {
+  background: transparent;
+  color: #060B16 !important;
 }
 .co-save-chip {
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.18);
-  color: #7DD3FC;
+  background: rgba(56, 189, 248, 0.22);
+  color: #BAE6FD;
   font-size: 0.68rem;
   font-weight: 800;
+}
+.co-sheet-surface .co-cycle-btn.is-active .co-save-chip {
+  background: #0A84FF;
+  color: #FFFFFF;
 }
 
 /* --- Pricing Cards Grid (2 cards for User, 3 cards for Empresas) --- */
@@ -438,31 +513,42 @@ dialog.co-sheet-dialog[open] {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 22px;
-  border-radius: 22px;
-  background: rgba(22, 24, 29, 0.78);
+  padding: 24px;
+  border-radius: 26px;
+  corner-shape: squircle;
+  background: rgba(11, 15, 26, 0.86);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), border-color 220ms ease, box-shadow 220ms ease;
+  border: 1.5px solid rgba(148, 163, 184, 0.16);
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), border-color 220ms ease;
 }
 .co-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(148, 163, 184, 0.3);
 }
-.co-card--popular {
-  border-color: rgba(56, 189, 248, 0.45);
+/* Rotating Multi-Range Blue Conic Gradient Perimeter Outline — Zero Inner Blue Glow! */
+.co-card--popular,
+.co-card--enterprise,
+.co-card--rotating-blue,
+.co-clean-checkout-card {
+  border: 1.75px solid transparent !important;
   background:
-    radial-gradient(ellipse 90% 45% at 50% 0%, rgba(10, 132, 255, 0.18), transparent 70%),
-    rgba(22, 24, 29, 0.86);
-  box-shadow: 0 18px 46px rgba(10, 132, 255, 0.14);
-}
-.co-card--enterprise {
-  border-color: rgba(212, 175, 55, 0.45);
-  background:
-    radial-gradient(ellipse 90% 45% at 50% 0%, rgba(212, 175, 55, 0.16), transparent 70%),
-    rgba(22, 24, 29, 0.88);
-  box-shadow: 0 18px 46px rgba(212, 175, 55, 0.12);
+    linear-gradient(180deg, rgba(11, 15, 26, 0.96), rgba(8, 12, 22, 0.98)) padding-box,
+    conic-gradient(
+      from var(--co-blue-spin),
+      #041E42 0deg,
+      #0A84FF 48deg,
+      #7DD3FC 92deg,
+      #0369A1 142deg,
+      #1D4ED8 196deg,
+      #38BDF8 244deg,
+      #072F6B 298deg,
+      #60A5FA 332deg,
+      #041E42 360deg
+    ) border-box !important;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: coBluePerimeterSpin 7.5s linear infinite;
+  }
 }
 
 .co-card-badges {
@@ -588,7 +674,8 @@ dialog.co-sheet-dialog[open] {
   width: 100%;
   min-height: 44px;
   padding: 10px 16px;
-  border-radius: 14px;
+  border-radius: 16px;
+  corner-shape: squircle;
   border: 1px solid transparent;
   font-size: 0.88rem;
   font-weight: 700;
@@ -603,11 +690,21 @@ dialog.co-sheet-dialog[open] {
 .co-cta-btn:active { transform: scale(0.97); }
 .co-cta-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .co-cta-glass {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: light-dark(#F1F5F9, rgba(255, 255, 255, 0.1));
+  border-color: light-dark(#CBD5E1, rgba(255, 255, 255, 0.16));
+  color: light-dark(#0F172A, #FFFFFF);
+}
+.co-cta-glass:hover {
+  background: light-dark(#E2E8F0, rgba(255, 255, 255, 0.16));
+}
+.co-sheet-surface .co-cta-glass {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.18);
   color: #FFFFFF;
 }
-.co-cta-glass:hover { background: rgba(255, 255, 255, 0.16); }
+.co-sheet-surface .co-cta-glass:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
 .co-cta-sapphire {
   background: linear-gradient(135deg, #0A84FF, #2563EB);
   color: #FFFFFF;
@@ -636,10 +733,9 @@ dialog.co-sheet-dialog[open] {
   margin: 0 auto;
 }
 .co-clean-checkout-card {
-  padding: 20px;
-  border-radius: 22px;
-  background: rgba(20, 22, 28, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 22px;
+  border-radius: 26px;
+  corner-shape: squircle;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -870,39 +966,57 @@ iframe[src*="/whop-elements/"],
   gap: 4px;
   padding: 4px;
   margin-bottom: 14px;
-  border-radius: 14px;
-  background: rgba(9, 9, 11, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(6, 11, 24, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
 }
+.co-sheet-surface .co-flow-tabs > .seg-pill-indicator,
 .co-flow-tabs > .seg-pill-indicator {
   top: 4px;
   bottom: 4px;
-  border-radius: 10px;
-  background: rgba(56, 189, 248, 0.2);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.38), 0 4px 12px rgba(10, 132, 255, 0.2);
+  border-radius: 999px;
+  background: #FFFFFF !important;
 }
 .co-flow-tab {
   position: relative;
   z-index: 1;
-  min-height: 36px;
-  padding: 6px 10px;
+  min-height: 38px;
+  padding: 6px 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
-  color: #9CA3AF;
-  font-size: 0.78rem;
+  color: #CBD5E1 !important;
+  font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
   transition: background 180ms ease, color 180ms ease;
 }
 .co-flow-tab.is-active {
-  background: rgba(56, 189, 248, 0.18);
-  color: #FFFFFF;
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+  background: #FFFFFF;
+  color: #060B16 !important;
+  font-weight: 800;
 }
 .co-flow-tabs.has-spring-pill .co-flow-tab.is-active {
   background: transparent;
-  box-shadow: none;
+  color: #060B16 !important;
+}
+.studio-shell .co-flow-tabs {
+  background: var(--st-card-2);
+  border-color: var(--st-border);
+}
+.studio-shell .co-flow-tabs > .seg-pill-indicator {
+  background: var(--st-ink) !important;
+}
+.studio-shell .co-flow-tab {
+  color: var(--st-muted) !important;
+}
+.studio-shell .co-flow-tab.is-active {
+  background: var(--st-ink);
+  color: var(--st-card) !important;
+}
+.studio-shell .co-flow-tabs.has-spring-pill .co-flow-tab.is-active {
+  background: transparent;
+  color: var(--st-card) !important;
 }
 
 .co-pp-msg-slot {
@@ -1274,11 +1388,64 @@ body.is-studio-mode .main-stage {
 .studio-glass-panel {
   background: var(--st-card);
   border: 1px solid var(--st-border);
-  border-radius: 16px;
+  border-radius: 22px;
+  corner-shape: squircle;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
   box-shadow: none;
+}
+
+.studio-overview-bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+@container studio-main (min-width: 720px) {
+  .studio-overview-bento {
+    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+    align-items: stretch;
+  }
+}
+.studio-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.studio-kpi-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  corner-shape: squircle;
+  background: light-dark(#EFF6FF, rgba(10, 132, 255, 0.14));
+  color: #0A84FF;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.studio-side-card {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+.studio-mini-camp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.studio-mini-camp-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  corner-shape: squircle;
+  background: var(--st-card-2);
+  border: 1px solid var(--st-border);
 }
 
 .studio-sidebar {
@@ -1448,17 +1615,54 @@ body.is-studio-mode .main-stage {
   border: 1px solid var(--st-border);
   color: var(--st-ink);
 }
+.studio-shell .co-cycle-btn {
+  background: var(--st-card-2);
+  border: 1px solid var(--st-border);
+  color: var(--st-muted);
+}
+.studio-shell .co-cycle-btn:hover {
+  color: var(--st-ink);
+  border-color: var(--st-border-hover);
+}
+.studio-shell .co-cycle-btn.is-active {
+  background: var(--st-ink);
+  color: var(--st-card);
+  border-color: var(--st-ink);
+}
 .studio-shell .co-cycle-switch {
   background: var(--st-card-2);
   border: 1px solid var(--st-border);
 }
-.studio-shell .co-cycle-btn {
+.studio-shell .co-cycle-switch > .seg-pill-indicator {
+  top: 4px;
+  bottom: 4px;
+  border-radius: 999px;
+  background: var(--st-ink) !important;
+  box-shadow: none !important;
+}
+.studio-shell .co-cycle-switch .co-cycle-btn {
+  background: transparent;
+  border-color: transparent;
   color: var(--st-muted);
 }
-.studio-shell .co-cycle-btn.is-active {
-  background: var(--st-card);
+.studio-shell .co-cycle-switch .co-cycle-btn.is-active {
+  background: var(--st-ink);
+  color: var(--st-card) !important;
+  border-color: transparent;
+}
+.studio-shell .co-cycle-switch.has-spring-pill .co-cycle-btn.is-active {
+  background: transparent;
+  color: var(--st-card) !important;
+}
+.studio-shell .credo-upload-zone {
+  background: var(--st-card-2);
+  border-color: var(--st-border-hover);
   color: var(--st-ink);
-  border: 1px solid var(--st-border);
+}
+.studio-shell .credo-upload-zone:hover,
+.studio-shell .credo-upload-zone.is-dragover {
+  border-color: #0A84FF;
+  background: light-dark(#EFF6FF, rgba(10, 132, 255, 0.1));
 }
 .studio-shell .co-back-btn {
   background: var(--st-card-2);
@@ -1749,7 +1953,8 @@ body.is-studio-mode .main-stage {
   color: #9CA3AF;
   font-size: 0.78rem;
 }
-.studio-preview-media img {
+.studio-preview-media img,
+.studio-preview-media video {
   width: 100%;
   height: 100%;
   object-fit: cover;

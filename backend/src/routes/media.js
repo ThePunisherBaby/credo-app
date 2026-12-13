@@ -151,19 +151,46 @@ const {
   MEDIA_EDGE_UPLOAD_URL,
 } = require('../config');
 
+const MAX_UPLOAD_BYTES = 500 * 1024 * 1024; // 500 MB unified safe limit
+
 const ALLOWED_MEDIA = {
-  'image/webp': { ext: 'webp', kind: 'image', maxBytes: 20 * 1024 * 1024 },
-  'image/jpeg': { ext: 'jpg', kind: 'image', maxBytes: 20 * 1024 * 1024 },
-  'image/jpg': { ext: 'jpg', kind: 'image', maxBytes: 20 * 1024 * 1024 },
-  'image/png': { ext: 'png', kind: 'image', maxBytes: 20 * 1024 * 1024 },
-  'image/gif': { ext: 'gif', kind: 'image', maxBytes: 20 * 1024 * 1024 },
-  'video/mp4': { ext: 'mp4', kind: 'video', maxBytes: 500 * 1024 * 1024 },
-  'video/webm': { ext: 'webm', kind: 'video', maxBytes: 500 * 1024 * 1024 },
-  'video/quicktime': { ext: 'mov', kind: 'video', maxBytes: 500 * 1024 * 1024 },
-  'audio/mpeg': { ext: 'mp3', kind: 'audio', maxBytes: 120 * 1024 * 1024 },
-  'audio/mp3': { ext: 'mp3', kind: 'audio', maxBytes: 120 * 1024 * 1024 },
-  'audio/mp4': { ext: 'm4a', kind: 'audio', maxBytes: 120 * 1024 * 1024 },
-  'audio/x-m4a': { ext: 'm4a', kind: 'audio', maxBytes: 120 * 1024 * 1024 },
+  // Safe raster & next-gen image formats (no SVG/HTML/XML)
+  'image/webp': { ext: 'webp', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/jpeg': { ext: 'jpg', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/jpg': { ext: 'jpg', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/png': { ext: 'png', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/gif': { ext: 'gif', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/avif': { ext: 'avif', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/heic': { ext: 'heic', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/heif': { ext: 'heif', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  'image/bmp': { ext: 'bmp', kind: 'image', maxBytes: MAX_UPLOAD_BYTES },
+  // Safe video containers
+  'video/mp4': { ext: 'mp4', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/webm': { ext: 'webm', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/quicktime': { ext: 'mov', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/x-m4v': { ext: 'm4v', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/mpeg': { ext: 'mpeg', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/3gpp': { ext: '3gp', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/3gpp2': { ext: '3g2', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/x-matroska': { ext: 'mkv', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/ogg': { ext: 'ogv', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/x-msvideo': { ext: 'avi', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  'video/avi': { ext: 'avi', kind: 'video', maxBytes: MAX_UPLOAD_BYTES },
+  // Safe audio formats
+  'audio/mpeg': { ext: 'mp3', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/mp3': { ext: 'mp3', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/mp4': { ext: 'm4a', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/x-m4a': { ext: 'm4a', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/m4a': { ext: 'm4a', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/aac': { ext: 'aac', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/wav': { ext: 'wav', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/x-wav': { ext: 'wav', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/wave': { ext: 'wav', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/ogg': { ext: 'ogg', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/opus': { ext: 'opus', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/flac': { ext: 'flac', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/x-flac': { ext: 'flac', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
+  'audio/webm': { ext: 'weba', kind: 'audio', maxBytes: MAX_UPLOAD_BYTES },
 };
 
 function isEdgeStorageReady() {
@@ -174,18 +201,30 @@ function verifyMagicBytes(buf, mime) {
   if (!Buffer.isBuffer(buf) || buf.length < 8) return false;
   const spec = ALLOWED_MEDIA[mime];
   if (!spec) return false;
+  const box = buf.subarray(4, 8).toString('ascii');
   if (spec.kind === 'image') {
     if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true; // JPEG
     if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true; // PNG
-    if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true; // WebP
+    if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.length >= 12 && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true; // WebP
     if (buf.subarray(0, 4).toString('ascii') === 'GIF8') return true; // GIF
+    if (buf[0] === 0x42 && buf[1] === 0x4d) return true; // BMP
+    if (box === 'ftyp') return true; // AVIF / HEIC / HEIF ISO-BMFF
     return false;
   }
   if (spec.kind === 'video' || spec.kind === 'audio') {
-    const box = buf.subarray(4, 8).toString('ascii');
-    if (['ftyp', 'moov', 'mdat', 'wide', 'free'].includes(box)) return true; // MP4 / MOV / M4A
+    if (['ftyp', 'moov', 'mdat', 'wide', 'free', 'styp', 'skip'].includes(box)) return true; // MP4 / MOV / M4A / 3GP / M4V
     if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return true; // WebM / Matroska
-    if (buf.subarray(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) return true; // MP3
+    if (buf.subarray(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) return true; // MP3 / AAC ADTS
+    if (buf.subarray(0, 4).toString('ascii') === 'OggS') return true; // OGG / Opus
+    if (buf.subarray(0, 4).toString('ascii') === 'fLaC') return true; // FLAC
+    if (
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.length >= 12 &&
+      ['WAVE', 'AVI '].includes(buf.subarray(8, 12).toString('ascii'))
+    ) {
+      return true; // WAV / AVI
+    }
+    if ((buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01) || buf[0] === 0x47) return true; // MPEG-PS / MPEG-TS
     return false;
   }
   return false;
@@ -470,7 +509,7 @@ router.get('/storage-status', requireAuth, async (req, res) => {
 router.post(
   '/binary',
   requireAuth,
-  express.raw({ type: '*/*', limit: '48mb' }),
+  express.raw({ type: '*/*', limit: '512mb' }),
   async (req, res) => {
     try {
       const mime = String(req.headers['x-media-mime'] || req.headers['content-type'] || '')

@@ -35,19 +35,16 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/credo-32.png" />
   <link rel="apple-touch-icon" href="/icons/credo-180.png" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/styles.css?v=69" />
-  <link rel="stylesheet" href="/credo-one.css?v=69" />
-  <link rel="modulepreload" href="/app.js?v=69" />
-  <link rel="modulepreload" href="/credo-one-sheet.js?v=69" />
-  <link rel="modulepreload" href="/whop-elements-helper.js?v=69" />
-  <link rel="modulepreload" href="/views/feed.js?v=69" />
-  <link rel="modulepreload" href="/springs.mjs?v=69" />
+  <link rel="stylesheet" href="/styles.css?v=71" />
+  <link rel="stylesheet" href="/credo-one.css?v=71" />
+  <link rel="modulepreload" href="/app.js?v=71" />
+  <link rel="modulepreload" href="/credo-one-sheet.js?v=71" />
+  <link rel="modulepreload" href="/whop-elements-helper.js?v=71" />
+  <link rel="modulepreload" href="/views/feed.js?v=71" />
+  <link rel="modulepreload" href="/springs.mjs?v=71" />
   <link rel="modulepreload" href="/audio-engine.js?v=23" />
 </head>
 <body>
-  <!-- Soft progressive top scroll edge blur (functional layer) -->
-  <div class="edge-soft" aria-hidden="true"></div>
-
   <div class="app-shell">
     <!-- Desktop Adaptive Floating Sidebar Rail (Functional Liquid Glass Layer) -->
     <aside class="desktop-sidebar" aria-label="Navegación principal">
@@ -61,15 +58,16 @@
             <img class="brand-logo" src="/icons/credo-192.png" alt="" width="40" height="40" />
             <span class="brand-wordmark">
               <strong>Credo</strong>
-              <small id="railSubTag">Iglesia Universal</small>
             </span>
           </a>
 
           <nav class="rail-nav" id="desktopNav" aria-label="Secciones"></nav>
 
           <div class="rail-footer">
-            <button type="button" class="credo-one-trigger credo-one-trigger--rail" id="desktopCredoOneBtn" aria-label="Abrir Familia Credo One">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+            <button type="button" class="credo-one-trigger credo-one-trigger--rail" id="desktopCredoOneBtn" hidden aria-label="Abrir Familia Credo One">
+              <span class="co-jewel-glyph" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 2.5L14.6 9.4L21.5 12L14.6 14.6L12 21.5L9.4 14.6L2.5 12L9.4 9.4L12 2.5Z" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="#FFFFFF"/></svg>
+              </span>
               <span>Credo One</span>
             </button>
             <button type="button" class="btn btn-gold btn-block" id="desktopPublishBtn" hidden>
@@ -129,16 +127,23 @@
     </div>
   </nav>
 
-  <!-- Full-Screen Apple Music-Style Live Audio Player Sheet (1:1 Spring Drag-to-Dismiss) -->
+  <!-- Full-Screen Minimalist Live Audio Player Sheet (1:1 Spring Drag-to-Dismiss) -->
   <div class="full-player-backdrop" id="fullPlayerBackdrop" hidden></div>
   <section class="full-player-sheet" id="fullPlayerSheet" hidden aria-modal="true" role="dialog" aria-label="Reproductor en vivo">
     <div class="fp-bg-glow" id="fpBgGlow" aria-hidden="true"></div>
     <div class="fp-drag-zone" id="fpDragHandle">
       <div class="sheet-grabber" aria-hidden="true"></div>
       <div class="fp-top-row">
-        <span class="live-pill-lg"><span class="live-dot" aria-hidden="true"></span><span id="fpLiveBadge">EN VIVO</span></span>
+        <span class="live-pill-lg">
+          <svg class="live-signal-svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+            <path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path d="M5.5 18.5a9 9 0 0 1 0-13M18.5 5.5a9 9 0 0 1 0 13" opacity="0.65"/>
+          </svg>
+          <span id="fpLiveBadge">En directo</span>
+        </span>
         <button type="button" class="icon-btn-44 fp-close-btn" id="fpCloseBtn" aria-label="Minimizar reproductor">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </div>
     </div>
@@ -148,39 +153,42 @@
         <img id="fpArt" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" />
       </div>
 
-      <div class="fp-info">
-        <span class="fp-freq" id="fpFreq"></span>
-        <h2 class="fp-station" id="fpStation"></h2>
-        <p class="fp-program" id="fpProgram"></p>
-      </div>
+      <div class="fp-stage-stack">
+        <div class="fp-info">
+          <span class="fp-freq" id="fpFreq"></span>
+          <h2 class="fp-station" id="fpStation"></h2>
+          <p class="fp-program" id="fpProgram"></p>
+        </div>
 
-      <div class="fp-visualizer" id="fpVisualizer" aria-hidden="true">
-        <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-      </div>
+        <div class="fp-stream-track" aria-hidden="true">
+          <div class="fp-stream-line">
+            <div class="fp-stream-pulse"></div>
+          </div>
+          <div class="fp-visualizer" id="fpVisualizer">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
 
-      <div class="fp-transport">
-        <button type="button" class="icon-btn-48 fp-side-btn" id="fpPrevStationBtn" aria-label="Emisora anterior">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
-        </button>
-        <button type="button" class="fp-play-main" id="fpPlayBtn" aria-label="Reproducir o pausar"></button>
-        <button type="button" class="icon-btn-48 fp-side-btn" id="fpNextStationBtn" aria-label="Siguiente emisora">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
-        </button>
-      </div>
+        <div class="fp-transport">
+          <button type="button" class="icon-btn-48 fp-side-btn" id="fpPrevStationBtn" aria-label="Emisora anterior">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M6 6h2.2v12H6zm3.8 6 8.7 6V6z"/></svg>
+          </button>
+          <button type="button" class="fp-play-main" id="fpPlayBtn" aria-label="Reproducir o pausar"></button>
+          <button type="button" class="icon-btn-48 fp-side-btn" id="fpNextStationBtn" aria-label="Siguiente emisora">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M15.8 6H18v12h-2.2zM5.5 18l8.7-6-8.7-6z"/></svg>
+          </button>
+        </div>
 
-      <div class="fp-utility-row">
-        <button type="button" class="fp-util-chip" id="fpSleepBtn">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <span id="fpSleepLabel">Temporizador</span>
-        </button>
-        <button type="button" class="fp-util-chip" id="fpAirplayBtn">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg>
-          <span>AirPlay / Cast</span>
-        </button>
-        <button type="button" class="fp-util-chip" id="fpShareBtn">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-          <span>Compartir</span>
-        </button>
+        <div class="fp-utility-row">
+          <button type="button" class="fp-util-chip" id="fpSleepBtn">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span id="fpSleepLabel">Temporizador</span>
+          </button>
+          <button type="button" class="fp-util-chip" id="fpShareBtn">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
+            <span>Compartir</span>
+          </button>
+        </div>
       </div>
     </div>
   </section>
@@ -202,6 +210,6 @@
   <audio id="credoLiveAudio" preload="none" playsinline style="display:none"></audio>
   <audio id="credoTtsAudio" preload="none" playsinline style="display:none"></audio>
 
-  <script type="module" src="/app.js?v=69"></script>
+  <script type="module" src="/app.js?v=71"></script>
 </body>
 </html>

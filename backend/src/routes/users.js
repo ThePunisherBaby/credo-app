@@ -19,13 +19,87 @@ const USER_PUBLIC_COLS = `
   followers_count, following_count, posts_count, created_at
 `;
 
-// International directory & search of official accounts, churches & community members
-router.get('/', async (req, res) => {
+// International directory & featured accounts ranked by viewer country/zone + real engagement insights
+router.get('/', optionalAuth, async (req, res) => {
   try {
-    const { q, rank, clergy_only, country_code, verified_only, limit = 60 } = req.query;
-    const safeLimit = Math.min(Math.max(Number(limit) || 60, 1), 150);
+    const { q, rank, clergy_only, country_code, verified_only, featured, limit = 60 } = req.query;
+    const isFeatured = featured === 'true' && !(q && String(q).trim());
+    const safeLimit = Math.min(Math.max(Number(limit) || (isFeatured ? 20 : 60), 1), 150);
+
+    const rawGeo =
+      country_code ||
+      req.user?.country_code ||
+      req.headers['cf-ipcountry'] ||
+      req.headers['x-vercel-ip-country'] ||
+      'DO';
+    const viewerCountry = String(rawGeo || 'DO')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z]/g, '')
+      .slice(0, 4) || 'DO';
 
     const runDirQuery = async () => {
+      if (isFeatured) {
+        const featLimit = Math.min(safeLimit, 24);
+        const { rows } = await pool.query(
+          `WITH recent_insights AS (
+             SELECT p.author_id,
+                    COUNT(*)::int AS recent_posts,
+                    COALESCE(SUM(p.amen_count), 0)::int AS amen_sum,
+                    COALESCE(SUM(p.comments_count), 0)::int AS comments_sum
+               FROM posts p
+              WHERE COALESCE(p.is_hidden, FALSE) = FALSE
+                AND p.created_at > NOW() - INTERVAL '60 days'
+              GROUP BY p.author_id
+           )
+           SELECT ${USER_PUBLIC_COLS.split(',')
+             .map((c) => `u.${c.trim()}`)
+             .join(', ')},
+                  (
+                    CASE WHEN UPPER(COALESCE(u.country_code, '')) = $1 THEN 45
+                         WHEN UPPER(COALESCE(u.country_code, '')) IN ('DO','PR','CO','MX','ES','VE','AR','PE','CL','EC','PA','CR','GT','SV','HN','NI','UY','PY','BO','VA') THEN 12
+                         ELSE 0
+                    END
+                    + LEAST(140, COALESCE(ri.amen_sum, 0) * 4 + COALESCE(ri.comments_sum, 0) * 6 + COALESCE(ri.recent_posts, 0) * 8)
+                    + LEAST(120, COALESCE(u.followers_count, 0) * 5)
+                    + LEAST(60, COALESCE(u.posts_count, 0) * 3)
+                    + CASE
+                        WHEN COALESCE(u.is_ceo, FALSE) OR COALESCE(u.is_cto, FALSE) THEN 90
+                        WHEN u.active_plan_sku = 'biz_one_enterprise' THEN 85
+                        WHEN u.active_plan_sku IN ('biz_one_pro', 'user_one_pro', 'biz_one_plus') THEN 55
+                        WHEN u.ecclesiastical_rank <> 'laico' AND u.verification_status = 'verified' THEN 65
+                        WHEN u.verification_status = 'verified' THEN 18
+                        ELSE 0
+                      END
+                    + CASE WHEN COALESCE(u.avatar_url, '') <> '' THEN 15 ELSE 0 END
+                  ) AS featured_score
+             FROM users u
+             LEFT JOIN recent_insights ri ON ri.author_id = u.id
+            WHERE COALESCE(u.account_status, 'active') = 'active'
+              AND COALESCE(u.moderation_status, 'active') = 'active'
+              AND (
+                COALESCE(u.is_ceo, FALSE) = TRUE
+                OR COALESCE(u.is_cto, FALSE) = TRUE
+                OR COALESCE(u.active_plan_sku, '') IN ('user_one_pro', 'biz_one_plus', 'biz_one_pro', 'biz_one_enterprise')
+                OR (u.ecclesiastical_rank <> 'laico' AND u.verification_status = 'verified')
+                OR COALESCE(u.posts_count, 0) >= 1
+                OR COALESCE(u.followers_count, 0) >= 3
+              )
+            ORDER BY
+              featured_score DESC,
+              COALESCE(u.followers_count, 0) DESC,
+              COALESCE(u.posts_count, 0) DESC,
+              u.id ASC
+            LIMIT $2`,
+          [viewerCountry, featLimit]
+        );
+        return {
+          featured: true,
+          zone_country: viewerCountry,
+          users: rows.map((u) => serializeUserSummary(u, [])),
+        };
+      }
+
       const clauses = [];
       const params = [];
 
@@ -107,7 +181,9 @@ router.get('/', async (req, res) => {
     };
 
     if (!q) {
-      const cacheKey = `users:dir:${rank || ''}:${clergy_only || ''}:${country_code || ''}:${verified_only || ''}:${safeLimit}`;
+      const cacheKey = isFeatured
+        ? `users:featured:${viewerCountry}:${safeLimit}`
+        : `users:dir:${rank || ''}:${clergy_only || ''}:${country_code || ''}:${verified_only || ''}:${safeLimit}`;
       const payload = await apiCache.getOrLoad(cacheKey, 20000, runDirQuery);
       res.setHeader('Cache-Control', 'public, max-age=20, stale-while-revalidate=60');
       return res.json(payload);
@@ -117,7 +193,7 @@ router.get('/', async (req, res) => {
     return res.json(payload);
   } catch (err) {
     console.error('[users/list]', err);
-    return res.status(500).json({ error: 'Failed to search directory' });
+    return res.status(500).json({ error: 'No se pudo consultar el directorio de cuentas.' });
   }
 });
 

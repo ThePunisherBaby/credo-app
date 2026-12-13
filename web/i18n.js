@@ -65,7 +65,7 @@ export const CREDO_I18N = {
       listeners: 'conectados',
       sleepTimer: 'Temporizador',
       sleepOff: 'Desactivado',
-      airplay: 'AirPlay / Cast',
+      airplay: 'Compartir señal',
     },
     prayer: {
       title: 'Oración',
@@ -154,7 +154,7 @@ export const CREDO_I18N = {
       themeLabel: 'Tema',
       themeSystem: 'Sistema',
       themeLight: 'Claro',
-      themeDark: 'Oscuro OLED',
+      themeDark: 'Oscuro',
       glassOpacityLabel: 'Transparencia Liquid Glass',
       glassClear: 'Claro',
       glassTinted: 'Opaco',
@@ -289,7 +289,7 @@ export const CREDO_I18N = {
       listeners: 'listening',
       sleepTimer: 'Sleep Timer',
       sleepOff: 'Off',
-      airplay: 'AirPlay / Cast',
+      airplay: 'Share stream',
       prerollTitle: 'Connecting official stream…',
       prerollSponsor: 'Official Sponsor',
       prerollWait: 'Stream begins in {n}s',
@@ -358,7 +358,7 @@ export const CREDO_I18N = {
       themeLabel: 'Theme',
       themeSystem: 'System',
       themeLight: 'Light',
-      themeDark: 'OLED Dark',
+      themeDark: 'Dark',
       glassOpacityLabel: 'Liquid Glass Opacity',
       glassClear: 'Clear',
       glassTinted: 'Tinted',
@@ -425,8 +425,7 @@ export function detectLocale() {
     const saved = localStorage.getItem('credo-locale');
     if (saved && CREDO_I18N[saved]) return saved;
   } catch {}
-  const nav = (navigator.language || 'es').slice(0, 2).toLowerCase();
-  return CREDO_I18N[nav] ? nav : 'es';
+  return 'es';
 }
 
 export function getDict(lang) {

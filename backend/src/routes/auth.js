@@ -783,6 +783,15 @@ router.post('/login', async (req, res) => {
     if (!loginId || !password) {
       return res.status(400).json({ error: 'Ingresa tu correo/usuario y contraseña.' });
     }
+    if (
+      !requireTermsAccepted(
+        req,
+        res,
+        'Debes confirmar el botón "Aceptar Términos y Condiciones" para iniciar sesión en Credo.'
+      )
+    ) {
+      return;
+    }
 
     const { rows } = await pool.query(
       `SELECT * FROM users WHERE LOWER(email) = $1 OR LOWER(username) = $1 LIMIT 1`,
@@ -829,6 +838,13 @@ router.post('/login', async (req, res) => {
     }
 
     const { getClientIp } = require('../services/systemState');
+    const sigRecord = await recordLegalAcceptance({
+      req,
+      userId: user.id,
+      email: user.email || '',
+      actionType: 'login',
+      metadata: { login_identifier: loginId },
+    });
     pool
       .query(`UPDATE users SET last_ip = $2, last_user_agent = $3, last_seen_at = NOW() WHERE id = $1`, [
         user.id,
@@ -839,10 +855,14 @@ router.post('/login', async (req, res) => {
 
     const token = signToken(user);
     const enriched = await enrichUser(user);
-    return res.json({ token, user: { ...enriched, role: user.role || 'user' } });
+    return res.json({
+      token,
+      terms_signature_hash: sigRecord?.signature_hash || '',
+      user: { ...enriched, role: user.role || 'user' },
+    });
   } catch (err) {
     console.error('[auth/login]', err);
-    return res.status(500).json({ error: 'Login failed' });
+    return res.status(500).json({ error: 'No se pudo iniciar sesión en este momento.' });
   }
 });
 
@@ -860,7 +880,7 @@ router.get('/me', requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[auth/me]', err);
-    return res.status(500).json({ error: 'Failed to load profile' });
+    return res.status(500).json({ error: 'No se pudo cargar tu perfil.' });
   }
 });
 
