@@ -101,18 +101,18 @@ function computeTotpForStep(secretBase32, stepCounter) {
 }
 
 /**
- * Verifies a 6-digit RFC 6238 TOTP code with ±1 window (30s clock tolerance)
+ * Verifies a 6-digit RFC 6238 TOTP code with ±2 window (60s clock tolerance)
  * and strict anti-replay enforcement (`matchedStep > lastUsedStep`).
  */
 function verifyTotpCode(secretBase32, rawCode, lastUsedStep = 0, { allowCurrentStepReuse = false } = {}) {
-  const cleanCode = String(rawCode || '').replace(/\s+/g, '').trim();
+  const cleanCode = String(rawCode || '').replace(/[\s-]+/g, '').trim();
   if (!/^\d{6}$/.test(cleanCode) || !secretBase32) {
     return { valid: false };
   }
   const currentStep = Math.floor(Date.now() / 1000 / TOTP_PERIOD_SEC);
   const lastStepNum = Number(lastUsedStep || 0);
 
-  for (const offset of [0, -1, 1]) {
+  for (const offset of [0, -1, 1, -2, 2]) {
     const candidateStep = currentStep + offset;
     if (!allowCurrentStepReuse && candidateStep <= lastStepNum) continue;
     const expected = computeTotpForStep(secretBase32, candidateStep);

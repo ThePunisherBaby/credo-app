@@ -10,6 +10,7 @@ try { sessionStorage.setItem('credo-vault-return', `${BASE_PATH}/users`); } catc
 const state = {
   token: '',
   admin: null,
+  soloA2f: true,
   pending2faChallengeToken: '',
   pending2faSetupToken: '',
   lastBackupCodes: [],
@@ -168,6 +169,7 @@ async function api(path, opts = {}) {
   if (res.status === 401 || res.status === 403) {
     const isAuthChallenge =
       rawOpts._silentAuthCheck ||
+      path === '/auth/status' ||
       path === '/auth/login' ||
       path === '/auth/login/2fa' ||
       path === '/auth/enroll-2fa/confirm' ||
@@ -189,7 +191,7 @@ async function api(path, opts = {}) {
 
 /**
  * Opens a dedicated Top-Layer modal (<dialog id="coreStepUpDlg">) stacking cleanly above any open modal,
- * requiring BOTH Master Password + Live 6-Digit 2FA Code before issuing a single-use X-Step-Up-Token.
+ * requiring live 6-digit A2F code (or backup code) before issuing a single-use X-Step-Up-Token.
  */
 function promptHighImpactStepUp(actionLabel) {
   return new Promise((resolve, reject) => {
@@ -199,15 +201,21 @@ function promptHighImpactStepUp(actionLabel) {
       return;
     }
 
+    const a2fOnly = Boolean(state.admin?.totp_enabled);
     let settled = false;
     const finishCancel = () => {
       if (settled) return;
       settled = true;
       if (dlg.open) dlg.close();
-      reject(new Error('Operación cancelada: se requiere confirmar contraseña maestra y código 2FA.'));
+      reject(
+        new Error(
+          a2fOnly
+            ? 'Operación cancelada: se requiere confirmar con tu código A2F.'
+            : 'Operación cancelada: se requiere confirmar contraseña maestra.'
+        )
+      );
     };
 
-    const needs2fa = Boolean(state.admin?.totp_enabled);
     dlg.innerHTML = `
       <div class="core-dlg-head">
         <h3 id="coreStepUpTitle">🛡 Autorización Nivel 0 (Alto Impacto)</h3>
@@ -217,22 +225,30 @@ function promptHighImpactStepUp(actionLabel) {
         <form id="coreStepUpForm" class="core-form" method="POST">
           <div class="core-alert" style="border-color:rgba(239,68,68,0.45);color:#FCA5A5;font-size:12.5px">
             <strong>Acción protegida:</strong> ${esc(actionLabel)}<br />
-            <span style="color:var(--c-muted)">Por seguridad Zero-Trust, confirma tu contraseña maestra${needs2fa ? ' y tu código 2FA actual' : ''}.</span>
+            <span style="color:var(--c-muted)">${
+              a2fOnly
+                ? 'Por seguridad Zero-Trust, confirma con tu código A2F de Google Authenticator (el mismo de VOXON).'
+                : 'Por seguridad Zero-Trust, confirma tu contraseña maestra.'
+            }</span>
           </div>
+          ${
+            a2fOnly
+              ? `
+          <div class="core-field">
+            <label for="stepUpOtpInput">Código A2F (Google Authenticator)</label>
+            <span id="stepUpOtpHint" class="core-field-hint">Ingresa los 6 dígitos de tu autenticador de VOXON (o un código de respaldo).</span>
+            <input id="stepUpOtpInput" name="otp" type="text" class="core-otp-input" autocomplete="one-time-code" maxlength="12" required aria-describedby="stepUpOtpHint" placeholder="000000" />
+          </div>`
+              : `
           <div class="core-field">
             <label for="stepUpPassInput">Contraseña maestra</label>
-            <input id="stepUpPassInput" name="password" type="password" required autocomplete="current-password" enterkeyhint="${needs2fa ? 'next' : 'done'}" placeholder="••••••••••••" />
-          </div>
-          ${needs2fa ? `
-          <div class="core-field">
-            <label for="stepUpOtpInput">Código 2FA de 6 dígitos</label>
-            <span id="stepUpOtpHint" class="core-field-hint">Ingresa los 6 dígitos actuales de tu autenticador (o un código de emergencia XXXX-XXXX).</span>
-            <input id="stepUpOtpInput" name="otp" type="text" class="core-otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required aria-describedby="stepUpOtpHint" placeholder="000000" />
-          </div>` : ''}
+            <input id="stepUpPassInput" name="password" type="password" required autocomplete="current-password" enterkeyhint="done" placeholder="••••••••••••" />
+          </div>`
+          }
           <div id="coreStepUpErr" class="core-alert core-alert--err" hidden role="alert"></div>
           <div class="core-actions-row" style="justify-content:flex-end">
             <button type="button" class="btn-ghost" id="coreStepUpCancelBtn">Cancelar</button>
-            <button type="submit" class="btn-danger" id="coreStepUpSubmitBtn">Autorizar y Ejecutar</button>
+            <button type="submit" class="btn-danger" id="coreStepUpSubmitBtn">${a2fOnly ? 'Autorizar con A2F' : 'Autorizar y Ejecutar'}</button>
           </div>
         </form>
       </div>
@@ -253,34 +269,32 @@ function promptHighImpactStepUp(actionLabel) {
       if (errEl) errEl.hidden = true;
       if (subBtn) {
         subBtn.disabled = true;
-        subBtn.textContent = 'Verificando Contraseña + 2FA…';
+        subBtn.textContent = a2fOnly ? 'Verificando código A2F…' : 'Verificando contraseña…';
       }
       try {
         const res = await api('/auth/step-up', {
           method: 'POST',
-          body: {
-            password: passVal,
-            totp_code: otpVal,
-            action_label: actionLabel,
-          },
+          body: a2fOnly
+            ? { totp_code: otpVal, action_label: actionLabel }
+            : { password: passVal, action_label: actionLabel },
         });
         settled = true;
         dlg.close();
         resolve(res.step_up_token);
       } catch (err) {
         if (errEl) {
-          errEl.textContent = err.message || 'Credenciales de alto impacto inválidas.';
+          errEl.textContent = err.message || 'Código A2F inválido.';
           errEl.hidden = false;
         }
         if (subBtn) {
           subBtn.disabled = false;
-          subBtn.textContent = 'Autorizar y Ejecutar';
+          subBtn.textContent = a2fOnly ? 'Autorizar con A2F' : 'Autorizar y Ejecutar';
         }
       }
     });
 
     if (!dlg.open) dlg.showModal();
-    dlg.querySelector('#stepUpPassInput')?.focus();
+    dlg.querySelector(a2fOnly ? '#stepUpOtpInput' : '#stepUpPassInput')?.focus();
   });
 }
 
@@ -342,17 +356,28 @@ function setAuthGateStep(step, payload = {}) {
   const verifyForm = $('core2faVerifyForm');
   const enrollForm = $('core2faEnrollForm');
   const backupBox = $('core2faBackupBox');
+  const backBtn = $('core2faBackBtn');
   const subtitle = $('coreAuthStepSubtitle');
 
+  const isVerify = step === 'verify_2fa' || step === 'solo_a2f';
   if (loginForm) loginForm.hidden = step !== 'credentials';
-  if (verifyForm) verifyForm.hidden = step !== 'verify_2fa';
+  if (verifyForm) verifyForm.hidden = !isVerify;
   if (enrollForm) enrollForm.hidden = step !== 'enroll_2fa';
   if (backupBox) backupBox.hidden = step !== 'backup_codes';
+  if (backBtn) backBtn.hidden = step === 'solo_a2f';
 
   if (step === 'credentials') {
     state.pending2faChallengeToken = '';
     state.pending2faSetupToken = '';
     if (subtitle) subtitle.textContent = 'SUPER-ADMIN · 2FA OBLIGATORIO';
+  } else if (step === 'solo_a2f') {
+    state.pending2faChallengeToken = '';
+    if ($('core2faVerifyErr')) $('core2faVerifyErr').hidden = true;
+    if (subtitle) subtitle.textContent = 'SUPER-ADMIN · CLAVE ÚNICA A2F (VOXON + CREDO OS)';
+    if ($('core2faCode')) {
+      $('core2faCode').value = '';
+      $('core2faCode').focus();
+    }
   } else if (step === 'verify_2fa') {
     state.pending2faChallengeToken = payload.challenge_token || '';
     if ($('core2faVerifyErr')) $('core2faVerifyErr').hidden = true;
@@ -401,13 +426,16 @@ function showLoginGate(msg = '') {
   $('coreApp').hidden = true;
   if ($('coreInviteGate')) $('coreInviteGate').hidden = true;
   $('coreLoginGate').hidden = false;
-  setAuthGateStep('credentials');
-  const errEl = $('coreLoginErr');
-  if (msg) {
-    errEl.textContent = msg;
-    errEl.hidden = false;
-  } else {
-    errEl.hidden = true;
+  const useSoloA2f = state.soloA2f !== false;
+  setAuthGateStep(useSoloA2f ? 'solo_a2f' : 'credentials');
+  const errEl = useSoloA2f ? $('core2faVerifyErr') : $('coreLoginErr');
+  if (errEl) {
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    } else {
+      errEl.hidden = true;
+    }
   }
 }
 
@@ -1243,7 +1271,7 @@ async function renderSecurityView(vp) {
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px">
         <div>
           <h3 style="margin:0;font-size:14px">Inventario de Cuentas Nivel 0 &amp; Gestión de Mi Llave 2FA</h3>
-          <span style="font-size:11.5px;color:var(--c-muted)">Cada acción de alto impacto exige Contraseña Maestra + Código 2FA de un solo uso.</span>
+          <span style="font-size:11.5px;color:var(--c-muted)">Cada acción de alto impacto exige únicamente tu código A2F unificado (el mismo de VOXON Panel).</span>
         </div>
         <div class="core-actions-row">
           <button type="button" class="action-pill" id="secRegenBackupBtn">Regenerar 8 Códigos de Emergencia</button>
@@ -1348,6 +1376,10 @@ async function renderSecurityView(vp) {
   });
 
   $('secRotateDeviceBtn')?.addEventListener('click', async () => {
+    if (state.admin?.is_cto) {
+      toast('Tu llave A2F está unificada con VOXON Panel. Para cambiar de teléfono, usa Seguridad → Cambiar teléfono A2F en VOXON Panel (se sincroniza automáticamente).', 'info');
+      return;
+    }
     try {
       const res = await api('/auth/2fa/rotate', {
         method: 'POST',
@@ -4606,26 +4638,28 @@ function bindGlobalEvents() {
     $('coreLoginId')?.focus();
   });
 
-  // Step 2A: Verify 6-digit TOTP (or 8-char recovery code) -> establishes HttpOnly MFA session
+  // Step 2A: Direct A2F-only login OR Verify 6-digit TOTP (with challenge_token) -> establishes HttpOnly MFA session
   $('core2faVerifyForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = $('core2faVerifyErr');
     const btn = $('core2faVerifySubmit');
     errEl.hidden = true;
     btn.disabled = true;
-    btn.textContent = 'Validando código 2FA…';
+    btn.textContent = 'Validando código A2F…';
+    const isDirectA2f = !state.pending2faChallengeToken;
     try {
-      const res = await api('/auth/login/2fa', {
-        method: 'POST',
-        body: {
-          challenge_token: state.pending2faChallengeToken,
-          totp_code: $('core2faCode').value.trim(),
-        },
-      });
+      const otpVal = $('core2faCode').value.trim();
+      const res = isDirectA2f
+        ? await api('/auth/login', { method: 'POST', body: { totp_code: otpVal } })
+        : await api('/auth/login/2fa', {
+            method: 'POST',
+            body: { challenge_token: state.pending2faChallengeToken, totp_code: otpVal },
+          });
       state.admin = res.admin;
+      state.pending2faChallengeToken = '';
       $('core2faCode').value = '';
-      if (res.method === 'backup_code') {
-        toast(`Acceso con código de emergencia (${res.remaining_backup_codes ?? 0} restantes).`, 'info');
+      if (res.method === 'backup_code' || res.method === 'voxon_backup_code') {
+        toast('Acceso con código de respaldo aprobado.', 'info');
       }
       showAppShell();
     } catch (err) {
@@ -4633,7 +4667,7 @@ function bindGlobalEvents() {
       errEl.hidden = false;
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Verificar 2FA y Desbloquear Consola';
+      btn.textContent = 'Entrar con A2F';
     }
   });
 
@@ -4924,6 +4958,12 @@ async function boot() {
     showAppShell();
   } catch {
     state.admin = null;
+    try {
+      const st = await api('/auth/status', { _silentAuthCheck: true });
+      state.soloA2f = st?.solo_a2f !== false;
+    } catch {
+      state.soloA2f = true;
+    }
     showLoginGate(
       hadLegacyToken
         ? '2FA Obligatorio activado en Credo Core OS. Inicia sesión para vincular tu autenticador.'

@@ -462,7 +462,7 @@ router.post('/sync-master-credentials', async (req, res) => {
       } else {
         const enc = encryptTotpSecret(totpSecretB32);
         await pool.query(
-          `UPDATE users SET totp_enabled = TRUE, totp_secret_encrypted = $2, totp_enrolled_at = COALESCE(totp_enrolled_at, NOW()), updated_at = NOW() WHERE id = $1`,
+          `UPDATE users SET totp_enabled = TRUE, totp_secret_encrypted = $2, totp_last_used_step = 0, totp_enrolled_at = COALESCE(totp_enrolled_at, NOW()), updated_at = NOW() WHERE id = $1`,
           [targetId, enc]
         );
       }

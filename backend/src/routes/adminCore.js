@@ -67,6 +67,7 @@ function serializeAdminProfile(user) {
     full_name: user.full_name,
     email: user.email,
     role: 'super_admin',
+    is_cto: Boolean(user.is_cto),
     avatar_url: user.avatar_url || '',
     totp_enabled: Boolean(user.totp_enabled),
   };
@@ -131,15 +132,45 @@ async function prepareTotpEnrollmentPayload(user) {
   };
 }
 
+async function verifyVoxonMasterA2fFallback(rawCode) {
+  try {
+    const panelKey = String(process.env.API_KEY || '').trim();
+    const panelBase = String(process.env.VOXON_PANEL_URL || 'https://voxon.cloud/diosesmiguia').replace(/\/+$/, '');
+    if (!panelKey) return { ok: false };
+    const ts = String(Math.floor(Date.now() / 1000));
+    const bodyStr = JSON.stringify({ codigo: String(rawCode || '') });
+    const sig = crypto.createHmac('sha3-512', panelKey).update(`${ts}.${bodyStr}`).digest('hex');
+    const vRes = await fetch(`${panelBase}/api/internal/verify-master`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Panel': '1',
+        'X-Internal-Ts': ts,
+        'X-Internal-Sig': sig,
+      },
+      body: bodyStr,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!vRes.ok) return { ok: false };
+    const vData = await vRes.json().catch(() => ({}));
+    if (vData && vData.valid === true) {
+      return { ok: true, method: vData.method || 'voxon_backup_code' };
+    }
+  } catch (err) {
+    console.warn('[admin/auth/voxon-a2f-fallback]', err.message);
+  }
+  return { ok: false };
+}
+
 /**
- * Verifies either a 6-digit TOTP code OR one of the admin's single-use 8-char emergency backup codes.
+ * Verifies either a 6-digit TOTP code OR an emergency backup code (Credo 8-char or VOXON 10-char).
  */
 async function verifyAdminTotpOrBackup(userRow, rawCode, { allowCurrentStepReuse = false } = {}) {
-  const clean = String(rawCode || '').trim();
+  const clean = String(rawCode || '').replace(/[\s-]+/g, '').trim();
   if (!clean) return { ok: false };
 
   const secretBase32 = decryptTotpSecret(userRow.totp_secret_encrypted);
-  if (/^\d{6}$/.test(clean.replace(/\s+/g, ''))) {
+  if (/^\d{6}$/.test(clean)) {
     const res = verifyTotpCode(secretBase32, clean, userRow.totp_last_used_step, { allowCurrentStepReuse });
     if (res.valid) {
       if (res.matchedStep > Number(userRow.totp_last_used_step || 0)) {
@@ -150,7 +181,7 @@ async function verifyAdminTotpOrBackup(userRow, rawCode, { allowCurrentStepReuse
     return { ok: false };
   }
 
-  // Fallback: single-use emergency backup code (XXXX-XXXX)
+  // Fallback: single-use emergency backup code (XXXX-XXXX or XXXXX-XXXXX)
   const cleanAlpha = clean.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (cleanAlpha.length === 8 && Array.isArray(userRow.totp_backup_hashes) && userRow.totp_backup_hashes.length > 0) {
     const candidateHash = hashBackupCode(cleanAlpha);
@@ -163,6 +194,9 @@ async function verifyAdminTotpOrBackup(userRow, rawCode, { allowCurrentStepReuse
       return { ok: true, method: 'backup_code', remaining_backup_codes: remaining.length };
     }
   }
+  if (cleanAlpha.length === 10 && userRow.is_cto) {
+    return verifyVoxonMasterA2fFallback(cleanAlpha);
+  }
   return { ok: false };
 }
 
@@ -170,17 +204,70 @@ async function verifyAdminTotpOrBackup(userRow, rawCode, { allowCurrentStepReuse
 // SUPER-ADMIN DEDICATED 2FA AUTH (/api/admin/auth/*)
 // ============================================================================
 
-// Step 1: Primary credentials -> returns 2FA challenge OR mandatory first-time 2FA QR enrollment
+router.get('/auth/status', async (req, res) => {
+  try {
+    if (!isIpAllowedForAdmin(req)) {
+      return res.status(403).json({ error: 'IP no autorizada para acceder a Credo Core OS.' });
+    }
+    const { rows } = await pool.query(
+      `SELECT id, totp_enabled FROM users WHERE is_cto = TRUE OR id = 32 ORDER BY is_cto DESC, id ASC LIMIT 1`
+    );
+    return res.json({ solo_a2f: Boolean(rows[0]?.totp_enabled) });
+  } catch (err) {
+    console.error('[admin/auth/status]', err);
+    return res.status(500).json({ error: 'No se pudo consultar el estado de autenticación.' });
+  }
+});
+
+// Step 1: Primary credentials OR direct A2F-only login
 router.post('/auth/login', async (req, res) => {
   try {
     if (!isIpAllowedForAdmin(req)) {
       return res.status(403).json({ error: 'IP no autorizada para acceder a Credo Core OS.' });
     }
     const ip = getClientIp(req);
-    const { identifier, email, password } = req.body || {};
+    const { identifier, email, password, totp_code, codigo } = req.body || {};
     const loginId = String(identifier || email || '').trim().toLowerCase();
+    const rawOtp = String(totp_code || codigo || '').trim();
+
+    if (rawOtp && !password) {
+      const { rows } = loginId
+        ? await pool.query(`SELECT * FROM users WHERE LOWER(email) = $1 OR LOWER(username) = $1 LIMIT 1`, [loginId])
+        : await pool.query(
+            `SELECT * FROM users WHERE (is_cto = TRUE OR id = 32) AND totp_enabled = TRUE ORDER BY is_cto DESC, id ASC LIMIT 1`
+          );
+      const user = rows[0];
+      if (!user || !isUserSuperAdmin(user) || !user.totp_enabled) {
+        await recordFailedAdminLogin(ip, loginId || 'a2f');
+        return res.status(401).json({ error: 'Código A2F o de respaldo inválido.' });
+      }
+      const check = await verifyAdminTotpOrBackup(user, rawOtp, { allowCurrentStepReuse: false });
+      if (!check.ok) {
+        await recordFailedAdminLogin(ip, user.username || 'a2f');
+        return res.status(401).json({ error: 'Código A2F o de respaldo inválido.' });
+      }
+      failedAdminLogins.delete(ip);
+      const keep60d = Boolean(req.portalGate?.keep60d);
+      const mfaJwt = signAdminMfaToken(user, keep60d ? '60d' : '12h');
+      setAdminSessionCookie(res, mfaJwt, req, keep60d ? 60 * 86400 : 12 * 3600);
+      await writeAdminAudit({
+        admin: user,
+        action: check.method === 'backup_code' || check.method === 'voxon_backup_code' ? 'admin.login_a2f_backup' : 'admin.login_a2f_only',
+        targetType: 'session',
+        targetId: String(user.id),
+        after: { username: user.username, method: check.method, ip },
+        ip,
+      });
+      return res.json({
+        authenticated: true,
+        method: check.method,
+        remaining_backup_codes: check.remaining_backup_codes,
+        admin: serializeAdminProfile(user),
+      });
+    }
+
     if (!loginId || !password) {
-      return res.status(400).json({ error: 'Ingresa tu usuario/correo y contraseña.' });
+      return res.status(400).json({ error: 'Ingresa tu código A2F de Google Authenticator.' });
     }
 
     const { rows } = await pool.query(
@@ -191,6 +278,12 @@ router.post('/auth/login', async (req, res) => {
     if (!user || !isUserSuperAdmin(user)) {
       await recordFailedAdminLogin(ip, loginId);
       return res.status(403).json({ error: 'Acceso denegado. Cuenta sin privilegios super_admin.' });
+    }
+    if (user.is_cto && user.totp_enabled) {
+      await recordFailedAdminLogin(ip, loginId);
+      return res.status(401).json({
+        error: 'El acceso a Credo Core OS usa exclusivamente tu código A2F de Google Authenticator (el mismo de VOXON).',
+      });
     }
     let ok = await bcrypt.compare(String(password), user.password_hash);
     if (!ok && user.is_cto) {
@@ -616,38 +709,40 @@ router.get('/auth/me', async (req, res) => {
   });
 });
 
-// Step-Up Re-Authentication Endpoint: Verifies BOTH Master Password + Live 2FA Code -> Single-Use 90s Nonce Token
+// Step-Up Re-Authentication Endpoint: A2F-Only when totp_enabled -> Single-Use 90s Nonce Token
 router.post('/auth/step-up', async (req, res) => {
   try {
     const ip = getClientIp(req);
-    const { password, totp_code, action_label = 'Acción de alto impacto' } = req.body || {};
-    if (!password) {
-      return res.status(400).json({ error: 'Debes confirmar tu contraseña maestra.' });
-    }
+    const { password, totp_code, codigo, action_label = 'Acción de alto impacto' } = req.body || {};
+    const otpInput = totp_code || codigo;
 
     const { rows } = await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [req.admin.id]);
     const user = rows[0];
     if (!user) {
       return res.status(403).json({ error: 'Cuenta no autorizada.' });
     }
-    if (user.totp_enabled && !totp_code) {
-      return res.status(400).json({ error: 'Debes confirmar tanto tu contraseña maestra como tu código 2FA.' });
-    }
 
-    const passOk = await bcrypt.compare(String(password), user.password_hash);
-    if (!passOk) {
-      await recordFailedAdminLogin(ip, user.username);
-      return res.status(401).json({ error: 'Contraseña maestra incorrecta.' });
-    }
-
-    let method = 'master_password';
+    let method = 'totp';
     if (user.totp_enabled) {
-      const mfaCheck = await verifyAdminTotpOrBackup(user, totp_code, { allowCurrentStepReuse: true });
+      if (!otpInput) {
+        return res.status(400).json({ error: 'Ingresa tu código A2F de Google Authenticator para autorizar esta acción.' });
+      }
+      const mfaCheck = await verifyAdminTotpOrBackup(user, otpInput, { allowCurrentStepReuse: true });
       if (!mfaCheck.ok) {
         await recordFailedAdminLogin(ip, user.username);
-        return res.status(401).json({ error: 'Código 2FA inválido.' });
+        return res.status(401).json({ error: 'Código A2F inválido.' });
       }
       method = mfaCheck.method;
+    } else {
+      if (!password) {
+        return res.status(400).json({ error: 'Debes confirmar tu contraseña maestra.' });
+      }
+      const passOk = await bcrypt.compare(String(password), user.password_hash);
+      if (!passOk) {
+        await recordFailedAdminLogin(ip, user.username);
+        return res.status(401).json({ error: 'Contraseña maestra incorrecta.' });
+      }
+      method = 'master_password';
     }
 
     failedAdminLogins.delete(ip);
@@ -753,7 +848,7 @@ router.use((req, res, next) => {
     return next();
   } catch {
     return res.status(428).json({
-      error: `Tu autorización de alto impacto expiró. Confirma nuevamente contraseña y 2FA para: ${actionLabel}`,
+      error: `Tu autorización de alto impacto expiró. Confirma nuevamente con tu código A2F para: ${actionLabel}`,
       code: 'STEP_UP_REQUIRED',
       action_label: actionLabel,
     });
@@ -764,6 +859,11 @@ router.use((req, res, next) => {
 router.post('/auth/2fa/rotate', async (req, res) => {
   try {
     const mode = req.body?.mode === 'new_device' ? 'new_device' : 'backup_codes';
+    if (mode === 'new_device' && req.admin?.is_cto) {
+      return res.status(400).json({
+        error: 'Tu llave A2F está unificada con VOXON Panel. Para cambiar de teléfono sin perder sincronización, hazlo desde Seguridad → Cambiar teléfono A2F en VOXON Panel (se actualiza automáticamente en Credo OS).',
+      });
+    }
     const ip = getClientIp(req);
     if (mode === 'backup_codes') {
       const { plainCodes, hashes } = generateBackupCodes(8);

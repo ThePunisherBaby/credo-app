@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/diosesmiguia/core-os.css?v=55" />
+  <link rel="stylesheet" href="/diosesmiguia/core-os.css?v=73" />
 </head>
 <body>
   <!-- Super-Admin Dedicated Auth + Mandatory 2FA Gate -->
@@ -22,14 +22,14 @@
           <img src="/icons/credo-192.png" alt="Credo" width="32" height="32" />
           <div>
             <h1>CREDO CORE OS</h1>
-            <span class="mono" id="coreAuthStepSubtitle">SUPER-ADMIN · 2FA OBLIGATORIO</span>
+            <span class="mono" id="coreAuthStepSubtitle">SUPER-ADMIN · CLAVE ÚNICA A2F</span>
           </div>
         </div>
         <span class="led-badge led-badge--gold"><i class="led led--gold"></i> Nivel 0 · 2FA</span>
       </div>
 
-      <!-- Step 1: Primary Username + Password -->
-      <form id="coreLoginForm" class="core-form">
+      <!-- Step 1: Primary Username + Password (hidden when unified A2F active) -->
+      <form id="coreLoginForm" class="core-form" hidden>
         <div class="core-field">
           <label for="coreLoginId">Usuario o correo autorizado</label>
           <input id="coreLoginId" name="identifier" type="text" required autocomplete="username" spellcheck="false" autocapitalize="none" autocorrect="off" enterkeyhint="next" placeholder="daniel o correo super_admin" />
@@ -42,15 +42,15 @@
         <button type="submit" class="btn-primary btn-block" id="coreLoginSubmit">Continuar a Verificación 2FA</button>
       </form>
 
-      <!-- Step 2A: Verify 6-Digit TOTP (or 8-Char Recovery Code) -->
+      <!-- Step 2A: Verify 6-Digit TOTP (or Recovery Code) -->
       <form id="core2faVerifyForm" class="core-form" method="POST" hidden>
         <div class="core-field">
-          <label for="core2faCode">Código de Autenticación 2FA</label>
-          <span id="core2faHint" class="core-field-hint">Ingresa los 6 dígitos de tu app autenticadora (o un código de emergencia XXXX-XXXX).</span>
-          <input id="core2faCode" name="otp" type="text" class="core-otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required aria-describedby="core2faHint" placeholder="000000" />
+          <label for="core2faCode">Código A2F (Google Authenticator)</label>
+          <span id="core2faHint" class="core-field-hint">Ingresa los 6 dígitos de tu Google Authenticator de VOXON (o un código de respaldo).</span>
+          <input id="core2faCode" name="otp" type="text" class="core-otp-input" autocomplete="one-time-code" maxlength="12" required aria-describedby="core2faHint" placeholder="000000" />
         </div>
         <div id="core2faVerifyErr" class="core-alert core-alert--err" hidden role="alert"></div>
-        <button type="submit" class="btn-gold btn-block" id="core2faVerifySubmit">Verificar 2FA y Desbloquear Consola</button>
+        <button type="submit" class="btn-gold btn-block" id="core2faVerifySubmit">Entrar con A2F</button>
         <button type="button" class="btn-ghost btn-block" id="core2faBackBtn">← Cambiar cuenta</button>
       </form>
 
@@ -157,7 +157,7 @@
           <img src="/icons/credo-192.png" alt="" width="26" height="26" />
           <div class="core-brand-text">
             <strong>CREDO CORE OS</strong>
-            <span class="mono">v55 · 2FA MASTER</span>
+            <span class="mono">v73 · A2F ÚNICO</span>
           </div>
         </a>
         <button type="button" class="btn-icon" id="coreCollapseBtn" title="Colapsar barra" aria-label="Colapsar barra">‹</button>
@@ -286,6 +286,6 @@
   <!-- Toast feedback -->
   <div id="coreToast" class="core-toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/diosesmiguia/core-os.js?v=72"></script>
+  <script type="module" src="/diosesmiguia/core-os.js?v=73"></script>
 </body>
 </html>
