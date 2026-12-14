@@ -2,7 +2,7 @@
 
 import { audioEngine } from '../audio-engine.js?v=23';
 import { enhanceLiquidGlass } from '../glass.js?v=23';
-import { attachSegSpringPills, springMorphPanel, springPopElement } from '../springs.mjs?v=71';
+import { attachSegSpringPills, springMorphPanel, springPopElement } from '../springs.mjs?v=72';
 
 const ART_BY_KEY = {
   rosary: '/icons/art_rosary.jpg',

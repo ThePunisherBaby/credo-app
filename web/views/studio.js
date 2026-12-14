@@ -1,7 +1,7 @@
 // views/studio.js — Credo One Studio (/studio/overview, /campaigns, /team, /billing)
 // Clean Adaptive Light/Dark UI (Zero muddy shadows) · Pay-Per-Campaign Reach ($1 USD = 500 reach, $1–$2,500 USD)
 
-import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=71';
+import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=72';
 
 const REACH_PER_USD = 500;
 const MIN_CAMPAIGN_USD = 1;

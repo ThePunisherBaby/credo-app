@@ -66,6 +66,20 @@ const {
 } = require('../services/cedulaVerifier');
 const { cleanupDocumentNumber } = require('../services/idTemplateEngine');
 const { CURRENT_TERMS_VERSION, requireTermsAccepted, recordLegalAcceptance } = require('../services/legalConsent');
+const {
+  isSmtpConfigured,
+  maskEmail,
+  sendVerificationCodeEmail,
+  sendPasswordResetCodeEmail,
+  sendPasswordChangedNoticeEmail,
+  sendWelcomeEmail,
+} = require('../services/mailer');
+const {
+  issueOtp,
+  verifyOtp,
+  verifyEmailProofToken,
+  consumeEmailProof,
+} = require('../services/otpService');
 
 // Ranks that MUST go through administrative approval in Credo Core OS (never auto-activated!)
 const APPROVAL_REQUIRED_RANKS = new Set([
@@ -373,6 +387,327 @@ router.post('/verify-cedula-photo', async (req, res) => {
   });
 });
 
+// ============================================================================
+// EMAIL VERIFICATION OTP & PASSWORD RECOVERY (send@credoapp.tech)
+// ============================================================================
+router.get('/email-otp/status', (_req, res) => {
+  const ready = isSmtpConfigured();
+  return res.json({
+    smtp_configured: ready,
+    required_for_register: ready,
+  });
+});
+
+router.post('/otp/send', async (req, res) => {
+  try {
+    const { getClientIp } = require('../services/systemState');
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const purpose = String(req.body?.purpose || 'register').trim();
+
+    if (purpose !== 'register') {
+      return res.status(400).json({ error: 'Usa la recuperación de contraseña para solicitar códigos de acceso.' });
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
+    }
+    if (!isSmtpConfigured()) {
+      return res.status(503).json({
+        code: 'SMTP_NOT_CONFIGURED',
+        error: 'El servicio de correo institucional aún está pendiente de activación.',
+      });
+    }
+
+    const [uHit, reqHit] = await Promise.all([
+      pool.query(`SELECT id FROM users WHERE LOWER(email) = $1 LIMIT 1`, [cleanEmail]),
+      pool.query(`SELECT id FROM registration_requests WHERE LOWER(email) = $1 AND status = 'pending' LIMIT 1`, [cleanEmail]),
+    ]);
+    if (uHit.rows.length > 0) {
+      return res.status(409).json({ error: 'Este correo ya está registrado en Credo. Inicia sesión o recupera tu contraseña.' });
+    }
+    if (reqHit.rows.length > 0) {
+      return res.status(409).json({ error: 'Ya existe una solicitud pendiente de revisión con este correo.' });
+    }
+
+    const clientIp = getClientIp(req);
+    const issued = await issueOtp({
+      email: cleanEmail,
+      purpose: 'register',
+      ip: clientIp,
+      userAgent: req.headers['user-agent'] || '',
+    });
+
+    await sendVerificationCodeEmail({
+      to: cleanEmail,
+      code: issued.code,
+      expiresMinutes: issued.expiresMinutes,
+    });
+
+    return res.status(200).json({
+      ok: true,
+      cooldown_seconds: issued.cooldownSeconds,
+      expires_in_minutes: issued.expiresMinutes,
+      masked_email: maskEmail(cleanEmail),
+    });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code || 'OTP_ERROR',
+        ...(err.cooldown_seconds ? { cooldown_seconds: err.cooldown_seconds } : {}),
+      });
+    }
+    console.error('[auth/otp/send]', err);
+    return res.status(500).json({ error: 'No se pudo enviar el código de verificación en este momento.' });
+  }
+});
+
+router.post('/otp/verify', async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const purpose = String(req.body?.purpose || 'register').trim();
+
+    if (purpose !== 'register') {
+      return res.status(400).json({ error: 'Propósito de verificación no permitido.' });
+    }
+
+    const result = await verifyOtp({ email: cleanEmail, purpose, code, consume: false });
+    return res.status(200).json({
+      ok: true,
+      email_verification_token: result.proofToken,
+      masked_email: maskEmail(cleanEmail),
+    });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code || 'OTP_VERIFY_ERROR',
+        ...(err.remaining_attempts !== undefined ? { remaining_attempts: err.remaining_attempts } : {}),
+      });
+    }
+    console.error('[auth/otp/verify]', err);
+    return res.status(500).json({ error: 'No se pudo verificar el código.' });
+  }
+});
+
+router.post('/password/forgot', async (req, res) => {
+  try {
+    const { getClientIp } = require('../services/systemState');
+    const rawId = String(req.body?.identifier || req.body?.email || '').trim().toLowerCase();
+    if (!rawId) {
+      return res.status(400).json({ error: 'Ingresa tu correo electrónico o nombre de usuario.' });
+    }
+    if (!isSmtpConfigured()) {
+      return res.status(503).json({
+        code: 'SMTP_NOT_CONFIGURED',
+        error: 'El servicio de correo de recuperación aún no está activo. Contacta a soporte@credoapp.tech.',
+      });
+    }
+
+    const clientIp = getClientIp(req);
+    const { rows } = await pool.query(
+      `SELECT id, email, full_name, account_status, moderation_status
+         FROM users
+        WHERE LOWER(email) = $1 OR LOWER(username) = $1
+        LIMIT 1`,
+      [rawId]
+    );
+    const user = rows[0];
+    const genericMsg = 'Si existe una cuenta asociada, enviamos un código de 6 dígitos a tu correo registrado.';
+
+    const isPlaceholder =
+      !user ||
+      !user.email ||
+      !user.email.includes('@') ||
+      user.email.endsWith('@credo.org') ||
+      user.email.endsWith('@credo.local') ||
+      (user.account_status && user.account_status !== 'active') ||
+      user.moderation_status === 'banned';
+
+    if (isPlaceholder) {
+      return res.status(200).json({
+        ok: true,
+        cooldown_seconds: 60,
+        expires_in_minutes: 10,
+        masked_email: rawId.includes('@') ? maskEmail(rawId) : '',
+        message: genericMsg,
+      });
+    }
+
+    const issued = await issueOtp({
+      email: user.email,
+      purpose: 'password_reset',
+      ip: clientIp,
+      userAgent: req.headers['user-agent'] || '',
+    });
+
+    await sendPasswordResetCodeEmail({
+      to: user.email,
+      code: issued.code,
+      expiresMinutes: issued.expiresMinutes,
+      recipientName: user.full_name || '',
+      ip: clientIp,
+    });
+
+    return res.status(200).json({
+      ok: true,
+      cooldown_seconds: issued.cooldownSeconds,
+      expires_in_minutes: issued.expiresMinutes,
+      masked_email: maskEmail(user.email),
+      message: genericMsg,
+    });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code || 'FORGOT_OTP_ERROR',
+        ...(err.cooldown_seconds ? { cooldown_seconds: err.cooldown_seconds } : {}),
+      });
+    }
+    console.error('[auth/password/forgot]', err);
+    return res.status(500).json({ error: 'No se pudo procesar la recuperación en este momento.' });
+  }
+});
+
+router.post('/password/verify-code', async (req, res) => {
+  try {
+    const rawId = String(req.body?.identifier || req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    if (!rawId || !code) {
+      return res.status(400).json({ error: 'Ingresa tu correo/usuario y el código de 6 dígitos.' });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT id, email FROM users WHERE LOWER(email) = $1 OR LOWER(username) = $1 LIMIT 1`,
+      [rawId]
+    );
+    const user = rows[0];
+    if (!user || !user.email) {
+      return res.status(400).json({ error: 'El código expiró o no es válido. Solicita uno nuevo.' });
+    }
+
+    const result = await verifyOtp({
+      email: user.email,
+      purpose: 'password_reset',
+      code,
+      consume: false,
+    });
+    return res.status(200).json({
+      ok: true,
+      reset_token: result.proofToken,
+      masked_email: maskEmail(user.email),
+    });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code || 'RESET_VERIFY_ERROR',
+        ...(err.remaining_attempts !== undefined ? { remaining_attempts: err.remaining_attempts } : {}),
+      });
+    }
+    console.error('[auth/password/verify-code]', err);
+    return res.status(500).json({ error: 'No se pudo verificar el código de recuperación.' });
+  }
+});
+
+router.post('/password/reset', async (req, res) => {
+  try {
+    const { getClientIp } = require('../services/systemState');
+    const rawId = String(req.body?.identifier || req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const resetToken = String(req.body?.reset_token || '').trim();
+    const newPassword = String(req.body?.new_password || '');
+
+    if (!rawId) {
+      return res.status(400).json({ error: 'Identificador de cuenta requerido.' });
+    }
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'La nueva contraseña debe tener entre 6 y 128 caracteres.' });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT id, email, full_name, account_status, moderation_status
+         FROM users
+        WHERE LOWER(email) = $1 OR LOWER(username) = $1
+        LIMIT 1`,
+      [rawId]
+    );
+    const user = rows[0];
+    if (
+      !user ||
+      !user.email ||
+      (user.account_status && user.account_status !== 'active') ||
+      user.moderation_status === 'banned'
+    ) {
+      return res.status(400).json({ error: 'El código expiró o no es válido. Solicita uno nuevo.' });
+    }
+
+    let verifiedOtpId = null;
+    if (resetToken) {
+      const tokenCheck = await verifyEmailProofToken(resetToken, user.email, 'password_reset');
+      if (tokenCheck.ok) {
+        verifiedOtpId = tokenCheck.otpId;
+      }
+    }
+    if (!verifiedOtpId) {
+      if (!code) {
+        return res.status(400).json({ error: 'Ingresa el código de 6 dígitos enviado a tu correo.' });
+      }
+      const otpRes = await verifyOtp({
+        email: user.email,
+        purpose: 'password_reset',
+        code,
+        consume: false,
+      });
+      verifiedOtpId = otpRes.otpId;
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await pool.query(
+      `UPDATE users
+          SET password_hash = $2,
+              token_version = COALESCE(token_version, 1) + 1,
+              email_verified = TRUE,
+              email_verified_at = COALESCE(email_verified_at, NOW())
+        WHERE id = $1`,
+      [user.id, passwordHash]
+    );
+    await consumeEmailProof(verifiedOtpId);
+
+    const clientIp = getClientIp(req);
+    await recordLegalAcceptance({
+      req,
+      userId: user.id,
+      email: user.email,
+      actionType: 'password_reset',
+      metadata: { revoked_sessions: true },
+    });
+
+    if (isSmtpConfigured()) {
+      sendPasswordChangedNoticeEmail({
+        to: user.email,
+        recipientName: user.full_name || '',
+        ip: clientIp,
+      }).catch(() => {});
+    }
+
+    return res.status(200).json({
+      ok: true,
+      message: 'Tu contraseña se actualizó con éxito. Ya puedes iniciar sesión con tu nueva clave.',
+    });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code || 'RESET_ERROR',
+        ...(err.remaining_attempts !== undefined ? { remaining_attempts: err.remaining_attempts } : {}),
+      });
+    }
+    console.error('[auth/password/reset]', err);
+    return res.status(500).json({ error: 'No se pudo actualizar la contraseña en este momento.' });
+  }
+});
+
 router.post('/register', async (req, res) => {
   try {
     const { getSetting, getClientIp } = require('../services/systemState');
@@ -403,6 +738,7 @@ router.post('/register', async (req, res) => {
       cedula_photo_id = null,
       manual_review = false,
       selfie_data_url = '',
+      email_verification_token = '',
     } = req.body || {};
 
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -411,6 +747,17 @@ router.post('/register', async (req, res) => {
 
     if (!cleanEmail || !cleanEmail.includes('@') || !password) {
       return res.status(400).json({ error: 'Completa tu correo electrónico y contraseña.' });
+    }
+    const emailOtpRequired = isSmtpConfigured();
+    const emailProof = email_verification_token
+      ? await verifyEmailProofToken(email_verification_token, cleanEmail, 'register')
+      : { ok: false };
+    if (emailOtpRequired && !emailProof.ok) {
+      return res.status(400).json({
+        field: 'email',
+        code: 'EMAIL_OTP_REQUIRED',
+        error: 'Verifica tu correo electrónico con el código de 6 dígitos antes de crear tu cuenta.',
+      });
     }
     if (cleanPhone.replace(/\D/g, '').length < 8) {
       return res.status(400).json({ field: 'phone', error: 'Ingresa un número de teléfono válido.' });
@@ -642,6 +989,12 @@ router.post('/register', async (req, res) => {
         actionType: 'register_clergy',
         metadata: { request_id: reqRows[0].id, rank: ecclesiastical_rank, country: resolvedCountry },
       });
+      if (emailProof.ok && emailProof.otpId) {
+        await consumeEmailProof(emailProof.otpId);
+      }
+      if (isSmtpConfigured()) {
+        sendWelcomeEmail({ to: cleanEmail, recipientName: resolvedFullName, isPending: true }).catch(() => {});
+      }
 
       return res.status(202).json({
         pending_approval: true,
@@ -702,6 +1055,12 @@ router.post('/register', async (req, res) => {
         actionType: 'register_manual',
         metadata: { request_id: reqRows[0].id, country: resolvedCountry },
       });
+      if (emailProof.ok && emailProof.otpId) {
+        await consumeEmailProof(emailProof.otpId);
+      }
+      if (isSmtpConfigured()) {
+        sendWelcomeEmail({ to: cleanEmail, recipientName: resolvedFullName, isPending: true }).catch(() => {});
+      }
       return res.status(202).json({
         pending_approval: true,
         request_id: reqRows[0].id,
@@ -722,8 +1081,9 @@ router.post('/register', async (req, res) => {
          cedula_photo_id, cedula_ocr_text, cedula_verified_source,
          id_document_country, id_document_type, face_verified, face_match_pct,
          terms_accepted_version, terms_accepted_at,
+         email_verified, email_verified_at,
          account_status, last_ip
-       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$15,$16,$17,$18,TRUE,$19,$20,$21,$22,$23,$24,$25,$27,NOW(),'active',$26)
+       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$15,$16,$17,$18,TRUE,$19,$20,$21,$22,$23,$24,$25,$27,NOW(),$28,CASE WHEN $28 THEN NOW() ELSE NULL END,'active',$26)
        RETURNING *`,
       [
         cleanEmail,
@@ -753,17 +1113,24 @@ router.post('/register', async (req, res) => {
         faceMatchPct,
         clientIp.slice(0, 64),
         CURRENT_TERMS_VERSION,
+        Boolean(emailProof.ok),
       ]
     );
 
     const user = rows[0];
+    if (emailProof.ok && emailProof.otpId) {
+      await consumeEmailProof(emailProof.otpId);
+    }
     await recordLegalAcceptance({
       req,
       userId: user.id,
       email: cleanEmail,
       actionType: 'register',
-      metadata: { country: resolvedCountry, face_match_pct: faceMatchPct },
+      metadata: { country: resolvedCountry, face_match_pct: faceMatchPct, email_verified: Boolean(emailProof.ok) },
     });
+    if (isSmtpConfigured()) {
+      sendWelcomeEmail({ to: cleanEmail, recipientName: resolvedFullName, isPending: false }).catch(() => {});
+    }
     apiCache.invalidate('users:');
     apiCache.invalidate('stats:');
 

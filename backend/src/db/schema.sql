@@ -1256,3 +1256,24 @@ CREATE TABLE IF NOT EXISTS whop_webhook_events (
 );
 CREATE INDEX IF NOT EXISTS idx_whop_webhooks_created ON whop_webhook_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_whop_webhooks_event_id ON whop_webhook_events(whop_event_id);
+
+-- Transactional Email Verification & Password Recovery 6-Digit OTP Codes (HMAC-SHA256 hashed)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS email_otp_codes (
+  id BIGSERIAL PRIMARY KEY,
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('register', 'password_reset', 'login_2fa')),
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 5,
+  ip_address TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  expires_at TIMESTAMPTZ NOT NULL,
+  verified_at TIMESTAMPTZ,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_email_otp_lookup ON email_otp_codes(LOWER(email), purpose, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_email_otp_expires ON email_otp_codes(expires_at);

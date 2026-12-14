@@ -1,7 +1,7 @@
 // app.js — Credo Apple-Grade Core Router, Persistent Player, Liquid Glass & On-Demand View Loader
 // STRICTLY mounts ONLY the active route's ES module and DOM into #appView.
 
-import { detectLocale, getDict } from './i18n.js?v=71';
+import { detectLocale, getDict } from './i18n.js?v=72';
 import {
   attachDismissableSheet,
   createSpringPill,
@@ -18,10 +18,10 @@ import {
   springPopElement,
   syncSheetDepthState,
   MOTION,
-} from './springs.mjs?v=71';
+} from './springs.mjs?v=72';
 import { enhanceLiquidGlass } from './glass.js?v=23';
 import { audioEngine } from './audio-engine.js?v=23';
-import { createCredoOneController } from './credo-one-sheet.js?v=71';
+import { createCredoOneController } from './credo-one-sheet.js?v=72';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -438,10 +438,10 @@ class CredoApp {
         }
       });
       // Preload core ES view modules silently so dock switching never waits for JS parsing
-      import('./views/explore.js?v=71').catch(() => {});
-      import('./views/prayer.js?v=71').catch(() => {});
-      import('./views/profile.js?v=71').catch(() => {});
-      import('./views/vids.js?v=71').catch(() => {});
+      import('./views/explore.js?v=72').catch(() => {});
+      import('./views/prayer.js?v=72').catch(() => {});
+      import('./views/profile.js?v=72').catch(() => {});
+      import('./views/vids.js?v=72').catch(() => {});
     };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(warm, { timeout: 900 });
@@ -806,17 +806,17 @@ class CredoApp {
     const warmRoute = (navId) => {
       if (!navId) return;
       if (navId === 'feed') {
-        import('./views/feed.js?v=71').catch(() => {});
+        import('./views/feed.js?v=72').catch(() => {});
         if (!this._isFresh('/api/v1/posts?scope=global&limit=6&offset=0', 15_000)) {
           this.api('/api/v1/posts?scope=global&limit=6&offset=0', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'vids') {
-        import('./views/vids.js?v=71').catch(() => {});
+        import('./views/vids.js?v=72').catch(() => {});
         if (!this._isFresh('/api/v1/vids', 20_000)) {
           this.api('/api/v1/vids', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'explore') {
-        import('./views/explore.js?v=71').catch(() => {});
+        import('./views/explore.js?v=72').catch(() => {});
         if (!this._isFresh('/api/v1/live', 30_000)) {
           this.api('/api/v1/live', { ttlMs: 30_000 }).catch(() => {});
         }
@@ -824,12 +824,12 @@ class CredoApp {
           this.api('/api/v1/users?featured=true&limit=20', { ttlMs: 25_000 }).catch(() => {});
         }
       } else if (navId === 'prayer') {
-        import('./views/prayer.js?v=71').catch(() => {});
+        import('./views/prayer.js?v=72').catch(() => {});
         if (!this._isFresh('/api/v1/prayers/intentions?filter=recent', 20_000)) {
           this.api('/api/v1/prayers/intentions?filter=recent', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'profile') {
-        import('./views/profile.js?v=71').catch(() => {});
+        import('./views/profile.js?v=72').catch(() => {});
         if (this.user?.id) {
           const uPath = `/api/v1/posts?author_id=${this.user.id}&limit=24`;
           if (!this._isFresh(uPath, 20_000)) {
@@ -849,7 +849,7 @@ class CredoApp {
       const href = el.getAttribute('href') || '';
       const m = href.match(/^#\/user\/(\d+)/);
       if (m) {
-        import('./views/parishes.js?v=71').catch(() => {});
+        import('./views/parishes.js?v=72').catch(() => {});
         const p1 = `/api/v1/users/${m[1]}`;
         if (!this._isFresh(p1, 25_000)) this.api(p1, { ttlMs: 25_000 }).catch(() => {});
       }
@@ -1355,15 +1355,15 @@ class CredoApp {
     // Lazy-import ONLY the required view module
     let mod;
     try {
-      if (route === 'feed') mod = await import('./views/feed.js?v=71');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=71');
-      else if (route === 'vids') mod = await import('./views/vids.js?v=71');
-      else if (route === 'explore') mod = await import('./views/explore.js?v=71');
-      else if (route === 'prayer') mod = await import('./views/prayer.js?v=71');
-      else if (route === 'user') mod = await import('./views/parishes.js?v=71');
-      else if (route === 'settings') mod = await import('./views/settings.js?v=71');
-      else if (route === 'profile') mod = await import('./views/profile.js?v=71');
-      else mod = await import('./views/feed.js?v=71');
+      if (route === 'feed') mod = await import('./views/feed.js?v=72');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=72');
+      else if (route === 'vids') mod = await import('./views/vids.js?v=72');
+      else if (route === 'explore') mod = await import('./views/explore.js?v=72');
+      else if (route === 'prayer') mod = await import('./views/prayer.js?v=72');
+      else if (route === 'user') mod = await import('./views/parishes.js?v=72');
+      else if (route === 'settings') mod = await import('./views/settings.js?v=72');
+      else if (route === 'profile') mod = await import('./views/profile.js?v=72');
+      else mod = await import('./views/feed.js?v=72');
     } catch (err) {
       root.innerHTML = `<div class="empty-box">${this.esc(this.formatSpanishError(err))}</div>`;
       return;
@@ -2077,6 +2077,22 @@ class CredoApp {
     let mode = initialMode;
     let roleKind = 'lay'; // 'lay' | 'clergy'
     let activeStream = null;
+    let prefillLoginIdentifier = '';
+    const recState = {
+      step: 'request', // 'request' | 'verify_reset' | 'done'
+      identifier: '',
+      maskedEmail: '',
+      otpCode: '',
+      cooldownUntil: 0,
+    };
+
+    if (!this._emailOtpStatus) {
+      this.api('/api/v1/auth/email-otp/status', { noCache: true })
+        .then((st) => {
+          this._emailOtpStatus = st || { smtp_configured: false, required_for_register: false };
+        })
+        .catch(() => {});
+    }
 
     // Animated minimalist inline SVG icons (zero emojis)
     const SVG = {
@@ -2167,9 +2183,115 @@ class CredoApp {
       });
     };
 
+    const buildOtpStripHtml = (stripId, ariaPrefix = 'Dígito') => `
+      <div class="credo-otp-strip" id="${stripId}" role="group" aria-label="Código de verificación de 6 dígitos">
+        ${[0, 1, 2, 3, 4, 5]
+          .map(
+            (idx) =>
+              `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="${idx === 0 ? 'one-time-code' : 'off'}" class="credo-otp-cell" data-otp-idx="${idx}" aria-label="${ariaPrefix} ${idx + 1} de 6" />`
+          )
+          .join('')}
+      </div>`;
+
+    const wireOtpStrip = (stripEl, { onChange, onComplete } = {}) => {
+      if (!stripEl) return { getValue: () => '', setVerified: () => {}, setError: () => {}, clear: () => {}, focusFirst: () => {} };
+      const cells = Array.from(stripEl.querySelectorAll('.credo-otp-cell'));
+      const readVal = () => cells.map((c) => c.value.replace(/\D/g, '')).join('');
+      const notify = () => {
+        const val = readVal();
+        onChange?.(val);
+        if (val.length === 6) onComplete?.(val);
+      };
+
+      cells.forEach((cell, idx) => {
+        cell.addEventListener('input', () => {
+          cells.forEach((c) => c.classList.remove('is-error'));
+          const digits = cell.value.replace(/\D/g, '');
+          if (digits.length > 1) {
+            digits
+              .slice(0, 6)
+              .split('')
+              .forEach((ch, j) => {
+                if (cells[j]) cells[j].value = ch;
+              });
+            const focusIdx = Math.min(5, digits.length);
+            cells[focusIdx]?.focus();
+            notify();
+            return;
+          }
+          cell.value = digits;
+          if (digits && idx < 5) cells[idx + 1]?.focus();
+          notify();
+        });
+
+        cell.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Backspace') {
+            if (!cell.value && idx > 0) {
+              ev.preventDefault();
+              cells[idx - 1].value = '';
+              cells[idx - 1].focus();
+              notify();
+            }
+          } else if (ev.key === 'ArrowLeft' && idx > 0) {
+            ev.preventDefault();
+            cells[idx - 1]?.focus();
+          } else if (ev.key === 'ArrowRight' && idx < 5) {
+            ev.preventDefault();
+            cells[idx + 1]?.focus();
+          }
+        });
+
+        cell.addEventListener('paste', (ev) => {
+          const text = (ev.clipboardData || window.clipboardData)?.getData('text') || '';
+          const digits = text.replace(/\D/g, '').slice(0, 6);
+          if (!digits) return;
+          ev.preventDefault();
+          cells.forEach((c, j) => {
+            c.value = digits[j] || '';
+            c.classList.remove('is-error');
+          });
+          cells[Math.min(5, digits.length - 1)]?.focus();
+          notify();
+        });
+      });
+
+      return {
+        getValue: readVal,
+        focusFirst: () => cells[0]?.focus(),
+        setVerified: (on) => cells.forEach((c) => c.classList.toggle('is-verified', Boolean(on))),
+        setError: (on) => cells.forEach((c) => c.classList.toggle('is-error', Boolean(on))),
+        clear: () => {
+          cells.forEach((c) => {
+            c.value = '';
+            c.classList.remove('is-error', 'is-verified');
+          });
+          cells[0]?.focus();
+        },
+      };
+    };
+
+    const startOtpCountdown = (btnEl, untilMs, { waitPrefix = 'Reenviar en ', readyText = 'Reenviar código' } = {}) => {
+      if (!btnEl) return () => {};
+      let timerId = 0;
+      const tick = () => {
+        const left = Math.ceil((untilMs - Date.now()) / 1000);
+        if (left > 0) {
+          btnEl.disabled = true;
+          btnEl.textContent = `${waitPrefix}${left}s`;
+          timerId = setTimeout(tick, 500);
+        } else {
+          btnEl.disabled = false;
+          btnEl.textContent = readyText;
+        }
+      };
+      tick();
+      return () => clearTimeout(timerId);
+    };
+
     const render = (animateDir = 0) => {
       stopCamera();
       const isReg = mode === 'register';
+      const isRec = mode === 'recover';
       const isClergy = roleKind === 'clergy';
       const tpl = getSelectedTemplate();
 
@@ -2178,7 +2300,7 @@ class CredoApp {
       let authStage = container.querySelector(`#${uidPrefix}AuthStage`);
       if (!modeSeg || !authStage) {
         container.innerHTML = `
-          <div class="segmented" id="${uidPrefix}ModeSeg" style="margin-bottom:12px">
+          <div class="segmented" id="${uidPrefix}ModeSeg" style="margin-bottom:12px"${isRec ? ' hidden' : ''}>
             <button type="button" class="seg-btn${!isReg ? ' is-active' : ''}" data-amode="login">${this.esc(d.profile.signIn)}</button>
             <button type="button" class="seg-btn${isReg ? ' is-active' : ''}" data-amode="register">Crear cuenta</button>
           </div>
@@ -2196,17 +2318,92 @@ class CredoApp {
           render(dir);
         });
       } else {
+        modeSeg.hidden = isRec;
         modeSeg.querySelectorAll('[data-amode]').forEach((btn) => {
           btn.classList.toggle('is-active', btn.dataset.amode === mode);
         });
       }
 
       authStage.innerHTML = `
-        ${!isReg ? `
+        ${isRec ? `
+          <div class="credo-recover-card">
+            <div class="credo-recover-head">
+              <button type="button" class="credo-recover-back" id="${uidPrefix}RecBackBtn">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+                <span>Volver a Iniciar sesión</span>
+              </button>
+            </div>
+
+            ${recState.step === 'done' ? `
+              <div class="credo-recover-hero">
+                <div class="credo-recover-icon is-success" aria-hidden="true">${SVG.check}</div>
+                <div>
+                  <strong style="display:block;font-size:0.95rem;color:var(--label)">¡Contraseña actualizada!</strong>
+                  <span style="display:block;font-size:0.78rem;color:var(--label-2);margin-top:2px">Por tu seguridad cerramos tus sesiones anteriores. Ya puedes entrar con tu nueva contraseña.</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-gold btn-block" id="${uidPrefix}RecGoLoginBtn">Iniciar sesión ahora</button>
+            ` : recState.step === 'verify_reset' ? `
+              <div class="credo-recover-hero">
+                <div class="credo-recover-icon" aria-hidden="true">${SVG.lock}</div>
+                <div>
+                  <strong style="display:block;font-size:0.92rem;color:var(--label)">Ingresa tu código de 6 dígitos</strong>
+                  <span style="display:block;font-size:0.77rem;color:var(--label-2);margin-top:2px">${recState.maskedEmail ? `Enviado a ${this.esc(recState.maskedEmail)}` : 'Revisa la bandeja de entrada o spam de tu correo.'}</span>
+                </div>
+              </div>
+              <form id="${uidPrefix}RecResetForm" style="display:flex;flex-direction:column;gap:12px">
+                <div class="field">
+                  <div class="credo-email-otp-head">
+                    <label style="margin:0">Código de recuperación</label>
+                    <button type="button" class="credo-otp-resend-link" id="${uidPrefix}RecResendBtn">Reenviar código</button>
+                  </div>
+                  ${buildOtpStripHtml(`${uidPrefix}RecOtpStrip`, 'Código de recuperación')}
+                </div>
+                <div class="field">
+                  <label for="${uidPrefix}RecNewPass">Nueva contraseña (mín. 6 caracteres)</label>
+                  <div class="pass-wrap">
+                    <input id="${uidPrefix}RecNewPass" name="new_password" type="password" minlength="6" maxlength="128" required autocomplete="new-password" placeholder="Nueva contraseña segura" />
+                    <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}RecNewPass" aria-pressed="false">Mostrar</button>
+                  </div>
+                  <div class="credo-pass-meter" id="${uidPrefix}RecPassMeter" aria-hidden="true">
+                    <span class="credo-pass-meter-seg"></span>
+                    <span class="credo-pass-meter-seg"></span>
+                    <span class="credo-pass-meter-seg"></span>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="${uidPrefix}RecConfirmPass">Confirmar nueva contraseña</label>
+                  <div class="pass-wrap">
+                    <input id="${uidPrefix}RecConfirmPass" name="confirm_password" type="password" minlength="6" maxlength="128" required autocomplete="new-password" placeholder="Repite tu nueva contraseña" />
+                    <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}RecConfirmPass" aria-pressed="false">Mostrar</button>
+                  </div>
+                </div>
+                <div id="${uidPrefix}RecResetErr" class="claim-form-err" hidden role="alert"></div>
+                <button type="submit" class="btn btn-gold btn-block" id="${uidPrefix}RecResetSubmit">Actualizar contraseña</button>
+              </form>
+            ` : `
+              <div class="credo-recover-hero">
+                <div class="credo-recover-icon" aria-hidden="true">${SVG.lock}</div>
+                <div>
+                  <strong style="display:block;font-size:0.93rem;color:var(--label)">Recuperar acceso a tu cuenta</strong>
+                  <span style="display:block;font-size:0.77rem;color:var(--label-2);margin-top:2px">Te enviaremos un código de 6 dígitos a tu correo registrado para restablecer tu clave.</span>
+                </div>
+              </div>
+              <form id="${uidPrefix}RecReqForm" style="display:flex;flex-direction:column;gap:12px">
+                <div class="field">
+                  <label for="${uidPrefix}RecId">Correo electrónico o @usuario</label>
+                  <input id="${uidPrefix}RecId" name="identifier" type="text" value="${this.esc(recState.identifier)}" placeholder="tu@correo.com o @usuario" required autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                </div>
+                <div id="${uidPrefix}RecReqErr" class="claim-form-err" hidden role="alert"></div>
+                <button type="submit" class="btn btn-gold btn-block" id="${uidPrefix}RecReqSubmit">Enviar código de recuperación</button>
+              </form>
+            `}
+          </div>
+        ` : !isReg ? `
           <form id="${uidPrefix}LoginForm" style="display:flex;flex-direction:column;gap:12px">
             <div class="field">
               <label for="${uidPrefix}LogId">Correo o usuario</label>
-              <input id="${uidPrefix}LogId" name="identifier" type="text" placeholder="tu@correo.com" required autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" />
+              <input id="${uidPrefix}LogId" name="identifier" type="text" value="${this.esc(prefillLoginIdentifier)}" placeholder="tu@correo.com" required autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" />
             </div>
             <div class="field">
               <label for="${uidPrefix}LogPass">Contraseña</label>
@@ -2214,6 +2411,9 @@ class CredoApp {
                 <input id="${uidPrefix}LogPass" name="password" type="password" placeholder="••••••••" required autocomplete="current-password" />
                 <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}LogPass" aria-pressed="false">Mostrar</button>
               </div>
+            </div>
+            <div class="credo-forgot-row">
+              <button type="button" class="credo-forgot-btn" id="${uidPrefix}ForgotBtn">¿Olvidaste tu contraseña?</button>
             </div>
             <div class="credo-terms-sign-wrap">
               <button type="button" class="credo-terms-sign-btn" id="${uidPrefix}LogTermsBtn" aria-pressed="false">
@@ -2433,17 +2633,31 @@ class CredoApp {
 
             <div class="field" id="${uidPrefix}EmailGroup">
               <label for="${uidPrefix}RegEmail">Correo electrónico</label>
-              <input
-                id="${uidPrefix}RegEmail"
-                name="email"
-                type="email"
-                required
-                autocomplete="username"
-                spellcheck="false"
-                enterkeyhint="next"
-                aria-invalid="false"
-                placeholder="tu@correo.com"
-              />
+              <div class="credo-email-verify-row">
+                <input
+                  id="${uidPrefix}RegEmail"
+                  name="email"
+                  type="email"
+                  required
+                  autocomplete="username"
+                  spellcheck="false"
+                  enterkeyhint="next"
+                  aria-invalid="false"
+                  placeholder="tu@correo.com"
+                />
+                <button type="button" class="credo-email-verify-btn" id="${uidPrefix}SendEmailOtpBtn">Enviar código</button>
+              </div>
+              <div id="${uidPrefix}EmailVerifiedBadge" class="credo-email-verified-badge" hidden>
+                ${SVG.check}<span>Correo verificado con código</span>
+              </div>
+              <div id="${uidPrefix}EmailOtpBox" class="credo-email-otp-box" hidden>
+                <div class="credo-email-otp-head">
+                  <span id="${uidPrefix}EmailOtpPrompt">Ingresa el código de 6 dígitos enviado a tu correo:</span>
+                  <button type="button" class="credo-otp-resend-link" id="${uidPrefix}RegResendOtpBtn">Reenviar</button>
+                </div>
+                ${buildOtpStripHtml(`${uidPrefix}RegOtpStrip`, 'Código de correo')}
+                <div id="${uidPrefix}EmailOtpStatus" class="credo-otp-status" hidden></div>
+              </div>
               <div id="${uidPrefix}EmailErr" class="field-error-msg">
                 ${SVG.alert}<span>Ingresa un correo electrónico válido.</span>
               </div>
@@ -2517,6 +2731,161 @@ class CredoApp {
         });
       });
 
+      if (mode === 'recover') {
+        container.querySelector(`#${uidPrefix}RecBackBtn`)?.addEventListener('click', () => {
+          recState.step = 'request';
+          mode = 'login';
+          render(-1);
+        });
+        container.querySelector(`#${uidPrefix}RecGoLoginBtn`)?.addEventListener('click', () => {
+          recState.step = 'request';
+          mode = 'login';
+          render(-1);
+        });
+
+        const reqForm = container.querySelector(`#${uidPrefix}RecReqForm`);
+        if (reqForm) {
+          reqForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const idVal = String(container.querySelector(`#${uidPrefix}RecId`)?.value || '').trim();
+            const errBox = container.querySelector(`#${uidPrefix}RecReqErr`);
+            const subBtn = container.querySelector(`#${uidPrefix}RecReqSubmit`);
+            if (errBox) errBox.hidden = true;
+            if (!idVal) return;
+            subBtn.disabled = true;
+            subBtn.textContent = 'Enviando código…';
+            try {
+              const res = await this.api('/api/v1/auth/password/forgot', {
+                method: 'POST',
+                body: { identifier: idVal },
+              });
+              recState.identifier = idVal;
+              recState.maskedEmail = res.masked_email || '';
+              recState.otpCode = '';
+              recState.cooldownUntil = Date.now() + (res.cooldown_seconds || 60) * 1000;
+              recState.step = 'verify_reset';
+              render(1);
+            } catch (err) {
+              if (errBox) {
+                errBox.textContent = this.formatSpanishError(err) || 'No se pudo enviar el código de recuperación.';
+                errBox.hidden = false;
+              }
+              subBtn.disabled = false;
+              subBtn.textContent = 'Enviar código de recuperación';
+            }
+          });
+        }
+
+        const resetForm = container.querySelector(`#${uidPrefix}RecResetForm`);
+        if (resetForm) {
+          const stripCtrl = wireOtpStrip(container.querySelector(`#${uidPrefix}RecOtpStrip`), {
+            onChange: (val) => {
+              recState.otpCode = val;
+            },
+          });
+          setTimeout(() => stripCtrl.focusFirst(), 60);
+
+          const resendBtn = container.querySelector(`#${uidPrefix}RecResendBtn`);
+          let stopCountdown = startOtpCountdown(resendBtn, recState.cooldownUntil);
+          resendBtn?.addEventListener('click', async () => {
+            const errBox = container.querySelector(`#${uidPrefix}RecResetErr`);
+            if (errBox) errBox.hidden = true;
+            resendBtn.disabled = true;
+            try {
+              const res = await this.api('/api/v1/auth/password/forgot', {
+                method: 'POST',
+                body: { identifier: recState.identifier },
+              });
+              recState.cooldownUntil = Date.now() + (res.cooldown_seconds || 60) * 1000;
+              stopCountdown?.();
+              stopCountdown = startOtpCountdown(resendBtn, recState.cooldownUntil);
+              this.toast('Nuevo código enviado a tu correo');
+              stripCtrl.clear();
+            } catch (err) {
+              if (errBox) {
+                errBox.textContent = this.formatSpanishError(err);
+                errBox.hidden = false;
+              }
+              resendBtn.disabled = false;
+            }
+          });
+
+          const newPassInp = container.querySelector(`#${uidPrefix}RecNewPass`);
+          const meterSegs = Array.from(container.querySelectorAll(`#${uidPrefix}RecPassMeter .credo-pass-meter-seg`));
+          newPassInp?.addEventListener('input', () => {
+            const v = newPassInp.value || '';
+            const score = !v ? 0 : v.length < 6 ? 1 : v.length >= 10 && /[0-9!@#$%^&*]/.test(v) ? 3 : 2;
+            const cls = score === 1 ? 'is-weak' : score === 2 ? 'is-med' : 'is-strong';
+            meterSegs.forEach((seg, idx) => {
+              seg.classList.remove('is-weak', 'is-med', 'is-strong');
+              if (idx < score) seg.classList.add(cls);
+            });
+          });
+
+          resetForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const errBox = container.querySelector(`#${uidPrefix}RecResetErr`);
+            const subBtn = container.querySelector(`#${uidPrefix}RecResetSubmit`);
+            const codeVal = stripCtrl.getValue();
+            const p1 = String(container.querySelector(`#${uidPrefix}RecNewPass`)?.value || '');
+            const p2 = String(container.querySelector(`#${uidPrefix}RecConfirmPass`)?.value || '');
+
+            if (errBox) errBox.hidden = true;
+            if (codeVal.length !== 6) {
+              stripCtrl.setError(true);
+              if (errBox) {
+                errBox.textContent = 'Ingresa el código completo de 6 dígitos enviado a tu correo.';
+                errBox.hidden = false;
+              }
+              stripCtrl.focusFirst();
+              return;
+            }
+            if (p1.length < 6) {
+              if (errBox) {
+                errBox.textContent = 'La nueva contraseña debe tener al menos 6 caracteres.';
+                errBox.hidden = false;
+              }
+              newPassInp?.focus();
+              return;
+            }
+            if (p1 !== p2) {
+              if (errBox) {
+                errBox.textContent = 'Las contraseñas no coinciden. Verifica ambos campos.';
+                errBox.hidden = false;
+              }
+              container.querySelector(`#${uidPrefix}RecConfirmPass`)?.focus();
+              return;
+            }
+
+            subBtn.disabled = true;
+            subBtn.textContent = 'Actualizando contraseña…';
+            try {
+              await this.api('/api/v1/auth/password/reset', {
+                method: 'POST',
+                body: {
+                  identifier: recState.identifier,
+                  code: codeVal,
+                  new_password: p1,
+                },
+              });
+              stopCountdown?.();
+              prefillLoginIdentifier = recState.identifier;
+              recState.step = 'done';
+              render(1);
+            } catch (err) {
+              stripCtrl.setError(true);
+              if (errBox) {
+                errBox.textContent = this.formatSpanishError(err) || 'Código inválido o expirado.';
+                errBox.hidden = false;
+              }
+              subBtn.disabled = false;
+              subBtn.textContent = 'Actualizar contraseña';
+            }
+          });
+        }
+        return;
+      }
+
       const loginForm = container.querySelector(`#${uidPrefix}LoginForm`);
       if (loginForm) {
         let loginTermsSigned = false;
@@ -2525,6 +2894,14 @@ class CredoApp {
         const termsSub = container.querySelector(`#${uidPrefix}LogTermsSub`);
         const termsTag = container.querySelector(`#${uidPrefix}LogTermsTag`);
         const errBox = container.querySelector(`#${uidPrefix}LogErr`);
+
+        container.querySelector(`#${uidPrefix}ForgotBtn`)?.addEventListener('click', () => {
+          const typedId = String(container.querySelector(`#${uidPrefix}LogId`)?.value || '').trim();
+          recState.identifier = typedId;
+          recState.step = 'request';
+          mode = 'recover';
+          render(1);
+        });
 
         termsBtn?.addEventListener('click', () => {
           loginTermsSigned = !loginTermsSigned;
@@ -2585,6 +2962,119 @@ class CredoApp {
 
       const regForm = container.querySelector(`#${uidPrefix}RegForm`);
       if (!regForm) return;
+
+      // Inline Email 6-Digit OTP Verification State
+      let emailVerificationToken = '';
+      let verifiedEmailAddress = '';
+      let stopRegOtpCountdown = null;
+      const regEmailInp = container.querySelector(`#${uidPrefix}RegEmail`);
+      const sendEmailOtpBtn = container.querySelector(`#${uidPrefix}SendEmailOtpBtn`);
+      const emailVerifiedBadge = container.querySelector(`#${uidPrefix}EmailVerifiedBadge`);
+      const emailOtpBox = container.querySelector(`#${uidPrefix}EmailOtpBox`);
+      const emailOtpPrompt = container.querySelector(`#${uidPrefix}EmailOtpPrompt`);
+      const regResendOtpBtn = container.querySelector(`#${uidPrefix}RegResendOtpBtn`);
+      const emailOtpStatus = container.querySelector(`#${uidPrefix}EmailOtpStatus`);
+
+      const setRegOtpStatus = (text, kind = '') => {
+        if (!emailOtpStatus) return;
+        emailOtpStatus.textContent = text || '';
+        emailOtpStatus.className = `credo-otp-status${kind ? ` is-${kind}` : ''}`;
+        emailOtpStatus.hidden = !text;
+      };
+
+      const regOtpStripCtrl = wireOtpStrip(container.querySelector(`#${uidPrefix}RegOtpStrip`), {
+        onChange: () => {
+          setRegOtpStatus('');
+        },
+        onComplete: async (codeVal) => {
+          const emailVal = String(regEmailInp?.value || '').trim().toLowerCase();
+          if (!emailVal || !emailVal.includes('@')) return;
+          setRegOtpStatus('Verificando código…');
+          try {
+            const res = await this.api('/api/v1/auth/otp/verify', {
+              method: 'POST',
+              body: { email: emailVal, code: codeVal, purpose: 'register' },
+            });
+            emailVerificationToken = res.email_verification_token || '';
+            verifiedEmailAddress = emailVal;
+            regOtpStripCtrl.setVerified(true);
+            setRegOtpStatus('¡Correo verificado correctamente!', 'ok');
+            stopRegOtpCountdown?.();
+            if (sendEmailOtpBtn) {
+              sendEmailOtpBtn.textContent = '✓ Verificado';
+              sendEmailOtpBtn.classList.add('is-done');
+              sendEmailOtpBtn.disabled = true;
+            }
+            if (emailVerifiedBadge) {
+              emailVerifiedBadge.hidden = false;
+              this.springs?.springPopElement(emailVerifiedBadge, 1.04);
+            }
+            setTimeout(() => {
+              if (emailOtpBox) emailOtpBox.hidden = true;
+            }, 420);
+          } catch (err) {
+            regOtpStripCtrl.setError(true);
+            setRegOtpStatus(this.formatSpanishError(err) || 'Código incorrecto.', 'err');
+          }
+        },
+      });
+
+      const triggerSendRegOtp = async () => {
+        const emailVal = String(regEmailInp?.value || '').trim().toLowerCase();
+        if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+          linkAriaError(regEmailInp, `${uidPrefix}EmailErr`, true);
+          regEmailInp?.focus();
+          return;
+        }
+        if (sendEmailOtpBtn) {
+          sendEmailOtpBtn.disabled = true;
+          sendEmailOtpBtn.textContent = 'Enviando…';
+        }
+        try {
+          const res = await this.api('/api/v1/auth/otp/send', {
+            method: 'POST',
+            body: { email: emailVal, purpose: 'register' },
+          });
+          if (emailOtpBox) emailOtpBox.hidden = false;
+          if (emailOtpPrompt) {
+            emailOtpPrompt.textContent = res.masked_email
+              ? `Ingresa el código enviado a ${res.masked_email}:`
+              : 'Ingresa el código de 6 dígitos enviado a tu correo:';
+          }
+          setRegOtpStatus('Código enviado · expira en 10 minutos');
+          regOtpStripCtrl.clear();
+          const untilMs = Date.now() + (res.cooldown_seconds || 60) * 1000;
+          stopRegOtpCountdown?.();
+          stopRegOtpCountdown = startOtpCountdown(regResendOtpBtn, untilMs);
+          if (sendEmailOtpBtn) {
+            sendEmailOtpBtn.textContent = 'Código enviado';
+            sendEmailOtpBtn.disabled = false;
+          }
+        } catch (err) {
+          if (emailOtpBox) emailOtpBox.hidden = false;
+          setRegOtpStatus(this.formatSpanishError(err) || 'No se pudo enviar el código.', 'err');
+          if (sendEmailOtpBtn) {
+            sendEmailOtpBtn.textContent = 'Enviar código';
+            sendEmailOtpBtn.disabled = false;
+          }
+        }
+      };
+
+      sendEmailOtpBtn?.addEventListener('click', triggerSendRegOtp);
+      regResendOtpBtn?.addEventListener('click', triggerSendRegOtp);
+      regEmailInp?.addEventListener('input', () => {
+        const curEmail = String(regEmailInp.value || '').trim().toLowerCase();
+        if (verifiedEmailAddress && curEmail !== verifiedEmailAddress) {
+          emailVerificationToken = '';
+          verifiedEmailAddress = '';
+          if (emailVerifiedBadge) emailVerifiedBadge.hidden = true;
+          if (sendEmailOtpBtn) {
+            sendEmailOtpBtn.textContent = 'Enviar código';
+            sendEmailOtpBtn.classList.remove('is-done');
+            sendEmailOtpBtn.disabled = false;
+          }
+        }
+      });
 
       // Hydrate full JSON country templates catalog from server once
       if (!this._idTemplatesCache) {
@@ -3125,6 +3615,12 @@ class CredoApp {
           eInp?.focus();
           return;
         }
+        if (this._emailOtpStatus?.required_for_register && !emailVerificationToken) {
+          globalErr.textContent = 'Verifica tu correo electrónico con el código de 6 dígitos antes de crear tu cuenta.';
+          globalErr.hidden = false;
+          sendEmailOtpBtn?.focus();
+          return;
+        }
         if (cleanPass.length < 6) {
           const pwInp = container.querySelector(`#${uidPrefix}RegPass`);
           linkAriaError(pwInp, `${uidPrefix}PassErr`, true);
@@ -3163,6 +3659,7 @@ class CredoApp {
               cedula_photo_id: cedulaPhotoId || undefined,
               manual_review: manualMode && !identityProofToken ? true : undefined,
               selfie_data_url: manualMode && !identityProofToken && lastSelfieDataUrl ? lastSelfieDataUrl : undefined,
+              email_verification_token: emailVerificationToken || undefined,
               terms_accepted: true,
             },
           });

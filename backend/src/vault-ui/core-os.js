@@ -4045,6 +4045,7 @@ async function renderSettingsView(vp) {
   const minVer = s.min_mobile_version || { android: '1.0.0', ios: '1.0.0', force_update: false };
   const cp = s.cedula_providers || { enable_dgii: true, enable_photo_ocr: true };
   const wc = s.whop_config || { enabled: true, mode: 'live', company_id: '', webhook_url: 'https://credoapp.tech/api/webhooks/whop' };
+  const sc = s.smtp_config || { enabled: true, host: 'smtp.hostinger.com', port: 465, user: 'send@credoapp.tech', from_name: 'Credo', from_email: 'send@credoapp.tech', has_pass: false, configured: false };
 
   vp.innerHTML = `
     <div class="core-page-head">
@@ -4159,6 +4160,54 @@ async function renderSettingsView(vp) {
     <div class="core-panel">
       <div class="core-panel-head">
         <div>
+          <h3 class="core-panel-title">Correo Institucional y Códigos OTP (SMTP)</h3>
+          <p class="core-panel-sub">Envía códigos de verificación de 6 dígitos, recuperación de contraseña y avisos de seguridad desde tu buzón institucional (${esc(sc.user || 'send@credoapp.tech')}).</p>
+        </div>
+        <span class="led-badge ${sc.configured ? 'led-badge--green' : 'led-badge--gold'}">
+          <i class="led ${sc.configured ? 'led--green' : 'led--gold'}"></i>
+          ${sc.configured ? 'SMTP ACTIVO' : 'FALTA CONTRASEÑA SMTP'}
+        </span>
+      </div>
+      <form id="smtpCfgForm" class="core-form" style="margin-top:8px">
+        <div class="core-form-grid">
+          <div class="core-field">
+            <label>Servidor SMTP</label>
+            <input name="host" value="${esc(sc.host || 'smtp.hostinger.com')}" class="mono" />
+          </div>
+          <div class="core-field">
+            <label>Puerto SMTP (465 SSL / 587 TLS)</label>
+            <input name="port" type="number" value="${esc(String(sc.port || 465))}" class="mono" />
+          </div>
+          <div class="core-field">
+            <label>Correo Institucional (Remitente)</label>
+            <input name="user" type="email" value="${esc(sc.user || 'send@credoapp.tech')}" placeholder="send@credoapp.tech" class="mono" />
+          </div>
+          <div class="core-field">
+            <label>Nombre Visible</label>
+            <input name="from_name" value="${esc(sc.from_name || 'Credo')}" />
+          </div>
+          <div class="core-field">
+            <label>Contraseña del Buzón ${sc.has_pass ? '(configurada — deja vacío para conservar)' : '(requerida para enviar)'}</label>
+            <input name="pass" type="password" placeholder="Contraseña de send@credoapp.tech" autocomplete="off" />
+          </div>
+          <div class="core-field">
+            <label>Correo de Prueba (Opcional)</label>
+            <input id="smtpTestTo" name="test_to" type="email" placeholder="tu@correo.com" />
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" name="enabled" ${sc.enabled !== false ? 'checked' : ''} /> Activar envío de códigos OTP y recuperación de contraseña
+        </label>
+        <div class="core-actions-row">
+          <button type="submit" class="btn-primary">Guardar Correo SMTP</button>
+          <button type="button" class="btn-gold" id="testSmtpBtn">Probar y Enviar Correo de Prueba</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="core-panel">
+      <div class="core-panel-head">
+        <div>
           <h3 class="core-panel-title">Motor de Identidad Autónomo (Moldes JSON + Biometría Facial)</h3>
           <p class="core-panel-sub">100% local en servidor, sin bases de datos externas (Verifik/DGII desactivadas). Lee el molde JSON del país, valida dígitos verificadores/MRZ con OpenCV + Tesseract y compara biométricamente la selfie con YuNet + SFace ONNX.</p>
         </div>
@@ -4263,6 +4312,51 @@ async function renderSettingsView(vp) {
       toast(err.message, 'err');
       btn.disabled = false;
       btn.textContent = 'Sincronizar Productos y Suscripciones en Whop';
+    }
+  });
+
+  $('smtpCfgForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const userEmail = String(fd.get('user') || '').trim() || 'send@credoapp.tech';
+    try {
+      await api('/settings', {
+        method: 'PUT',
+        body: {
+          settings: {
+            smtp_config: {
+              enabled: fd.get('enabled') === 'on',
+              host: String(fd.get('host') || '').trim() || 'smtp.hostinger.com',
+              port: Number(fd.get('port') || 465) || 465,
+              user: userEmail,
+              from_name: String(fd.get('from_name') || '').trim() || 'Credo',
+              from_email: userEmail,
+              pass: String(fd.get('pass') || '').trim(),
+            },
+          },
+        },
+      });
+      toast('Correo institucional SMTP guardado', 'ok');
+      renderSettingsView(vp);
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('testSmtpBtn')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    const to = String($('smtpTestTo')?.value || '').trim();
+    try {
+      const res = await api('/smtp/test', { method: 'POST', body: to ? { to } : {} });
+      toast(
+        res.sent_to ? `Correo de prueba enviado a ${res.sent_to}` : `Conexión SMTP verificada (${res.from})`,
+        'ok'
+      );
+    } catch (err) {
+      toast(err.message, 'err');
+    } finally {
+      btn.disabled = false;
     }
   });
 

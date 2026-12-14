@@ -2785,6 +2785,30 @@ router.post('/whop/test', async (_req, res) => {
   }
 });
 
+router.post('/smtp/test', async (req, res) => {
+  try {
+    const mailer = require('../services/mailer');
+    const check = await mailer.verifySmtpConnection();
+    const to = String(req.body?.to || '').trim();
+    if (to && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      await mailer.sendTestEmail({ to });
+      return res.json({
+        ok: true,
+        verified: true,
+        sent_to: to,
+        from: check.from,
+      });
+    }
+    return res.json({
+      ok: true,
+      verified: true,
+      from: check.from,
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message || 'No se pudo conectar al servidor SMTP.' });
+  }
+});
+
 router.post('/whop/sync', async (req, res) => {
   try {
     const { bootstrapWhopAutomation, getWhopStatusSnapshot } = require('../services/whop');
@@ -2986,6 +3010,20 @@ function sanitizeSettingsForClient(raw) {
     plan_map: wc.plan_map || {},
     webhook_url: 'https://credoapp.tech/api/webhooks/whop',
   };
+  const sc = { ...(s.smtp_config || {}) };
+  const smtpUser = String(sc.user || process.env.SMTP_USER || 'send@credoapp.tech').trim();
+  const hasPass = Boolean(sc.pass || process.env.SMTP_PASS);
+  s.smtp_config = {
+    enabled: sc.enabled !== false,
+    host: String(sc.host || process.env.SMTP_HOST || 'smtp.hostinger.com').trim(),
+    port: Number(sc.port || process.env.SMTP_PORT || 465) || 465,
+    user: smtpUser,
+    from_name: String(sc.from_name || process.env.SMTP_FROM_NAME || 'Credo').trim() || 'Credo',
+    from_email: String(sc.from_email || smtpUser || 'send@credoapp.tech').trim(),
+    has_pass: hasPass,
+    pass_via_env: Boolean(process.env.SMTP_PASS),
+    configured: Boolean(sc.enabled !== false && smtpUser && hasPass),
+  };
   return s;
 }
 
@@ -3067,6 +3105,40 @@ router.put('/settings', async (req, res) => {
             : curW.plan_map || {},
       };
       await setSetting('whop_config', nextW, req.admin);
+    }
+    if (incoming.smtp_config && typeof incoming.smtp_config === 'object') {
+      const curS = getAllSettings().smtp_config || {};
+      const nextUser =
+        incoming.smtp_config.user !== undefined
+          ? String(incoming.smtp_config.user || '').trim()
+          : curS.user || 'send@credoapp.tech';
+      const nextSmtp = {
+        enabled:
+          incoming.smtp_config.enabled !== undefined
+            ? Boolean(incoming.smtp_config.enabled)
+            : curS.enabled !== false,
+        host:
+          incoming.smtp_config.host !== undefined
+            ? String(incoming.smtp_config.host || '').trim() || 'smtp.hostinger.com'
+            : curS.host || 'smtp.hostinger.com',
+        port:
+          incoming.smtp_config.port !== undefined
+            ? Number(incoming.smtp_config.port) || 465
+            : Number(curS.port || 465) || 465,
+        user: nextUser,
+        from_name:
+          incoming.smtp_config.from_name !== undefined
+            ? String(incoming.smtp_config.from_name || '').trim() || 'Credo'
+            : curS.from_name || 'Credo',
+        from_email:
+          incoming.smtp_config.from_email !== undefined
+            ? String(incoming.smtp_config.from_email || '').trim() || nextUser
+            : nextUser || curS.from_email || 'send@credoapp.tech',
+        pass: incoming.smtp_config.clear_pass
+          ? ''
+          : String(incoming.smtp_config.pass || '').trim() || curS.pass || '',
+      };
+      await setSetting('smtp_config', nextSmtp, req.admin);
     }
     apiCache.invalidate('posts:');
     const afterSafe = sanitizeSettingsForClient(getAllSettings());

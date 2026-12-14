@@ -1,27 +1,27 @@
-// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v71)
-const SHELL_CACHE = 'credo-shell-v71';
+// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v72)
+const SHELL_CACHE = 'credo-shell-v72';
 const IMG_CACHE = 'credo-img-v2';
 const MAX_IMG_ENTRIES = 160;
 
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=71',
-  '/credo-one.css?v=71',
-  '/app.js?v=71',
-  '/credo-one-sheet.js?v=71',
-  '/whop-elements-helper.js?v=71',
-  '/springs.mjs?v=71',
+  '/styles.css?v=72',
+  '/credo-one.css?v=72',
+  '/app.js?v=72',
+  '/credo-one-sheet.js?v=72',
+  '/whop-elements-helper.js?v=72',
+  '/springs.mjs?v=72',
   '/glass.js?v=23',
   '/audio-engine.js?v=23',
-  '/i18n.js?v=71',
-  '/views/feed.js?v=71',
-  '/views/explore.js?v=71',
-  '/views/prayer.js?v=71',
-  '/views/profile.js?v=71',
-  '/views/studio.js?v=71',
-  '/views/vids.js?v=71',
-  '/views/parishes.js?v=71',
-  '/views/settings.js?v=71',
+  '/i18n.js?v=72',
+  '/views/feed.js?v=72',
+  '/views/explore.js?v=72',
+  '/views/prayer.js?v=72',
+  '/views/profile.js?v=72',
+  '/views/studio.js?v=72',
+  '/views/vids.js?v=72',
+  '/views/parishes.js?v=72',
+  '/views/settings.js?v=72',
   '/icons/credo-192.png',
   '/icons/art_rosary.jpg',
   '/icons/art_music.jpg',

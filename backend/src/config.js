@@ -107,5 +107,11 @@ module.exports = {
   MEDIA_STORAGE_SECRET: (process.env.MEDIA_STORAGE_SECRET || '').trim(),
   MEDIA_PUBLIC_BASE_URL: (process.env.MEDIA_PUBLIC_BASE_URL || 'https://media.credoapp.tech/credo-media/files').trim().replace(/\/+$/, ''),
   MEDIA_EDGE_UPLOAD_URL: (process.env.MEDIA_EDGE_UPLOAD_URL || 'https://media.credoapp.tech/credo-media/_upload.php').trim(),
+  SMTP_HOST: (process.env.SMTP_HOST || 'smtp.hostinger.com').trim(),
+  SMTP_PORT: Number(process.env.SMTP_PORT || 465),
+  SMTP_USER: (process.env.SMTP_USER || 'send@credoapp.tech').trim(),
+  SMTP_PASS: (process.env.SMTP_PASS || '').trim(),
+  SMTP_FROM_NAME: (process.env.SMTP_FROM_NAME || 'Credo').trim(),
+  SMTP_FROM_EMAIL: (process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || 'send@credoapp.tech').trim(),
 };
 

@@ -14,8 +14,8 @@ import {
   choreographContainer,
   syncSheetDepthState,
   MOTION,
-} from './springs.mjs?v=71';
-import { mountWhopCheckoutElement } from './whop-elements-helper.js?v=71';
+} from './springs.mjs?v=72';
+import { mountWhopCheckoutElement } from './whop-elements-helper.js?v=72';
 
 // Zero critical prices or quotas hardcoded on the client:
 // All plan prices, quotas, and limits are served exclusively from the compiled F# 8 kernel via /api/v1/credo-one/plans.
