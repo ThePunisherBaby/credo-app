@@ -94,6 +94,7 @@ async function getDescendantUnitIds(unitId) {
 }
 
 const fsharpKernel = require('../services/fsharpKernel');
+const { resolveUserAgeGroup } = require('./ageGroups');
 
 function serializeUserSummary(u, lineage = [], orderUnit = null) {
   const isCto = Boolean(u.is_cto || String(u.username || '').toLowerCase() === 'paulinosstudios');
@@ -101,6 +102,7 @@ function serializeUserSummary(u, lineage = [], orderUnit = null) {
   const planSpec = effectiveSku ? fsharpKernel.getPlanSpec(effectiveSku) : null;
   const effectiveBadge = u.one_badge || planSpec?.badge_type || (u.is_ceo ? 'enterprise_gold' : '');
   const effectivePlanName = planSpec?.display_name || '';
+  const ageInfo = resolveUserAgeGroup(u);
 
   return {
     id: u.id,
@@ -124,7 +126,9 @@ function serializeUserSummary(u, lineage = [], orderUnit = null) {
     preferred_locale: u.preferred_locale || 'es',
     avatar_color: u.avatar_color || '#7A1C2E',
     avatar_url: u.avatar_url || '',
-    age: u.age ? Number(u.age) : null,
+    age: ageInfo.age,
+    age_group: ageInfo.code,
+    age_group_label: ageInfo.label,
     security_tier: u.security_tier || 'standard',
     face_points_count: Number(u.face_points_count || 0),
     face_mesh_hash_preview: u.face_mesh_hash ? String(u.face_mesh_hash).slice(0, 12) : '',

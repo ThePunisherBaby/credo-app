@@ -5,6 +5,7 @@ const { pool } = require('../db/pool');
 const { ALL_RANKS, isClergyRank } = require('../config');
 const { requireAuth, signToken } = require('../middleware/auth');
 const { serializeUserSummary } = require('../utils/hierarchy');
+const { classifyAge, AGE_GROUP_BACKFILL_SQL } = require('../utils/ageGroups');
 const { getSetting } = require('../services/systemState');
 const { apiCache } = require('../utils/fastCache');
 
@@ -118,13 +119,19 @@ function ensurePreregSchema() {
     preregSchemaReadyPromise = pool
       .query(
         `ALTER TABLE users ADD COLUMN IF NOT EXISTS age INTEGER;
+         ALTER TABLE users ADD COLUMN IF NOT EXISTS age_group TEXT NOT NULL DEFAULT 'unknown';
          ALTER TABLE users ADD COLUMN IF NOT EXISTS security_tier TEXT NOT NULL DEFAULT 'standard';
          ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_enc TEXT NOT NULL DEFAULT '';
          ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_hash TEXT NOT NULL DEFAULT '';
          ALTER TABLE users ADD COLUMN IF NOT EXISTS face_points_count INTEGER NOT NULL DEFAULT 0;
          ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_created_at TIMESTAMPTZ;
          CREATE INDEX IF NOT EXISTS idx_users_face_mesh_hash ON users(face_mesh_hash) WHERE face_mesh_hash <> '';
-         CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';`
+         CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';
+         CREATE INDEX IF NOT EXISTS idx_users_age_group ON users(age_group);
+         UPDATE users
+            SET age_group = ${AGE_GROUP_BACKFILL_SQL}
+          WHERE age IS NOT NULL
+            AND (age_group IS NULL OR age_group = '' OR age_group = 'unknown');`
       )
       .catch((err) => {
         console.warn('[auth/ensurePreregSchema]', err.message);
@@ -279,6 +286,7 @@ router.post('/pre-register', async (req, res) => {
     }
 
     // Reserve unique username + internal pre-reg email
+    const ageInfo = classifyAge(parsedAge);
     let candidateUsername = buildPreregUsernameSlug(cleanName);
     const existsU = await pool.query(`SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1`, [candidateUsername]);
     if (existsU.rows[0]) {
@@ -290,19 +298,19 @@ router.post('/pre-register', async (req, res) => {
     await client.query('BEGIN');
     const ins = await client.query(
       `INSERT INTO users (
-         email, password_hash, username, full_name, age, phone,
+         email, password_hash, username, full_name, age, age_group, phone,
          ecclesiastical_rank, country_code, languages, preferred_locale,
          avatar_color, avatar_url, verification_status, verification_note,
          is_admin, account_status, moderation_status, security_tier,
          face_mesh_enc, face_mesh_hash, face_points_count, face_mesh_created_at,
          terms_accepted_version, terms_accepted_at
        ) VALUES (
-         $1, $2, $3, $4, $5, $6,
-         'lay', $7, ARRAY['es'], 'es',
-         '#007AFF', $8, 'unverified', 'Pre-registro de lanzamiento',
+         $1, $2, $3, $4, $5, $6, $7,
+         'lay', $8, ARRAY['es'], 'es',
+         '#007AFF', $9, 'unverified', 'Pre-registro de lanzamiento',
          FALSE, 'active', 'active', 'prereg_basic',
-         $9, $10, $11, CASE WHEN $11 > 0 THEN NOW() ELSE NULL END,
-         $12, NOW()
+         $10, $11, $12, CASE WHEN $12 > 0 THEN NOW() ELSE NULL END,
+         $13, NOW()
        )
        RETURNING *`,
       [
@@ -310,7 +318,8 @@ router.post('/pre-register', async (req, res) => {
         randomPassHash,
         candidateUsername,
         cleanName,
-        parsedAge,
+        ageInfo.age,
+        ageInfo.code,
         wa.formatted,
         wa.countryCode,
         avatarUrl,
@@ -331,7 +340,12 @@ router.post('/pre-register', async (req, res) => {
       userId: newUser.id,
       email: internalEmail,
       actionType: 'pre_register',
-      metadata: { age: parsedAge, phone_masked: `***${wa.digits.slice(-4)}`, face_points_count: facePointsCount },
+      metadata: {
+        age: ageInfo.age,
+        age_group: ageInfo.code,
+        phone_masked: `***${wa.digits.slice(-4)}`,
+        face_points_count: facePointsCount,
+      },
     }).catch(() => {});
 
     apiCache.invalidate('users:');
@@ -340,6 +354,8 @@ router.post('/pre-register', async (req, res) => {
     return res.status(201).json({
       token,
       user: userSummary,
+      age_group: ageInfo.code,
+      age_group_label: ageInfo.label,
       face_secured: facePointsCount === 50,
       face_points_count: facePointsCount,
       face_mesh_hash_preview: faceMeshHash ? faceMeshHash.slice(0, 12) : '',
@@ -955,6 +971,7 @@ router.post('/password/reset', async (req, res) => {
 
 router.post('/register', async (req, res) => {
   try {
+    await ensurePreregSchema();
     const { getSetting, getClientIp } = require('../services/systemState');
     if (getSetting('block_registrations')?.enabled) {
       return res.status(503).json({
@@ -971,6 +988,7 @@ router.post('/register', async (req, res) => {
       username,
       full_name = '',
       phone = '',
+      age = null,
       cedula = '',
       ecclesiastical_rank = 'lay',
       title_prefix,
@@ -1314,6 +1332,7 @@ router.post('/register', async (req, res) => {
     }
 
     // 3. Civil Laico with verified Country JSON Mold + Biometric Selfie Match -> INSTANT ACTIVE ACCOUNT!
+    const regAgeInfo = classifyAge(age);
     const avatarColor = DEFAULT_COLOR_BY_RANK[ecclesiastical_rank] || '#007AFF';
     const { rows } = await pool.query(
       `INSERT INTO users (
@@ -1321,14 +1340,14 @@ router.post('/register', async (req, res) => {
          ecclesiastical_rank, religious_order_initials, primary_unit_id,
          religious_order_id, current_office_title, bio, motto,
          country_code, languages, preferred_locale, avatar_color,
-         verification_status, phone, cedula_hash, cedula_encrypted,
+         verification_status, phone, age, age_group, cedula_hash, cedula_encrypted,
          cedula_masked, cedula_official_name, cedula_verified,
          cedula_photo_id, cedula_ocr_text, cedula_verified_source,
          id_document_country, id_document_type, face_verified, face_match_pct,
          terms_accepted_version, terms_accepted_at,
          email_verified, email_verified_at,
          account_status, last_ip
-       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$15,$16,$17,$18,TRUE,$19,$20,$21,$22,$23,$24,$25,$27,NOW(),$28,CASE WHEN $28 THEN NOW() ELSE NULL END,'active',$26)
+       ) VALUES ($1,$2,$3,$4,$5,$6,'',NULL,NULL,$7,$8,$9,$10,$11,$12,$13,'verified',$14,$29,$30,$15,$16,$17,$18,TRUE,$19,$20,$21,$22,$23,$24,$25,$27,NOW(),$28,CASE WHEN $28 THEN NOW() ELSE NULL END,'active',$26)
        RETURNING *`,
       [
         cleanEmail,
@@ -1359,6 +1378,8 @@ router.post('/register', async (req, res) => {
         clientIp.slice(0, 64),
         CURRENT_TERMS_VERSION,
         Boolean(emailProof.ok),
+        regAgeInfo.age,
+        regAgeInfo.code,
       ]
     );
 

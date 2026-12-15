@@ -30,6 +30,13 @@ const { decryptCedula, formatCedula } = require('../services/cedulaVerifier');
 const { ensureOrgForSubscription, reconcileUserEntitlements } = require('../middleware/rbac');
 const { apiCache } = require('../utils/fastCache');
 const {
+  VALID_AGE_GROUP_CODES,
+  parseValidAge,
+  classifyAge,
+  resolveUserAgeGroup,
+  buildAgeBreakdown,
+} = require('../utils/ageGroups');
+const {
   generateTotpSecretBase32,
   encryptTotpSecret,
   decryptTotpSecret,
@@ -1413,7 +1420,7 @@ router.get('/ads/:id/analytics', async (req, res) => {
 // ============================================================================
 router.get('/users', async (req, res) => {
   try {
-    const { q = '', plan = 'all', status = 'all', ip = '', limit = 120 } = req.query;
+    const { q = '', plan = 'all', status = 'all', age_group = 'all', ip = '', limit = 120 } = req.query;
     const clauses = [];
     const params = [];
 
@@ -1426,6 +1433,7 @@ router.get('/users', async (req, res) => {
     }
     if (plan && plan !== 'all') {
       if (plan === 'free') clauses.push(`COALESCE(active_plan_sku, '') = ''`);
+      else if (plan === 'credo_one') clauses.push(`COALESCE(active_plan_sku, '') <> ''`);
       else {
         params.push(String(plan));
         clauses.push(`active_plan_sku = $${params.length}`);
@@ -1435,6 +1443,10 @@ router.get('/users', async (req, res) => {
       params.push(String(status));
       clauses.push(`COALESCE(moderation_status, 'active') = $${params.length}`);
     }
+    if (age_group && age_group !== 'all' && VALID_AGE_GROUP_CODES.has(String(age_group))) {
+      params.push(String(age_group));
+      clauses.push(`COALESCE(NULLIF(age_group, ''), 'unknown') = $${params.length}`);
+    }
     if (String(ip).trim()) {
       params.push(String(ip).trim());
       clauses.push(`last_ip = $${params.length}`);
@@ -1443,36 +1455,76 @@ router.get('/users', async (req, res) => {
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     params.push(Math.min(250, Math.max(10, Number(limit) || 120)));
 
-    const { rows } = await pool.query(
-      `SELECT id, username, full_name, title_prefix, email, phone, age, security_tier,
-              face_points_count, face_mesh_hash, face_mesh_created_at, ecclesiastical_rank,
-              current_office_title, country_code, avatar_url, avatar_color, avatar_style,
-              verification_status, is_ceo, is_cto, is_admin, role,
-              active_plan_sku, ad_free, studio_eligible, one_badge, plan_expires_at,
-              cedula_encrypted, cedula_masked, cedula_official_name, cedula_verified,
-              terms_accepted_version, terms_accepted_at, last_terms_hash, last_terms_ip, last_terms_country, last_terms_at,
-              account_status, moderation_status, muted_until, suspended_until, moderation_reason,
-              last_ip, last_seen_at, posts_count, followers_count, created_at
-         FROM users
-         ${where}
-        ORDER BY created_at DESC
-        LIMIT $${params.length}`,
-      params
-    );
+    const [usersRes, breakdownRes, statsRes] = await Promise.all([
+      pool.query(
+        `SELECT id, username, full_name, title_prefix, email, phone, age, age_group, security_tier,
+                face_points_count, face_mesh_hash, face_mesh_created_at, ecclesiastical_rank,
+                current_office_title, country_code, avatar_url, avatar_color, avatar_style,
+                verification_status, is_ceo, is_cto, is_admin, role,
+                active_plan_sku, ad_free, studio_eligible, one_badge, plan_expires_at,
+                cedula_encrypted, cedula_masked, cedula_official_name, cedula_verified,
+                terms_accepted_version, terms_accepted_at, last_terms_hash, last_terms_ip, last_terms_country, last_terms_at,
+                account_status, moderation_status, muted_until, suspended_until, moderation_reason,
+                last_ip, last_seen_at, posts_count, followers_count, created_at
+           FROM users
+           ${where}
+          ORDER BY created_at DESC
+          LIMIT $${params.length}`,
+        params
+      ),
+      pool.query(
+        `SELECT COALESCE(NULLIF(age_group, ''), 'unknown') AS age_group, COUNT(*)::int AS count
+           FROM users
+          GROUP BY 1`
+      ),
+      pool.query(
+        `SELECT ROUND(AVG(age)::numeric, 1) AS avg_age, MIN(age) AS min_age, MAX(age) AS max_age
+           FROM users
+          WHERE age IS NOT NULL`
+      ),
+    ]);
 
-    const users = rows.map((u) => {
+    const users = usersRes.rows.map((u) => {
       const rawCed = decryptCedula(u.cedula_encrypted);
+      const ageInfo = resolveUserAgeGroup(u);
       return {
         ...u,
+        age: ageInfo.age,
+        age_group: ageInfo.code,
+        age_group_label: ageInfo.label,
         cedula_encrypted: undefined,
         cedula: rawCed ? formatCedula(rawCed) : u.cedula_masked || '',
       };
     });
 
-    return res.json({ users });
+    return res.json({
+      users,
+      age_breakdown: buildAgeBreakdown(breakdownRes.rows, statsRes.rows[0]),
+    });
   } catch (err) {
     console.error('[admin/users/list]', err);
     return res.status(500).json({ error: 'No se pudo cargar el padrón de usuarios' });
+  }
+});
+
+router.get('/users/age-breakdown', async (_req, res) => {
+  try {
+    const [countRes, statsRes] = await Promise.all([
+      pool.query(
+        `SELECT COALESCE(NULLIF(age_group, ''), 'unknown') AS age_group, COUNT(*)::int AS count
+           FROM users
+          GROUP BY 1`
+      ),
+      pool.query(
+        `SELECT ROUND(AVG(age)::numeric, 1) AS avg_age, MIN(age) AS min_age, MAX(age) AS max_age
+           FROM users
+          WHERE age IS NOT NULL`
+      ),
+    ]);
+    return res.json(buildAgeBreakdown(countRes.rows, statsRes.rows[0]));
+  } catch (err) {
+    console.error('[admin/users/age-breakdown]', err);
+    return res.status(500).json({ error: 'No se pudo calcular la clasificación demográfica por edad' });
   }
 });
 
@@ -1546,9 +1598,13 @@ router.get('/users/:id', async (req, res) => {
     });
 
     const rawCed = decryptCedula(u.cedula_encrypted);
+    const ageInfo = resolveUserAgeGroup(u);
     return res.json({
       user: {
         ...u,
+        age: ageInfo.age,
+        age_group: ageInfo.code,
+        age_group_label: ageInfo.label,
         password_hash: undefined,
         cedula_encrypted: undefined,
         cedula: rawCed ? formatCedula(rawCed) : u.cedula_masked || '',
@@ -1586,6 +1642,23 @@ router.put('/users/:id', async (req, res) => {
       ? (String(b.website_url).trim() ? JSON.stringify([{ label: 'Sitio web', url: String(b.website_url).trim() }]) : '[]')
       : null;
 
+    let nextAge = parseValidAge(prev.age);
+    let nextAgeGroup = resolveUserAgeGroup(prev).code;
+    if (b.age !== undefined) {
+      if (b.age === null || String(b.age).trim() === '') {
+        nextAge = null;
+        nextAgeGroup = 'unknown';
+      } else {
+        const validatedAge = parseValidAge(b.age);
+        if (validatedAge === null) {
+          return res.status(400).json({ error: 'La edad debe ser un número entero entre 13 y 120 años.' });
+        }
+        const ageInfo = classifyAge(validatedAge);
+        nextAge = ageInfo.age;
+        nextAgeGroup = ageInfo.code;
+      }
+    }
+
     const { rows } = await pool.query(
       `UPDATE users SET
          full_name = COALESCE(NULLIF($2, ''), full_name),
@@ -1603,9 +1676,11 @@ router.put('/users/:id', async (req, res) => {
          is_admin = CASE WHEN $13 = 'super_admin' THEN TRUE WHEN $13 = 'user' THEN FALSE ELSE is_admin END,
          password_hash = $14,
          website_links = COALESCE($15::jsonb, website_links),
+         age = $16,
+         age_group = $17,
          updated_at = NOW()
        WHERE id = $1
-       RETURNING id, username, full_name, email, phone, bio, motto, avatar_url, cover_url, country_code, ecclesiastical_rank, current_office_title, role, is_admin`,
+       RETURNING id, username, full_name, email, phone, age, age_group, bio, motto, avatar_url, cover_url, country_code, ecclesiastical_rank, current_office_title, role, is_admin`,
       [
         id,
         b.full_name !== undefined ? String(b.full_name).trim().slice(0, 120) : '',
@@ -1622,21 +1697,25 @@ router.put('/users/:id', async (req, res) => {
         ['user', 'super_admin'].includes(b.role) ? b.role : '',
         nextPasswordHash,
         nextLinks,
+        nextAge,
+        nextAgeGroup,
       ]
     );
 
     apiCache.invalidate('users:');
     apiCache.invalidate('posts:');
+    const savedAgeInfo = resolveUserAgeGroup(rows[0]);
+    const savedUser = { ...rows[0], age: savedAgeInfo.age, age_group: savedAgeInfo.code, age_group_label: savedAgeInfo.label };
     await writeAdminAudit({
       admin: req.admin,
       action: 'user.profile_edited',
       targetType: 'user',
       targetId: String(id),
-      before: { full_name: prev.full_name, username: prev.username, email: prev.email, role: prev.role, ecclesiastical_rank: prev.ecclesiastical_rank },
-      after: rows[0],
+      before: { full_name: prev.full_name, username: prev.username, email: prev.email, age: prev.age, age_group: prev.age_group, role: prev.role, ecclesiastical_rank: prev.ecclesiastical_rank },
+      after: savedUser,
       ip: getClientIp(req),
     });
-    return res.json({ user: rows[0] });
+    return res.json({ user: savedUser });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

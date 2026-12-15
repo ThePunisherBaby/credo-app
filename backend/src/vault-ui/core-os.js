@@ -24,7 +24,7 @@ const state = {
     content: 'posts',
     finance: 'overview',
   },
-  userFilters: { q: '', plan: '', status: '' },
+  userFilters: { q: '', plan: '', status: '', age_group: '' },
   contentFilters: { kind: 'all', q: '' },
   adApprovalFilters: { filter: 'auto', q: '' },
   auditFilter: '',
@@ -2617,14 +2617,43 @@ async function renderUsersView(vp) {
   if (f.q) qs.set('q', f.q);
   if (f.plan) qs.set('plan', f.plan);
   if (f.status) qs.set('status', f.status);
+  if (f.age_group) qs.set('age_group', f.age_group);
 
   const [usersRes, reqsRes] = await Promise.all([
     api(`/users?${qs.toString()}`),
     api('/registration-requests'),
   ]);
   const users = usersRes.users || [];
+  const ageBreakdown = usersRes.age_breakdown || null;
   const requests = reqsRes.requests || [];
   const pendingReqs = requests.filter((r) => r.status === 'pending').length;
+
+  const ageBreakdownHtml = ageBreakdown
+    ? `
+      <div style="margin:12px 0 14px;padding:12px 14px;border-radius:12px;border:1px solid var(--c-border);background:rgba(255,255,255,0.02)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div style="font-size:12px;font-weight:700;letter-spacing:0.03em;color:var(--c-ink)">
+            CLASIFICACIÓN DEMOGRÁFICA POR RANGO DE EDAD
+          </div>
+          <div class="mono" style="font-size:11.5px;color:var(--c-muted)">
+            Clasificados: <strong style="color:var(--c-ink)">${fmtNum(ageBreakdown.classified_users)}</strong> / ${fmtNum(ageBreakdown.total_users)}${ageBreakdown.avg_age !== null && ageBreakdown.avg_age !== undefined ? ` · Promedio: <strong style="color:var(--c-ink)">${esc(ageBreakdown.avg_age)} años</strong>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="action-pill ${!f.age_group ? 'action-pill--primary' : ''}" data-age-filter="">
+            Todos (${fmtNum(ageBreakdown.total_users)})
+          </button>
+          ${(ageBreakdown.groups || [])
+            .map(
+              (g) => `
+            <button type="button" class="action-pill ${f.age_group === g.code ? 'action-pill--primary' : ''}" data-age-filter="${esc(g.code)}" title="${esc(g.label)}: ${fmtNum(g.count)} usuarios (${esc(g.pct)}%)">
+              ${esc(g.label)}: <strong>${fmtNum(g.count)}</strong> <span class="mono" style="opacity:0.75">(${esc(g.pct)}%)</span>
+            </button>`
+            )
+            .join('')}
+        </div>
+      </div>`
+    : '';
 
   vp.innerHTML = `
     <div class="core-page-head">
@@ -2643,8 +2672,19 @@ async function renderUsersView(vp) {
       ${
         tab === 'directory'
           ? `
+        ${ageBreakdownHtml}
         <form id="usersFilterForm" class="core-filter-bar">
           <input name="q" type="search" value="${esc(f.q)}" placeholder="Nombre, @usuario, email, teléfono, cédula o IP…" style="flex:1;min-width:220px" />
+          <select name="age_group" aria-label="Filtrar por rango de edad">
+            <option value="">Todas las edades</option>
+            <option value="13_17" ${f.age_group === '13_17' ? 'selected' : ''}>Adolescentes (13–17)</option>
+            <option value="18_25" ${f.age_group === '18_25' ? 'selected' : ''}>Jóvenes (18–25)</option>
+            <option value="26_35" ${f.age_group === '26_35' ? 'selected' : ''}>Jóvenes Adultos (26–35)</option>
+            <option value="36_49" ${f.age_group === '36_49' ? 'selected' : ''}>Adultos (36–49)</option>
+            <option value="50_64" ${f.age_group === '50_64' ? 'selected' : ''}>Adultos Mayores (50–64)</option>
+            <option value="65_plus" ${f.age_group === '65_plus' ? 'selected' : ''}>Envejecientes (65+)</option>
+            <option value="unknown" ${f.age_group === 'unknown' ? 'selected' : ''}>Sin edad</option>
+          </select>
           <select name="plan">
             <option value="">Todos los planes</option>
             <option value="free" ${f.plan === 'free' ? 'selected' : ''}>Solo Free</option>
@@ -2682,7 +2722,10 @@ async function renderUsersView(vp) {
                           u.is_ceo ? '<span class="led-badge led-badge--gold" title="Dirección Administrativa">DA</span>' : '',
                           u.role === 'super_admin' ? '<span class="led-badge led-badge--red">SUPER</span>' : '',
                           u.security_tier === 'prereg_basic'
-                            ? `<span class="led-badge led-badge--gold" title="Pre-registro fácil de lanzamiento">Pre-reg · ${esc(u.age || '?')} años</span>`
+                            ? `<span class="led-badge led-badge--gold" title="Pre-registro fácil de lanzamiento">Pre-registro</span>`
+                            : '',
+                          u.age_group && u.age_group !== 'unknown'
+                            ? `<span class="led-badge" title="Clasificación demográfica automática por rango de edad">${u.age ? `${esc(u.age)} años · ` : ''}${esc(u.age_group_label || u.age_group)}</span>`
                             : '',
                           Number(u.face_points_count || 0) >= 50 && u.face_mesh_hash
                             ? `<span class="led-badge led-badge--green mono" title="Modelo facial 50 puntos cifrado AES-256-GCM + HMAC-SHA256">✓ 50 pts · ${esc(String(u.face_mesh_hash).slice(0, 8))}…</span>`
@@ -2853,6 +2896,13 @@ async function renderUsersView(vp) {
     })
   );
 
+  vp.querySelectorAll('[data-age-filter]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.userFilters.age_group = String(b.dataset.ageFilter || '');
+      renderUsersView(vp);
+    })
+  );
+
   $('usersFilterForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -2860,6 +2910,7 @@ async function renderUsersView(vp) {
       q: String(fd.get('q') || '').trim(),
       plan: String(fd.get('plan') || ''),
       status: String(fd.get('status') || ''),
+      age_group: String(fd.get('age_group') || ''),
     };
     renderUsersView(vp);
   });
@@ -2927,6 +2978,7 @@ async function renderUserDossierView(vp, userId) {
           <h2>${esc(u.full_name)} <span class="mono" style="font-size:14px;color:var(--c-muted)">@${esc(u.username)} · #${u.id}</span></h2>
           ${planBadge(u.active_plan_sku)}
           ${statusBadge(modSt)}
+          ${u.age_group && u.age_group !== 'unknown' ? `<span class="led-badge">${u.age ? `${esc(u.age)} años · ` : ''}${esc(u.age_group_label || u.age_group)}</span>` : ''}
         </div>
         <p class="mono">Cédula: ${esc(u.cedula || 'Sin cédula')} ${u.cedula_official_name ? `(${esc(u.cedula_official_name)})` : ''} ${u.cedula_verified_source ? `· Fuente: ${esc(u.cedula_verified_source)}` : ''} · Última IP: ${esc(u.last_ip || '—')} · Registro: ${esc(fmtDate(u.created_at))}</p>
         ${
@@ -2973,6 +3025,7 @@ async function renderUserDossierView(vp, userId) {
             <div class="core-field"><label>Username (@)</label><input name="username" value="${esc(u.username || '')}" required class="mono" /></div>
             <div class="core-field"><label>Correo Electrónico</label><input name="email" type="email" value="${esc(u.email || '')}" required /></div>
             <div class="core-field"><label>Teléfono</label><input name="phone" value="${esc(u.phone || '')}" class="mono" /></div>
+            <div class="core-field"><label>Edad (clasificación automática)</label><input name="age" type="number" min="13" max="120" value="${esc(u.age ?? '')}" placeholder="Ej. 68" class="mono" /></div>
           </div>
           <div class="core-form-grid">
             <div class="core-field"><label>Rango Eclesiástico</label><input name="ecclesiastical_rank" value="${esc(u.ecclesiastical_rank || '')}" /></div>
