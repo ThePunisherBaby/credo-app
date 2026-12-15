@@ -8,6 +8,15 @@ const { serializeUserSummary } = require('../utils/hierarchy');
 const { classifyAge, AGE_GROUP_BACKFILL_SQL } = require('../utils/ageGroups');
 const { getSetting } = require('../services/systemState');
 const { apiCache } = require('../utils/fastCache');
+const {
+  generateTotpSecretBase32,
+  encryptTotpSecret,
+  decryptTotpSecret,
+  verifyTotpCode,
+  hashBackupCode,
+  generateBackupCodes,
+  buildEnrollmentQr,
+} = require('../services/totpService');
 
 const router = express.Router();
 
@@ -1418,7 +1427,7 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { identifier, email, password } = req.body || {};
+    const { identifier, email, password, totp_code = '' } = req.body || {};
     const loginId = String(identifier || email || '').trim().toLowerCase();
     if (!loginId || !password) {
       return res.status(400).json({ error: 'Ingresa tu correo/usuario y contraseña.' });
@@ -1460,6 +1469,41 @@ router.post('/login', async (req, res) => {
     const ok = await bcrypt.compare(String(password), user.password_hash);
     if (!ok) {
       return res.status(401).json({ error: 'Credenciales incorrectas.' });
+    }
+
+    if (user.totp_enabled && !user.is_cto) {
+      const cleanOtp = String(totp_code || '').replace(/[\s-]+/g, '').trim();
+      if (!cleanOtp) {
+        return res.status(200).json({
+          requires_2fa: true,
+          message: 'Ingresa el código de 6 dígitos de tu Google Authenticator.',
+        });
+      }
+      let otpValid = false;
+      if (/^\d{6}$/.test(cleanOtp)) {
+        const secB32 = decryptTotpSecret(user.totp_secret_encrypted);
+        const check = verifyTotpCode(secB32, cleanOtp, user.totp_last_used_step);
+        if (check.valid) {
+          otpValid = true;
+          await pool.query(`UPDATE users SET totp_last_used_step = $2 WHERE id = $1`, [user.id, check.matchedStep]);
+        }
+      } else {
+        const cleanAlpha = cleanOtp.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (cleanAlpha.length === 8 && Array.isArray(user.totp_backup_hashes) && user.totp_backup_hashes.length > 0) {
+          const candidateHash = hashBackupCode(cleanAlpha);
+          if (user.totp_backup_hashes.includes(candidateHash)) {
+            otpValid = true;
+            const remaining = user.totp_backup_hashes.filter((h) => h !== candidateHash);
+            await pool.query(`UPDATE users SET totp_backup_hashes = $2 WHERE id = $1`, [user.id, remaining]);
+          }
+        }
+      }
+      if (!otpValid) {
+        return res.status(401).json({
+          requires_2fa: true,
+          error: 'Código A2F inválido o expirado. Intenta con el código actual.',
+        });
+      }
     }
 
     if (
@@ -1521,6 +1565,196 @@ router.get('/me', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[auth/me]', err);
     return res.status(500).json({ error: 'No se pudo cargar tu perfil.' });
+  }
+});
+
+// ============================================================================
+// USER SELF-SERVICE SECURITY: A2F (TOTP) + COMPLETE PRE-REGISTRATION
+// ============================================================================
+router.get('/2fa/status', requireAuth, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, email, phone, full_name, totp_enabled, totp_enrolled_at,
+              totp_backup_hashes, security_tier, cedula_verified, is_cto
+         FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const u = rows[0];
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    const emailStr = String(u.email || '').trim();
+    const isPreregEmail = /@prereg\.credoapp\.tech$/i.test(emailStr);
+    return res.json({
+      totp_enabled: Boolean(u.totp_enabled),
+      totp_enrolled_at: u.totp_enrolled_at || null,
+      backup_codes_count: Array.isArray(u.totp_backup_hashes) ? u.totp_backup_hashes.length : 0,
+      security_tier: u.security_tier || 'standard',
+      is_prereg_basic: (u.security_tier || 'standard') === 'prereg_basic' || isPreregEmail,
+      email: isPreregEmail ? '' : emailStr,
+      phone: u.phone || '',
+      cedula_verified: Boolean(u.cedula_verified),
+      is_cto: Boolean(u.is_cto),
+    });
+  } catch (err) {
+    console.error('[auth/2fa/status]', err);
+    return res.status(500).json({ error: 'No se pudo consultar el estado de seguridad.' });
+  }
+});
+
+router.post('/2fa/enroll', requireAuth, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, email, username, is_cto, totp_enabled FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const u = rows[0];
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (u.is_cto) {
+      return res.status(400).json({ error: 'La cuenta ejecutiva usa el A2F maestro de Credo Core OS.' });
+    }
+    if (u.totp_enabled) {
+      return res.status(400).json({ error: 'Tu A2F ya está activo. Desactívalo primero si deseas cambiarlo.' });
+    }
+    const secretBase32 = generateTotpSecretBase32();
+    const encrypted = encryptTotpSecret(secretBase32);
+    const label = /@prereg\.credoapp\.tech$/i.test(u.email || '') ? u.username : u.email || u.username;
+    const { otpauthUrl, qrSvg } = await buildEnrollmentQr({ accountLabel: label, secretBase32 });
+    await pool.query(`UPDATE users SET totp_secret_encrypted = $2, updated_at = NOW() WHERE id = $1`, [
+      u.id,
+      encrypted,
+    ]);
+    return res.json({
+      secret_base32: secretBase32,
+      otpauth_url: otpauthUrl,
+      qr_svg: qrSvg,
+    });
+  } catch (err) {
+    console.error('[auth/2fa/enroll]', err);
+    return res.status(500).json({ error: 'No se pudo generar tu clave A2F.' });
+  }
+});
+
+router.post('/2fa/confirm', requireAuth, async (req, res) => {
+  try {
+    const code = String(req.body?.totp_code || req.body?.codigo || '').trim();
+    const { rows } = await pool.query(
+      `SELECT id, totp_secret_encrypted, is_cto FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const u = rows[0];
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (u.is_cto) return res.status(400).json({ error: 'No permitido en cuenta ejecutiva.' });
+
+    const secretBase32 = decryptTotpSecret(u.totp_secret_encrypted);
+    if (!secretBase32) {
+      return res.status(400).json({ error: 'Primero genera tu código QR de A2F.' });
+    }
+    const check = verifyTotpCode(secretBase32, code, 0, { allowCurrentStepReuse: true });
+    if (!check.valid) {
+      return res.status(400).json({ error: 'El código de 6 dígitos no coincide. Revisa tu Google Authenticator.' });
+    }
+    const { plainCodes, hashes } = generateBackupCodes(8);
+    await pool.query(
+      `UPDATE users
+          SET totp_enabled = TRUE,
+              totp_backup_hashes = $2,
+              totp_last_used_step = $3,
+              totp_enrolled_at = NOW(),
+              updated_at = NOW()
+        WHERE id = $1`,
+      [u.id, hashes, check.matchedStep]
+    );
+    return res.json({ ok: true, totp_enabled: true, backup_codes: plainCodes });
+  } catch (err) {
+    console.error('[auth/2fa/confirm]', err);
+    return res.status(500).json({ error: 'No se pudo confirmar tu A2F.' });
+  }
+});
+
+router.post('/2fa/disable', requireAuth, async (req, res) => {
+  try {
+    const code = String(req.body?.totp_code || req.body?.codigo || '').replace(/[\s-]+/g, '').trim();
+    const { rows } = await pool.query(
+      `SELECT id, is_cto, totp_enabled, totp_secret_encrypted, totp_last_used_step, totp_backup_hashes
+         FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const u = rows[0];
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (u.is_cto) return res.status(400).json({ error: 'No puedes desactivar el A2F maestro desde aquí.' });
+    if (!u.totp_enabled) return res.json({ ok: true, totp_enabled: false });
+
+    let valid = false;
+    if (/^\d{6}$/.test(code)) {
+      const sec = decryptTotpSecret(u.totp_secret_encrypted);
+      valid = verifyTotpCode(sec, code, u.totp_last_used_step, { allowCurrentStepReuse: false }).valid;
+    } else {
+      const alpha = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (alpha.length === 8 && Array.isArray(u.totp_backup_hashes)) {
+        valid = u.totp_backup_hashes.includes(hashBackupCode(alpha));
+      }
+    }
+    if (!valid) {
+      return res.status(401).json({ error: 'Código A2F incorrecto para desactivar la protección.' });
+    }
+    await pool.query(
+      `UPDATE users
+          SET totp_enabled = FALSE,
+              totp_secret_encrypted = '',
+              totp_backup_hashes = '{}',
+              updated_at = NOW()
+        WHERE id = $1`,
+      [u.id]
+    );
+    return res.json({ ok: true, totp_enabled: false });
+  } catch (err) {
+    console.error('[auth/2fa/disable]', err);
+    return res.status(500).json({ error: 'No se pudo desactivar el A2F.' });
+  }
+});
+
+router.post('/upgrade-prereg', requireAuth, async (req, res) => {
+  try {
+    await ensurePreregSchema();
+    const { email = '', password = '', full_name = '' } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawPass = String(password || '');
+    const cleanName = String(full_name || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || /@prereg\.credoapp\.tech$/i.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Ingresa un correo electrónico real y válido.' });
+    }
+    if (rawPass.length < 8) {
+      return res.status(400).json({ error: 'Tu contraseña debe tener al menos 8 caracteres.' });
+    }
+
+    const dup = await pool.query(
+      `SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2 LIMIT 1`,
+      [cleanEmail, req.user.id]
+    );
+    if (dup.rows[0]) {
+      return res.status(409).json({ error: 'Este correo ya está en uso por otra cuenta.' });
+    }
+
+    const passwordHash = await bcrypt.hash(rawPass, 10);
+    const { rows } = await pool.query(
+      `UPDATE users
+          SET email = $2,
+              password_hash = $3,
+              full_name = COALESCE(NULLIF($4, ''), full_name),
+              security_tier = CASE WHEN security_tier = 'prereg_basic' THEN 'standard' ELSE security_tier END,
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [req.user.id, cleanEmail, passwordHash, cleanName]
+    );
+    const updated = rows[0];
+    apiCache.invalidate('users:');
+    const token = signToken(updated);
+    const enriched = await enrichUser(updated);
+    return res.json({ ok: true, token, user: enriched });
+  } catch (err) {
+    console.error('[auth/upgrade-prereg]', err);
+    return res.status(500).json({ error: 'No se pudieron guardar tus credenciales.' });
   }
 });
 

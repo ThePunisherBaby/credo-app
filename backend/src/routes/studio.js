@@ -19,8 +19,8 @@ const VALID_CTAS = ['whatsapp', 'web', 'offering', 'event_register', 'lead_form'
 // GET /api/v1/studio/context — User's organizations, roles, active plan, impression pool & independent self-serve ads workspace
 router.get('/context', requireAuth, async (req, res) => {
   try {
-    // Auto-provision an advertiser / personal workspace for ANY logged-in user if they don't own or belong to one yet
-    // (Independent Advertising System: any user can invest in ads without requiring a monthly subscription!)
+    // Only executive/admin accounts auto-provision an admin org; regular users must convert to a Business/Enterprise plan first!
+    const isExecutive = Boolean(req.user.is_ceo || req.user.is_cto || req.user.is_admin);
     const existingAccess = await pool.query(
       `SELECT o.id
          FROM organizations o
@@ -30,20 +30,12 @@ router.get('/context', requireAuth, async (req, res) => {
         LIMIT 1`,
       [req.user.id]
     );
-    if (existingAccess.rows.length === 0) {
-      if (req.user.is_ceo || req.user.is_admin) {
-        const { rows: entPlan } = await pool.query(
-          "SELECT * FROM subscription_plans WHERE sku = 'biz_one_enterprise'"
-        );
-        if (entPlan[0]) {
-          await ensureOrgForSubscription(req.user, entPlan[0]);
-        }
-      } else {
-        await ensureOrgForSubscription(req.user, {
-          audience: 'user',
-          is_enterprise: false,
-          badge_type: 'verified_personal',
-        });
+    if (existingAccess.rows.length === 0 && isExecutive) {
+      const { rows: entPlan } = await pool.query(
+        "SELECT * FROM subscription_plans WHERE sku = 'biz_one_enterprise'"
+      );
+      if (entPlan[0]) {
+        await ensureOrgForSubscription(req.user, entPlan[0]);
       }
     }
 
@@ -61,25 +53,34 @@ router.get('/context', requireAuth, async (req, res) => {
            ON m.organization_id = o.id AND m.user_id = $1 AND m.status = 'active'
         WHERE o.owner_user_id = $1 OR m.id IS NOT NULL
         ORDER BY o.id ASC`,
-      [req.user.id, Boolean(req.user.is_ceo || req.user.is_admin)]
+      [req.user.id, Boolean(req.user.is_ceo || req.user.is_cto || req.user.is_admin)]
     );
 
     const enrichedOrgs = [];
     for (const org of orgRows) {
       const plan = await getOrganizationPlan(org.id);
+      const hasBusinessPlan = Boolean(
+        plan &&
+          (plan.audience === 'business' ||
+            plan.is_enterprise ||
+            String(plan.plan_sku || '').startsWith('biz_'))
+      );
+      if (!isExecutive && !hasBusinessPlan) {
+        continue;
+      }
       const effectivePlan = plan || {
-        plan_sku: 'self_serve_ads',
-        display_name: 'Publicidad Independiente (Pago por Campaña)',
-        audience: 'user',
-        max_seats: 1,
-        monthly_impressions: 0,
-        impressions_quota: 0,
+        plan_sku: 'biz_one_enterprise',
+        display_name: 'Credo One Enterprise',
+        audience: 'business',
+        max_seats: 15,
+        monthly_impressions: 500000,
+        impressions_quota: 500000,
         impressions_used: 0,
-        max_active_campaigns: 50,
-        is_enterprise: false,
-        is_self_serve: true,
-        approval_workflow: false,
-        audit_logs_enabled: false,
+        max_active_campaigns: 100,
+        is_enterprise: true,
+        is_self_serve: false,
+        approval_workflow: true,
+        audit_logs_enabled: true,
       };
 
       const [seatRes, campRes, subAccountsRes] = await Promise.all([
