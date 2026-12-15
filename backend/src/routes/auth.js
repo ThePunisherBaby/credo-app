@@ -777,7 +777,7 @@ router.post('/password/forgot', async (req, res) => {
     if (!isSmtpConfigured()) {
       return res.status(503).json({
         code: 'SMTP_NOT_CONFIGURED',
-        error: 'El servicio de correo de recuperación aún no está activo. Contacta a soporte@credoapp.tech.',
+        error: 'El servicio de correo de recuperación aún no está activo. Contacta a sends@credoapp.tech.',
       });
     }
 
@@ -1749,6 +1749,13 @@ router.post('/upgrade-prereg', requireAuth, async (req, res) => {
     );
     const updated = rows[0];
     apiCache.invalidate('users:');
+    if (isSmtpConfigured()) {
+      sendWelcomeEmail({
+        to: cleanEmail,
+        recipientName: updated.full_name || '',
+        isPending: false,
+      }).catch(() => {});
+    }
     const token = signToken(updated);
     const enriched = await enrichUser(updated);
     return res.json({ ok: true, token, user: enriched });
