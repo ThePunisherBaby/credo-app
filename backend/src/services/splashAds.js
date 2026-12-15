@@ -72,7 +72,7 @@ function ensureSplashAdsSchema() {
           target_age_groups TEXT[] NOT NULL DEFAULT '{}',
           target_countries TEXT[] NOT NULL DEFAULT '{}',
           target_devices TEXT NOT NULL DEFAULT 'all',
-          frequency_cap TEXT NOT NULL DEFAULT 'once_per_session',
+          frequency_cap TEXT NOT NULL DEFAULT 'once_ever',
           priority INTEGER NOT NULL DEFAULT 10,
           status TEXT NOT NULL DEFAULT 'active',
           starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -87,6 +87,14 @@ function ensureSplashAdsSchema() {
         );
         CREATE INDEX IF NOT EXISTS idx_splash_announcements_active
           ON splash_announcements (status, priority DESC, starts_at, ends_at);
+        CREATE TABLE IF NOT EXISTS splash_announcement_views (
+          announcement_id INTEGER NOT NULL REFERENCES splash_announcements(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (announcement_id, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_splash_views_user
+          ON splash_announcement_views (user_id, announcement_id);
       `);
 
       await pool.query(
@@ -106,7 +114,7 @@ function ensureSplashAdsSchema() {
            TRUE, TRUE, 0,
            TRUE, TRUE,
            'all', '{}'::text[], '{}'::text[], 'all',
-           'every_visit', 100, 'active', NOW(), NOW() + INTERVAL '5 months'
+           'once_ever', 100, 'active', NOW(), NOW() + INTERVAL '5 months'
          )
          ON CONFLICT (slug) DO NOTHING`,
         [DEFAULT_WELCOME_VIDEO_DESKTOP, DEFAULT_WELCOME_VIDEO_MOBILE]
@@ -221,9 +229,9 @@ function normalizeSplashPayload(body = {}, existing = null) {
   const target_devices = VALID_SPLASH_DEVICES.has(rawDevice) ? rawDevice : 'all';
 
   const rawFreq = String(
-    b.frequency_cap !== undefined ? b.frequency_cap : existing?.frequency_cap || 'every_visit'
+    b.frequency_cap !== undefined ? b.frequency_cap : existing?.frequency_cap || 'once_ever'
   ).trim();
-  const frequency_cap = VALID_SPLASH_FREQUENCIES.has(rawFreq) ? rawFreq : 'every_visit';
+  const frequency_cap = VALID_SPLASH_FREQUENCIES.has(rawFreq) ? rawFreq : 'once_ever';
 
   const priority = Math.max(1, Math.min(1000, Number.parseInt(String(b.priority ?? existing?.priority ?? 10), 10) || 10));
 
@@ -391,6 +399,57 @@ async function uploadMediaBufferToEdge(buffer, { mimeType, uploaderId = null } =
   };
 }
 
+/**
+ * Records in PostgreSQL that an authenticated user has already seen a splash announcement.
+ */
+async function recordSplashUserView(announcementId, userId) {
+  const aid = Number(announcementId);
+  const uid = Number(userId);
+  if (!Number.isInteger(aid) || aid <= 0 || !Number.isInteger(uid) || uid <= 0) return;
+  await pool
+    .query(
+      `INSERT INTO splash_announcement_views (announcement_id, user_id, seen_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (announcement_id, user_id) DO UPDATE SET seen_at = NOW()`,
+      [aid, uid]
+    )
+    .catch(() => {});
+}
+
+/**
+ * Filters out splash announcements an authenticated account has already seen under once_ever / day / week rules.
+ */
+async function filterSeenSplashForUser(ads = [], userId = null) {
+  const uid = Number(userId);
+  if (!Number.isInteger(uid) || uid <= 0 || !Array.isArray(ads) || ads.length === 0) {
+    return ads;
+  }
+  const ids = ads.map((a) => Number(a.id)).filter((id) => Number.isInteger(id) && id > 0);
+  if (ids.length === 0) return ads;
+
+  const { rows } = await pool
+    .query(
+      `SELECT announcement_id, seen_at
+         FROM splash_announcement_views
+        WHERE user_id = $1 AND announcement_id = ANY($2::int[])`,
+      [uid, ids]
+    )
+    .catch(() => ({ rows: [] }));
+  const seenMap = new Map(rows.map((r) => [Number(r.announcement_id), new Date(r.seen_at).getTime()]));
+  const now = Date.now();
+
+  return ads.filter((ad) => {
+    const cap = ad.frequency_cap || 'once_ever';
+    if (cap === 'every_visit' || cap === 'once_per_session') return true;
+    const seenAt = seenMap.get(Number(ad.id));
+    if (!seenAt) return true;
+    if (cap === 'once_ever') return false;
+    if (cap === 'once_per_day') return now - seenAt >= 86400 * 1000;
+    if (cap === 'once_per_week') return now - seenAt >= 7 * 86400 * 1000;
+    return true;
+  });
+}
+
 module.exports = {
   DEFAULT_WELCOME_VIDEO_DESKTOP,
   DEFAULT_WELCOME_VIDEO_MOBILE,
@@ -402,4 +461,6 @@ module.exports = {
   normalizeSplashPayload,
   matchesSplashAudience,
   uploadMediaBufferToEdge,
+  recordSplashUserView,
+  filterSeenSplashForUser,
 };

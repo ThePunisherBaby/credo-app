@@ -2,7 +2,12 @@ const express = require('express');
 const { pool } = require('../db/pool');
 const { optionalAuth, requireAuth } = require('../middleware/auth');
 const { getSetting, getClientIp } = require('../services/systemState');
-const { ensureSplashAdsSchema, matchesSplashAudience } = require('../services/splashAds');
+const {
+  ensureSplashAdsSchema,
+  matchesSplashAudience,
+  recordSplashUserView,
+  filterSeenSplashForUser,
+} = require('../services/splashAds');
 
 const router = express.Router();
 
@@ -184,9 +189,10 @@ router.get('/splash/active', optionalAuth, async (req, res) => {
         device,
       })
     );
+    const unseen = await filterSeenSplashForUser(eligible, req.user?.id || null);
     const preregCfg = getSetting('launch_prereg_config') || {};
     return res.json({
-      ads: eligible,
+      ads: unseen,
       prereg_enabled: preregCfg.enabled !== false,
       headline: String(preregCfg.headline || 'Bienvenido a Credo').trim() || 'Bienvenido a Credo',
       subtitle:
@@ -216,6 +222,9 @@ router.post('/splash/:id/event', optionalAuth, async (req, res) => {
     };
     const col = colMap[rawType] || 'impressions_count';
     await pool.query(`UPDATE splash_announcements SET ${col} = ${col} + 1 WHERE id = $1`, [id]);
+    if (req.user?.id) {
+      await recordSplashUserView(id, req.user.id);
+    }
     return res.status(202).json({ ok: true });
   } catch (err) {
     return res.status(500).json({ error: err.message });
