@@ -17,10 +17,10 @@ function getSmtpConfig() {
   const enabled = dbCfg.enabled !== false;
   const host = String(dbCfg.host || SMTP_HOST || 'smtp.hostinger.com').trim();
   const port = Number(dbCfg.port || SMTP_PORT || 465) || 465;
-  const user = String(dbCfg.user || SMTP_USER || 'send@credoapp.tech').trim();
+  const user = String(dbCfg.user || SMTP_USER || 'sends@credoapp.tech').trim();
   const pass = String(dbCfg.pass || SMTP_PASS || '').trim();
   const fromName = String(dbCfg.from_name || SMTP_FROM_NAME || 'Credo').trim() || 'Credo';
-  const fromEmail = String(dbCfg.from_email || user || SMTP_FROM_EMAIL || 'send@credoapp.tech').trim();
+  const fromEmail = String(dbCfg.from_email || user || SMTP_FROM_EMAIL || 'sends@credoapp.tech').trim();
 
   return {
     enabled,
@@ -101,7 +101,7 @@ async function sendMail({ to, subject, html, text }) {
   const info = await transporter.sendMail({
     from: `"${cfg.fromName.replace(/"/g, '')}" <${cfg.fromEmail}>`,
     to: cleanTo,
-    replyTo: 'soporte@credoapp.tech',
+    replyTo: cfg.fromEmail,
     subject: String(subject || 'Credo').trim(),
     html,
     text,

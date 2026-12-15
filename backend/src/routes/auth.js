@@ -665,7 +665,7 @@ router.post('/verify-cedula-photo', async (req, res) => {
 });
 
 // ============================================================================
-// EMAIL VERIFICATION OTP & PASSWORD RECOVERY (send@credoapp.tech)
+// EMAIL VERIFICATION OTP & PASSWORD RECOVERY (sends@credoapp.tech)
 // ============================================================================
 router.get('/email-otp/status', (_req, res) => {
   const ready = isSmtpConfigured();

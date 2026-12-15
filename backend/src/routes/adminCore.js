@@ -3676,7 +3676,7 @@ function sanitizeSettingsForClient(raw) {
     webhook_url: 'https://credoapp.tech/api/webhooks/whop',
   };
   const sc = { ...(s.smtp_config || {}) };
-  const smtpUser = String(sc.user || process.env.SMTP_USER || 'send@credoapp.tech').trim();
+  const smtpUser = String(sc.user || process.env.SMTP_USER || 'sends@credoapp.tech').trim();
   const hasPass = Boolean(sc.pass || process.env.SMTP_PASS);
   s.smtp_config = {
     enabled: sc.enabled !== false,
@@ -3684,7 +3684,7 @@ function sanitizeSettingsForClient(raw) {
     port: Number(sc.port || process.env.SMTP_PORT || 465) || 465,
     user: smtpUser,
     from_name: String(sc.from_name || process.env.SMTP_FROM_NAME || 'Credo').trim() || 'Credo',
-    from_email: String(sc.from_email || smtpUser || 'send@credoapp.tech').trim(),
+    from_email: String(sc.from_email || smtpUser || 'sends@credoapp.tech').trim(),
     has_pass: hasPass,
     pass_via_env: Boolean(process.env.SMTP_PASS),
     configured: Boolean(sc.enabled !== false && smtpUser && hasPass),
@@ -3777,7 +3777,7 @@ router.put('/settings', async (req, res) => {
       const nextUser =
         incoming.smtp_config.user !== undefined
           ? String(incoming.smtp_config.user || '').trim()
-          : curS.user || 'send@credoapp.tech';
+          : curS.user || 'sends@credoapp.tech';
       const nextSmtp = {
         enabled:
           incoming.smtp_config.enabled !== undefined
@@ -3799,7 +3799,7 @@ router.put('/settings', async (req, res) => {
         from_email:
           incoming.smtp_config.from_email !== undefined
             ? String(incoming.smtp_config.from_email || '').trim() || nextUser
-            : nextUser || curS.from_email || 'send@credoapp.tech',
+            : nextUser || curS.from_email || 'sends@credoapp.tech',
         pass: incoming.smtp_config.clear_pass
           ? ''
           : String(incoming.smtp_config.pass || '').trim() || curS.pass || '',

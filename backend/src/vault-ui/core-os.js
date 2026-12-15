@@ -4688,7 +4688,7 @@ async function renderSettingsView(vp) {
   const lpc = s.launch_prereg_config || { enabled: true, video_url: '', skip_after_sec: 0, headline: 'Bienvenido a Credo', subtitle: 'Tu espacio de fe, oración, radio en vivo y comunidad.' };
   const cp = s.cedula_providers || { enable_dgii: true, enable_photo_ocr: true };
   const wc = s.whop_config || { enabled: true, mode: 'live', company_id: '', webhook_url: 'https://credoapp.tech/api/webhooks/whop' };
-  const sc = s.smtp_config || { enabled: true, host: 'smtp.hostinger.com', port: 465, user: 'send@credoapp.tech', from_name: 'Credo', from_email: 'send@credoapp.tech', has_pass: false, configured: false };
+  const sc = s.smtp_config || { enabled: true, host: 'smtp.hostinger.com', port: 465, user: 'sends@credoapp.tech', from_name: 'Credo', from_email: 'sends@credoapp.tech', has_pass: false, configured: false };
 
   vp.innerHTML = `
     <div class="core-page-head">
@@ -4804,7 +4804,7 @@ async function renderSettingsView(vp) {
       <div class="core-panel-head">
         <div>
           <h3 class="core-panel-title">Correo Institucional y Códigos OTP (SMTP)</h3>
-          <p class="core-panel-sub">Envía códigos de verificación de 6 dígitos, recuperación de contraseña y avisos de seguridad desde tu buzón institucional (${esc(sc.user || 'send@credoapp.tech')}).</p>
+          <p class="core-panel-sub">Envía códigos de verificación de 6 dígitos, recuperación de contraseña y avisos de seguridad desde tu buzón institucional (${esc(sc.user || 'sends@credoapp.tech')}).</p>
         </div>
         <span class="led-badge ${sc.configured ? 'led-badge--green' : 'led-badge--gold'}">
           <i class="led ${sc.configured ? 'led--green' : 'led--gold'}"></i>
@@ -4823,7 +4823,7 @@ async function renderSettingsView(vp) {
           </div>
           <div class="core-field">
             <label>Correo Institucional (Remitente)</label>
-            <input name="user" type="email" value="${esc(sc.user || 'send@credoapp.tech')}" placeholder="send@credoapp.tech" class="mono" />
+            <input name="user" type="email" value="${esc(sc.user || 'sends@credoapp.tech')}" placeholder="sends@credoapp.tech" class="mono" />
           </div>
           <div class="core-field">
             <label>Nombre Visible</label>
@@ -4831,7 +4831,7 @@ async function renderSettingsView(vp) {
           </div>
           <div class="core-field">
             <label>Contraseña del Buzón ${sc.has_pass ? '(configurada — deja vacío para conservar)' : '(requerida para enviar)'}</label>
-            <input name="pass" type="password" placeholder="Contraseña de send@credoapp.tech" autocomplete="off" />
+            <input name="pass" type="password" placeholder="Contraseña de sends@credoapp.tech" autocomplete="off" />
           </div>
           <div class="core-field">
             <label>Correo de Prueba (Opcional)</label>
@@ -5021,7 +5021,7 @@ async function renderSettingsView(vp) {
   $('smtpCfgForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    const userEmail = String(fd.get('user') || '').trim() || 'send@credoapp.tech';
+    const userEmail = String(fd.get('user') || '').trim() || 'sends@credoapp.tech';
     try {
       await api('/settings', {
         method: 'PUT',
