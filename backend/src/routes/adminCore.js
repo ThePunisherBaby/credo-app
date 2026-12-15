@@ -37,6 +37,11 @@ const {
   buildAgeBreakdown,
 } = require('../utils/ageGroups');
 const {
+  ensureSplashAdsSchema,
+  normalizeSplashPayload,
+  uploadMediaBufferToEdge,
+} = require('../services/splashAds');
+const {
   generateTotpSecretBase32,
   encryptTotpSecret,
   decryptTotpSecret,
@@ -1410,6 +1415,249 @@ router.get('/ads/:id/analytics', async (req, res) => {
     ]);
     if (!adRes.rows[0]) return res.status(404).json({ error: 'Anuncio no encontrado.' });
     return res.json({ ad: adRes.rows[0], daily: dailyRes.rows });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// MODULE 2B: MAIN SPLASH TAKEOVER ANNOUNCEMENTS (/api/admin/splash-ads)
+// ============================================================================
+router.get('/splash-ads', async (_req, res) => {
+  try {
+    await ensureSplashAdsSchema();
+    const { rows } = await pool.query(
+      `SELECT *,
+              CASE WHEN impressions_count > 0
+                   THEN ROUND((completions_count::numeric / impressions_count::numeric) * 100, 1)
+                   ELSE 0 END AS completion_rate
+         FROM splash_announcements
+        ORDER BY (status = 'active') DESC, priority DESC, created_at DESC`
+    );
+    const summary = {
+      total: rows.length,
+      active: rows.filter(
+        (r) =>
+          r.status === 'active' &&
+          (!r.ends_at || new Date(r.ends_at).getTime() > Date.now())
+      ).length,
+      impressions: rows.reduce((s, r) => s + Number(r.impressions_count || 0), 0),
+      completions: rows.reduce((s, r) => s + Number(r.completions_count || 0), 0),
+      skips: rows.reduce((s, r) => s + Number(r.skips_count || 0), 0),
+      clicks: rows.reduce((s, r) => s + Number(r.clicks_count || 0), 0),
+    };
+    return res.json({ ads: rows, summary });
+  } catch (err) {
+    console.error('[admin/splash-ads/list]', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post(
+  '/splash-ads/upload-media',
+  express.raw({ type: '*/*', limit: '100mb' }),
+  async (req, res) => {
+    try {
+      const mimeType =
+        String(req.headers['x-file-mime'] || req.headers['content-type'] || '').trim() ||
+        'video/mp4';
+      const uploaded = await uploadMediaBufferToEdge(req.body, {
+        mimeType,
+        uploaderId: req.admin.id,
+      });
+      await writeAdminAudit({
+        admin: req.admin,
+        action: 'splash_ads.media_uploaded',
+        targetType: 'media_object',
+        targetId: uploaded.key,
+        after: { url: uploaded.url, bytes: uploaded.bytes, mime_type: uploaded.mime_type },
+        ip: getClientIp(req),
+      });
+      return res.status(201).json({ ok: true, ...uploaded });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message });
+    }
+  }
+);
+
+router.post('/splash-ads', async (req, res) => {
+  try {
+    await ensureSplashAdsSchema();
+    const spec = normalizeSplashPayload(req.body || {});
+    const { rows } = await pool.query(
+      `INSERT INTO splash_announcements (
+         title, subtitle, media_type,
+         video_url_desktop, video_url_mobile, image_url_desktop, image_url_mobile,
+         cta_label, cta_url,
+         autoplay_with_sound, allow_skip, skip_after_sec, auto_advance_on_end, show_prereg_after,
+         user_segment, target_age_groups, target_countries, target_devices,
+         frequency_cap, priority, status, starts_at, ends_at, created_by
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::text[],$17::text[],$18,$19,$20,$21,$22,$23,$24
+       )
+       RETURNING *`,
+      [
+        spec.title,
+        spec.subtitle,
+        spec.media_type,
+        spec.video_url_desktop,
+        spec.video_url_mobile,
+        spec.image_url_desktop,
+        spec.image_url_mobile,
+        spec.cta_label,
+        spec.cta_url,
+        spec.autoplay_with_sound,
+        spec.allow_skip,
+        spec.skip_after_sec,
+        spec.auto_advance_on_end,
+        spec.show_prereg_after,
+        spec.user_segment,
+        spec.target_age_groups,
+        spec.target_countries,
+        spec.target_devices,
+        spec.frequency_cap,
+        spec.priority,
+        spec.status,
+        spec.starts_at,
+        spec.ends_at,
+        req.admin.id,
+      ]
+    );
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'splash_ads.created',
+      targetType: 'splash_announcement',
+      targetId: String(rows[0].id),
+      after: rows[0],
+      ip: getClientIp(req),
+    });
+    return res.status(201).json({ ad: rows[0] });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+router.put('/splash-ads/:id', async (req, res) => {
+  try {
+    await ensureSplashAdsSchema();
+    const id = Number(req.params.id);
+    const prevRes = await pool.query('SELECT * FROM splash_announcements WHERE id = $1 LIMIT 1', [id]);
+    const prev = prevRes.rows[0];
+    if (!prev) return res.status(404).json({ error: 'Anuncio principal no encontrado.' });
+
+    const spec = normalizeSplashPayload(req.body || {}, prev);
+    const { rows } = await pool.query(
+      `UPDATE splash_announcements SET
+         title = $2,
+         subtitle = $3,
+         media_type = $4,
+         video_url_desktop = $5,
+         video_url_mobile = $6,
+         image_url_desktop = $7,
+         image_url_mobile = $8,
+         cta_label = $9,
+         cta_url = $10,
+         autoplay_with_sound = $11,
+         allow_skip = $12,
+         skip_after_sec = $13,
+         auto_advance_on_end = $14,
+         show_prereg_after = $15,
+         user_segment = $16,
+         target_age_groups = $17::text[],
+         target_countries = $18::text[],
+         target_devices = $19,
+         frequency_cap = $20,
+         priority = $21,
+         status = $22,
+         starts_at = $23,
+         ends_at = $24,
+         updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [
+        id,
+        spec.title,
+        spec.subtitle,
+        spec.media_type,
+        spec.video_url_desktop,
+        spec.video_url_mobile,
+        spec.image_url_desktop,
+        spec.image_url_mobile,
+        spec.cta_label,
+        spec.cta_url,
+        spec.autoplay_with_sound,
+        spec.allow_skip,
+        spec.skip_after_sec,
+        spec.auto_advance_on_end,
+        spec.show_prereg_after,
+        spec.user_segment,
+        spec.target_age_groups,
+        spec.target_countries,
+        spec.target_devices,
+        spec.frequency_cap,
+        spec.priority,
+        spec.status,
+        spec.starts_at,
+        spec.ends_at,
+      ]
+    );
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'splash_ads.updated',
+      targetType: 'splash_announcement',
+      targetId: String(id),
+      before: prev,
+      after: rows[0],
+      ip: getClientIp(req),
+    });
+    return res.json({ ad: rows[0] });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+router.patch('/splash-ads/:id/toggle', async (req, res) => {
+  try {
+    await ensureSplashAdsSchema();
+    const id = Number(req.params.id);
+    const { rows } = await pool.query(
+      `UPDATE splash_announcements
+          SET status = CASE WHEN status = 'active' THEN 'paused' ELSE 'active' END,
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Anuncio principal no encontrado.' });
+    await writeAdminAudit({
+      admin: req.admin,
+      action: rows[0].status === 'active' ? 'splash_ads.enabled' : 'splash_ads.paused',
+      targetType: 'splash_announcement',
+      targetId: String(id),
+      after: { status: rows[0].status },
+      ip: getClientIp(req),
+    });
+    return res.json({ ad: rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/splash-ads/:id', async (req, res) => {
+  try {
+    await ensureSplashAdsSchema();
+    const id = Number(req.params.id);
+    const { rows } = await pool.query('DELETE FROM splash_announcements WHERE id = $1 RETURNING *', [id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Anuncio principal no encontrado.' });
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'splash_ads.deleted',
+      targetType: 'splash_announcement',
+      targetId: String(id),
+      before: rows[0],
+      ip: getClientIp(req),
+    });
+    return res.json({ ok: true });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

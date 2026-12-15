@@ -170,9 +170,16 @@ function buildPreregUsernameSlug(fullName) {
 router.get('/launch-config', async (_req, res) => {
   await ensurePreregSchema();
   const cfg = getSetting('launch_prereg_config') || {};
+  const fallbackDesktop = 'https://media.credoapp.tech/credo-media/files/2026/12/5c7f77f1934b743076bff0fc94908188.mp4';
+  const fallbackMobile = 'https://media.credoapp.tech/credo-media/files/2026/12/bd79b9f7d8fcfbeea669dd2ce963b5bd.mp4';
+  const mobileUrl = String(cfg.video_url_mobile || cfg.video_url || fallbackMobile).trim();
+  const desktopUrl = String(cfg.video_url_desktop || fallbackDesktop).trim();
   return res.status(200).json({
     enabled: cfg.enabled !== false,
-    video_url: String(cfg.video_url || '').trim(),
+    video_url: mobileUrl,
+    video_url_desktop: desktopUrl,
+    video_url_mobile: mobileUrl,
+    autoplay_with_sound: cfg.autoplay_with_sound !== false,
     skip_after_sec: Number(cfg.skip_after_sec || 0),
     headline: String(cfg.headline || 'Bienvenido a Credo').trim() || 'Bienvenido a Credo',
     subtitle:

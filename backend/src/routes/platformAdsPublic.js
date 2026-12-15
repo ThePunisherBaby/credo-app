@@ -2,6 +2,7 @@ const express = require('express');
 const { pool } = require('../db/pool');
 const { optionalAuth, requireAuth } = require('../middleware/auth');
 const { getSetting, getClientIp } = require('../services/systemState');
+const { ensureSplashAdsSchema, matchesSplashAudience } = require('../services/splashAds');
 
 const router = express.Router();
 
@@ -137,6 +138,85 @@ router.post('/reports', requireAuth, async (req, res) => {
       [req.user.id, target_type, Number(target_id), cleanReason]
     );
     return res.status(201).json({ ok: true, report_id: rows[0].id });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/v1/platform-ads/splash/active — Bank/Spotify-style main takeover announcements
+router.get('/splash/active', optionalAuth, async (req, res) => {
+  try {
+    await ensureSplashAdsSchema();
+    const country = String(req.user?.country_code || req.headers['cf-ipcountry'] || 'DO')
+      .trim()
+      .toUpperCase()
+      .slice(0, 4);
+    const ua = String(req.headers['user-agent'] || '');
+    const reqDev = String(req.query?.device || '').trim().toLowerCase();
+    const device =
+      reqDev === 'desktop' || reqDev === 'mobile'
+        ? reqDev
+        : /Android|iPhone|iPad|Mobile|CredoAndroid/i.test(ua)
+          ? 'mobile'
+          : 'desktop';
+
+    const { rows } = await pool.query(
+      `SELECT id, slug, title, subtitle, media_type,
+              video_url_desktop, video_url_mobile,
+              image_url_desktop, image_url_mobile,
+              cta_label, cta_url,
+              autoplay_with_sound, allow_skip, skip_after_sec,
+              auto_advance_on_end, show_prereg_after,
+              user_segment, target_age_groups, target_countries,
+              target_devices, frequency_cap, priority, status, starts_at, ends_at
+         FROM splash_announcements
+        WHERE status = 'active'
+          AND (starts_at IS NULL OR starts_at <= NOW())
+          AND (ends_at IS NULL OR ends_at > NOW())
+        ORDER BY priority DESC, id DESC
+        LIMIT 20`
+    );
+
+    const eligible = rows.filter((ad) =>
+      matchesSplashAudience(ad, {
+        user: req.user || null,
+        country,
+        device,
+      })
+    );
+    const preregCfg = getSetting('launch_prereg_config') || {};
+    return res.json({
+      ads: eligible,
+      prereg_enabled: preregCfg.enabled !== false,
+      headline: String(preregCfg.headline || 'Bienvenido a Credo').trim() || 'Bienvenido a Credo',
+      subtitle:
+        String(preregCfg.subtitle || 'Tu espacio de fe, oración, radio en vivo y comunidad.').trim() ||
+        'Tu espacio de fe, oración, radio en vivo y comunidad.',
+    });
+  } catch (err) {
+    console.error('[platform-ads/splash/active]', err);
+    return res.status(500).json({ ads: [], prereg_enabled: true });
+  }
+});
+
+// POST /api/v1/platform-ads/splash/:id/event — Telemetry for impressions, completions, skips & CTA clicks
+router.post('/splash/:id/event', optionalAuth, async (req, res) => {
+  try {
+    await ensureSplashAdsSchema();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid splash announcement id' });
+    }
+    const rawType = String(req.body?.event_type || 'impression').trim().toLowerCase();
+    const colMap = {
+      impression: 'impressions_count',
+      complete: 'completions_count',
+      skip: 'skips_count',
+      click: 'clicks_count',
+    };
+    const col = colMap[rawType] || 'impressions_count';
+    await pool.query(`UPDATE splash_announcements SET ${col} = ${col} + 1 WHERE id = $1`, [id]);
+    return res.status(202).json({ ok: true });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

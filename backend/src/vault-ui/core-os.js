@@ -37,6 +37,7 @@ const ROUTE_TITLES = {
   '/diosesmiguia/security': 'Seguridad 360°',
   '/diosesmiguia/system-health': 'Salud del Servidor',
   '/diosesmiguia/ad-approvals': 'Aprobación de Publicidad',
+  '/diosesmiguia/splash-ads': 'Anuncios Principales',
   '/diosesmiguia/ads': 'Publicidad Web / App',
   '/diosesmiguia/users': 'Usuarios God Mode',
   '/diosesmiguia/content': 'Contenido & Media',
@@ -73,6 +74,35 @@ const ENFORCEMENT_LABELS = {
   non_premium: 'Todos excepto Pro / Enterprise',
   free_only: 'Solo Usuarios Free',
 };
+
+const SPLASH_SEGMENTS = {
+  all: 'Todos los usuarios (Invitados y Registrados)',
+  guests: 'Solo Invitados / Visitantes nuevos',
+  authenticated: 'Solo Usuarios con sesión iniciada',
+  prereg_basic: 'Solo Pre-registro fácil',
+  free: 'Solo Usuarios Free (sin plan Credo One)',
+  credo_one: 'Solo Suscriptores Credo One / Empresas',
+  clergy: 'Solo Clero y Religiosos',
+  lay: 'Solo Fieles Laicos',
+};
+
+const SPLASH_FREQUENCIES = {
+  every_visit: 'Cada vez que abre la app / web',
+  once_per_session: 'Una vez por sesión',
+  once_per_day: 'Una vez cada 24 horas',
+  once_per_week: 'Una vez cada 7 días',
+  once_ever: 'Solo una vez por dispositivo',
+};
+
+const SPLASH_AGE_GROUPS = [
+  ['13_17', 'Adolescentes (13–17)'],
+  ['18_25', 'Jóvenes (18–25)'],
+  ['26_35', 'Jóvenes Adultos (26–35)'],
+  ['36_49', 'Adultos (36–49)'],
+  ['50_64', 'Adultos Mayores (50–64)'],
+  ['65_plus', 'Envejecientes (65+)'],
+  ['unknown', 'Sin edad registrada'],
+];
 
 const $ = (id) => document.getElementById(id);
 
@@ -622,6 +652,9 @@ async function renderCurrentView() {
         break;
       case '/diosesmiguia/ad-approvals':
         await renderAdApprovalsView(vp);
+        break;
+      case '/diosesmiguia/splash-ads':
+        await renderSplashAdsView(vp);
         break;
       case '/diosesmiguia/ads':
         await renderAdsView(vp);
@@ -1853,6 +1886,434 @@ async function renderAdsView(vp) {
         await api(`/ads/${b.dataset.deleteAd}`, { method: 'DELETE' });
         toast('Anuncio eliminado', 'ok');
         renderAdsView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    })
+  );
+}
+
+/* ==================== MODULE 2C: MAIN SPLASH TAKEOVER ANNOUNCEMENTS ==================== */
+
+function toLocalDateTimeInput(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fmtRemainingTime(endsAt) {
+  if (!endsAt) return 'Sin expiración';
+  const ms = new Date(endsAt).getTime() - Date.now();
+  if (Number.isNaN(ms)) return '—';
+  if (ms <= 0) return 'Expirado';
+  const days = Math.ceil(ms / 86400000);
+  if (days >= 30) {
+    const months = Math.floor(days / 30);
+    const remDays = days % 30;
+    return remDays > 0 ? `${months}m ${remDays}d restantes` : `${months} meses restantes`;
+  }
+  return `${days} días restantes`;
+}
+
+function openSplashAdEditorModal(ad = null, onSaved) {
+  const isEdit = Boolean(ad?.id);
+  const defaultStart = ad?.starts_at ? new Date(ad.starts_at) : new Date();
+  const defaultEnd = ad?.ends_at
+    ? new Date(ad.ends_at)
+    : (() => {
+        const d = new Date(defaultStart);
+        d.setMonth(d.getMonth() + 5);
+        return d;
+      })();
+  const selectedAges = new Set(Array.isArray(ad?.target_age_groups) ? ad.target_age_groups : []);
+
+  openModal(
+    isEdit ? `Editar Anuncio Principal #${ad.id}` : 'Nuevo Anuncio Principal (Takeover al Abrir)',
+    `
+    <form id="splashAdForm" class="core-form">
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Título del Anuncio *</label>
+          <input name="title" required value="${esc(ad?.title || '')}" placeholder="Ej. Bienvenida Oficial Credo" />
+        </div>
+        <div class="core-field">
+          <label>Tipo de Pantalla</label>
+          <select name="media_type">
+            <option value="video" ${(ad?.media_type || 'video') === 'video' ? 'selected' : ''}>Video Fullscreen (PC + Móvil)</option>
+            <option value="image" ${ad?.media_type === 'image' ? 'selected' : ''}>Imagen / Afiche Fullscreen</option>
+            <option value="card" ${ad?.media_type === 'card' ? 'selected' : ''}>Tarjeta Editorial de Marca</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="core-field">
+        <label>Subtítulo / Mensaje</label>
+        <textarea name="subtitle" rows="2" placeholder="Mensaje breve que acompaña el lanzamiento…">${esc(ad?.subtitle || '')}</textarea>
+      </div>
+
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Video Horizontal PC (16:9 URL)</label>
+          <div style="display:flex;gap:6px">
+            <input name="video_url_desktop" id="spVidDesktop" value="${esc(ad?.video_url_desktop || '')}" placeholder="https://media.credoapp.tech/…" style="flex:1" />
+            <button type="button" class="action-pill action-pill--primary" id="spUploadVidDesktop">Subir MP4 PC</button>
+            <input type="file" id="spFileVidDesktop" accept="video/mp4,video/webm,video/quicktime" hidden />
+          </div>
+        </div>
+        <div class="core-field">
+          <label>Video Vertical Móvil (9:16 URL)</label>
+          <div style="display:flex;gap:6px">
+            <input name="video_url_mobile" id="spVidMobile" value="${esc(ad?.video_url_mobile || '')}" placeholder="https://media.credoapp.tech/…" style="flex:1" />
+            <button type="button" class="action-pill action-pill--primary" id="spUploadVidMobile">Subir MP4 Móvil</button>
+            <input type="file" id="spFileVidMobile" accept="video/mp4,video/webm,video/quicktime" hidden />
+          </div>
+        </div>
+      </div>
+
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Imagen PC (opcional si es tipo Imagen)</label>
+          <div style="display:flex;gap:6px">
+            <input name="image_url_desktop" id="spImgDesktop" value="${esc(ad?.image_url_desktop || '')}" placeholder="https://media.credoapp.tech/…" style="flex:1" />
+            <button type="button" class="action-pill" id="spUploadImgDesktop">Subir</button>
+            <input type="file" id="spFileImgDesktop" accept="image/*" hidden />
+          </div>
+        </div>
+        <div class="core-field">
+          <label>Imagen Móvil (opcional si es tipo Imagen)</label>
+          <div style="display:flex;gap:6px">
+            <input name="image_url_mobile" id="spImgMobile" value="${esc(ad?.image_url_mobile || '')}" placeholder="https://media.credoapp.tech/…" style="flex:1" />
+            <button type="button" class="action-pill" id="spUploadImgMobile">Subir</button>
+            <input type="file" id="spFileImgMobile" accept="image/*" hidden />
+          </div>
+        </div>
+      </div>
+
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Grupo de Usuarios (Segmento) *</label>
+          <select name="user_segment">
+            ${Object.entries(SPLASH_SEGMENTS)
+              .map(([k, v]) => `<option value="${k}" ${(ad?.user_segment || 'all') === k ? 'selected' : ''}>${esc(v)}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="core-field">
+          <label>Frecuencia de Aparición *</label>
+          <select name="frequency_cap">
+            ${Object.entries(SPLASH_FREQUENCIES)
+              .map(([k, v]) => `<option value="${k}" ${(ad?.frequency_cap || 'once_per_session') === k ? 'selected' : ''}>${esc(v)}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="core-field">
+          <label>Dispositivos</label>
+          <select name="target_devices">
+            <option value="all" ${(ad?.target_devices || 'all') === 'all' ? 'selected' : ''}>PC y Móvil (Automático)</option>
+            <option value="desktop" ${ad?.target_devices === 'desktop' ? 'selected' : ''}>Solo PC / Web Desktop</option>
+            <option value="mobile" ${ad?.target_devices === 'mobile' ? 'selected' : ''}>Solo Móvil / App</option>
+          </select>
+        </div>
+        <div class="core-field">
+          <label>Países (ISO separados por coma, vacío = Todos)</label>
+          <input name="target_countries" value="${esc(Array.isArray(ad?.target_countries) ? ad.target_countries.join(', ') : '')}" placeholder="DO, US, ES" class="mono" />
+        </div>
+      </div>
+
+      <div class="core-field">
+        <label>Rangos de Edad Objetivo (sin marcar = todas las edades)</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${SPLASH_AGE_GROUPS.map(
+            ([code, lbl]) => `
+            <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1px solid var(--c-border);font-size:12px;cursor:pointer">
+              <input type="checkbox" name="target_age_groups" value="${code}" ${selectedAges.has(code) ? 'checked' : ''} />
+              <span>${esc(lbl)}</span>
+            </label>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Inicio de Vigencia</label>
+          <input name="starts_at" id="spStartsAt" type="datetime-local" value="${esc(toLocalDateTimeInput(defaultStart.toISOString()))}" class="mono" />
+        </div>
+        <div class="core-field">
+          <label>Fin de Vigencia (Duración)</label>
+          <input name="ends_at" id="spEndsAt" type="datetime-local" value="${esc(toLocalDateTimeInput(defaultEnd.toISOString()))}" class="mono" />
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+            <button type="button" class="action-pill" data-sp-dur-days="1">+24h</button>
+            <button type="button" class="action-pill" data-sp-dur-days="7">+7 días</button>
+            <button type="button" class="action-pill" data-sp-dur-months="1">+1 mes</button>
+            <button type="button" class="action-pill" data-sp-dur-months="3">+3 meses</button>
+            <button type="button" class="action-pill action-pill--gold" data-sp-dur-months="5">+5 meses</button>
+            <button type="button" class="action-pill" data-sp-dur-months="12">+1 año</button>
+          </div>
+        </div>
+        <div class="core-field">
+          <label>Prioridad (1–1000)</label>
+          <input name="priority" type="number" min="1" max="1000" value="${esc(ad?.priority ?? 100)}" class="mono" />
+        </div>
+        <div class="core-field">
+          <label>Segundos antes de poder Saltar (0 = inmediato)</label>
+          <input name="skip_after_sec" type="number" min="0" max="60" value="${esc(ad?.skip_after_sec ?? 0)}" class="mono" />
+        </div>
+      </div>
+
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Botón CTA Opcional (Texto)</label>
+          <input name="cta_label" value="${esc(ad?.cta_label || '')}" placeholder="Ej. Ver Beneficios Credo One" />
+        </div>
+        <div class="core-field">
+          <label>URL / Ruta del CTA (ej. /#/credo-one o https://…)</label>
+          <input name="cta_url" value="${esc(ad?.cta_url || '')}" placeholder="https://credoapp.tech/#/credo-one" />
+        </div>
+      </div>
+
+      <div style="display:flex;gap:14px;flex-wrap:wrap;padding:6px 0">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px">
+          <input type="checkbox" name="autoplay_with_sound" ${(ad ? ad.autoplay_with_sound !== false : true) ? 'checked' : ''} />
+          <span>Audio activado por defecto</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px">
+          <input type="checkbox" name="allow_skip" ${(ad ? ad.allow_skip !== false : true) ? 'checked' : ''} />
+          <span>Permitir botón Saltar</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px">
+          <input type="checkbox" name="auto_advance_on_end" ${(ad ? ad.auto_advance_on_end !== false : true) ? 'checked' : ''} />
+          <span>Avanzar automáticamente al terminar el video</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px">
+          <input type="checkbox" name="show_prereg_after" ${(ad ? ad.show_prereg_after !== false : true) ? 'checked' : ''} />
+          <span>Mostrar Pre-registro fácil al cerrar (sin sesión)</span>
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px">
+          <input type="checkbox" name="is_active_flag" ${(ad ? ad.status === 'active' : true) ? 'checked' : ''} />
+          <span>Activo inmediatamente</span>
+        </label>
+      </div>
+
+      <div class="core-actions-row" style="justify-content:flex-end">
+        <button type="submit" class="btn-primary">${isEdit ? 'Guardar Cambios' : 'Publicar Anuncio Principal'}</button>
+      </div>
+    </form>
+  `,
+    (body) => {
+      const bindUpload = (btnId, fileId, inputId) => {
+        const btn = body.querySelector(`#${btnId}`);
+        const fileEl = body.querySelector(`#${fileId}`);
+        const targetEl = body.querySelector(`#${inputId}`);
+        btn?.addEventListener('click', () => fileEl?.click());
+        fileEl?.addEventListener('change', async () => {
+          const f = fileEl.files?.[0];
+          fileEl.value = '';
+          if (!f) return;
+          const prevLabel = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = 'Subiendo…';
+          try {
+            const res = await fetch('/api/admin/splash-ads/upload-media', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': f.type || 'video/mp4',
+                'X-File-Mime': f.type || 'video/mp4',
+              },
+              body: f,
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Error subiendo archivo');
+            if (targetEl) targetEl.value = data.url;
+            toast('Archivo subido al Edge CDN de Credo', 'ok');
+          } catch (err) {
+            toast(err.message, 'err');
+          } finally {
+            btn.disabled = false;
+            btn.textContent = prevLabel;
+          }
+        });
+      };
+
+      bindUpload('spUploadVidDesktop', 'spFileVidDesktop', 'spVidDesktop');
+      bindUpload('spUploadVidMobile', 'spFileVidMobile', 'spVidMobile');
+      bindUpload('spUploadImgDesktop', 'spFileImgDesktop', 'spImgDesktop');
+      bindUpload('spUploadImgMobile', 'spFileImgMobile', 'spImgMobile');
+
+      const applyDur = ({ days = 0, months = 0 }) => {
+        const startRaw = body.querySelector('#spStartsAt')?.value;
+        const base = startRaw ? new Date(startRaw) : new Date();
+        const end = new Date(Number.isNaN(base.getTime()) ? Date.now() : base.getTime());
+        if (months > 0) end.setMonth(end.getMonth() + months);
+        if (days > 0) end.setDate(end.getDate() + days);
+        const endInput = body.querySelector('#spEndsAt');
+        if (endInput) endInput.value = toLocalDateTimeInput(end.toISOString());
+      };
+
+      body.querySelectorAll('[data-sp-dur-days]').forEach((b) =>
+        b.addEventListener('click', () => applyDur({ days: Number(b.dataset.spDurDays) }))
+      );
+      body.querySelectorAll('[data-sp-dur-months]').forEach((b) =>
+        b.addEventListener('click', () => applyDur({ months: Number(b.dataset.spDurMonths) }))
+      );
+
+      body.querySelector('#splashAdForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const fd = new FormData(form);
+        const payload = {
+          title: String(fd.get('title') || '').trim(),
+          subtitle: String(fd.get('subtitle') || '').trim(),
+          media_type: String(fd.get('media_type') || 'video'),
+          video_url_desktop: String(fd.get('video_url_desktop') || '').trim(),
+          video_url_mobile: String(fd.get('video_url_mobile') || '').trim(),
+          image_url_desktop: String(fd.get('image_url_desktop') || '').trim(),
+          image_url_mobile: String(fd.get('image_url_mobile') || '').trim(),
+          user_segment: String(fd.get('user_segment') || 'all'),
+          frequency_cap: String(fd.get('frequency_cap') || 'once_per_session'),
+          target_devices: String(fd.get('target_devices') || 'all'),
+          target_countries: String(fd.get('target_countries') || '')
+            .split(',')
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean),
+          target_age_groups: fd.getAll('target_age_groups').map(String),
+          starts_at: fd.get('starts_at') ? new Date(String(fd.get('starts_at'))).toISOString() : null,
+          ends_at: fd.get('ends_at') ? new Date(String(fd.get('ends_at'))).toISOString() : null,
+          priority: Number(fd.get('priority') || 100),
+          skip_after_sec: Number(fd.get('skip_after_sec') || 0),
+          cta_label: String(fd.get('cta_label') || '').trim(),
+          cta_url: String(fd.get('cta_url') || '').trim(),
+          autoplay_with_sound: form.querySelector('[name="autoplay_with_sound"]')?.checked ?? true,
+          allow_skip: form.querySelector('[name="allow_skip"]')?.checked ?? true,
+          auto_advance_on_end: form.querySelector('[name="auto_advance_on_end"]')?.checked ?? true,
+          show_prereg_after: form.querySelector('[name="show_prereg_after"]')?.checked ?? true,
+          status: form.querySelector('[name="is_active_flag"]')?.checked ? 'active' : 'paused',
+        };
+        try {
+          if (isEdit) await api(`/splash-ads/${ad.id}`, { method: 'PUT', body: payload });
+          else await api('/splash-ads', { method: 'POST', body: payload });
+          closeModal();
+          toast(isEdit ? 'Anuncio principal actualizado' : 'Anuncio principal creado', 'ok');
+          if (onSaved) onSaved();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+    }
+  );
+}
+
+async function renderSplashAdsView(vp) {
+  const data = await api('/splash-ads');
+  const ads = data.ads || [];
+  const s = data.summary || { total: 0, active: 0, impressions: 0, completions: 0, skips: 0, clicks: 0 };
+
+  vp.innerHTML = `
+    <div class="core-page-head">
+      <div>
+        <h2>Anuncios Principales (Takeover al Abrir App / Web)</h2>
+        <p>Pantalla principal estilo app bancaria o Spotify al abrir Credo: asigna video horizontal (PC) y vertical (Móvil), audio, grupos de usuarios, rangos de edad, frecuencia y meses de vigencia.</p>
+      </div>
+      <div class="core-actions-row">
+        <button type="button" class="btn-gold" id="newSplashAdBtn">+ Nuevo Anuncio Principal</button>
+      </div>
+    </div>
+
+    <div class="core-kpi-grid">
+      <div class="core-kpi"><div class="core-kpi-lbl"><span>Campañas Activas</span><i class="led led--green"></i></div><div class="core-kpi-val mono">${fmtNum(s.active)} / ${fmtNum(s.total)}</div></div>
+      <div class="core-kpi"><div class="core-kpi-lbl"><span>Aperturas / Impresiones</span></div><div class="core-kpi-val mono">${fmtNum(s.impressions)}</div></div>
+      <div class="core-kpi"><div class="core-kpi-lbl"><span>Vistos Completos</span></div><div class="core-kpi-val mono">${fmtNum(s.completions)}</div></div>
+      <div class="core-kpi"><div class="core-kpi-lbl"><span>Saltos / Clics CTA</span></div><div class="core-kpi-val mono">${fmtNum(s.skips)} / ${fmtNum(s.clicks)}</div></div>
+    </div>
+
+    <div class="core-panel">
+      <div class="core-table-wrap">
+        <table class="core-table">
+          <thead>
+            <tr>
+              <th>Campaña Principal</th><th>Medios &amp; Audio</th><th>Audiencia &amp; Frecuencia</th><th>Vigencia</th><th>Métricas</th><th>Activo</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              ads.length
+                ? ads
+                    .map((a) => {
+                      const ages = Array.isArray(a.target_age_groups) && a.target_age_groups.length
+                        ? a.target_age_groups.join(', ')
+                        : 'Todas las edades';
+                      return `
+                <tr>
+                  <th scope="row">
+                    <div><strong>${esc(a.title)}</strong> <span class="mono" style="font-size:11px;color:var(--c-muted)">P${a.priority}</span></div>
+                    <div style="font-size:11.5px;color:var(--c-muted);font-weight:400">${esc((a.subtitle || '').slice(0, 85))}</div>
+                  </th>
+                  <td data-label="Medios">
+                    <div style="display:flex;gap:4px;flex-wrap:wrap">
+                      <span class="led-badge">${esc((a.media_type || 'video').toUpperCase())}</span>
+                      ${a.video_url_desktop ? '<span class="led-badge led-badge--green">PC 16:9</span>' : ''}
+                      ${a.video_url_mobile ? '<span class="led-badge led-badge--green">Móvil 9:16</span>' : ''}
+                      ${a.autoplay_with_sound ? '<span class="led-badge led-badge--gold">Audio ON</span>' : '<span class="led-badge">Muted</span>'}
+                    </div>
+                  </td>
+                  <td data-label="Audiencia">
+                    <div>${esc(SPLASH_SEGMENTS[a.user_segment] || a.user_segment)}</div>
+                    <div class="mono" style="font-size:11px;color:var(--c-muted)">${esc(ages)} · ${esc(SPLASH_FREQUENCIES[a.frequency_cap] || a.frequency_cap)}</div>
+                  </td>
+                  <td data-label="Vigencia">
+                    <div class="mono" style="font-size:11.5px">${esc(fmtRemainingTime(a.ends_at))}</div>
+                    <div class="mono" style="font-size:10.5px;color:var(--c-muted)">Hasta ${a.ends_at ? esc(fmtDate(a.ends_at)) : 'Indefinido'}</div>
+                  </td>
+                  <td data-label="Métricas" class="mono">
+                    ${fmtNum(a.impressions_count)} imp · ${fmtNum(a.completions_count)} fin (${esc(a.completion_rate || 0)}%)
+                  </td>
+                  <td data-label="Activo">
+                    <button type="button" class="tactical-toggle tactical-toggle--ok" role="switch" aria-checked="${a.status === 'active' ? 'true' : 'false'}" data-toggle-splash="${a.id}" title="Activar / Pausar"></button>
+                  </td>
+                  <td data-label="Acciones">
+                    <div class="core-table-actions">
+                      <button type="button" class="action-pill action-pill--primary" data-edit-splash="${a.id}">Editar</button>
+                      <button type="button" class="action-pill action-pill--danger" data-del-splash="${a.id}">Eliminar</button>
+                    </div>
+                  </td>
+                </tr>`;
+                    })
+                    .join('')
+                : `<tr><td colspan="7" style="text-align:center;color:var(--c-muted);padding:24px">No hay anuncios principales configurados. Pulsa "+ Nuevo Anuncio Principal".</td></tr>`
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  $('newSplashAdBtn')?.addEventListener('click', () => openSplashAdEditorModal(null, () => renderSplashAdsView(vp)));
+  vp.querySelectorAll('[data-edit-splash]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const ad = ads.find((x) => x.id === Number(b.dataset.editSplash));
+      if (ad) openSplashAdEditorModal(ad, () => renderSplashAdsView(vp));
+    })
+  );
+  vp.querySelectorAll('[data-toggle-splash]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        await api(`/splash-ads/${b.dataset.toggleSplash}/toggle`, { method: 'PATCH' });
+        toast('Estado actualizado', 'ok');
+        renderSplashAdsView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    })
+  );
+  vp.querySelectorAll('[data-del-splash]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!confirm('¿Eliminar permanentemente este anuncio principal?')) return;
+      try {
+        await api(`/splash-ads/${b.dataset.delSplash}`, { method: 'DELETE' });
+        toast('Anuncio principal eliminado', 'ok');
+        renderSplashAdsView(vp);
       } catch (err) {
         toast(err.message, 'err');
       }

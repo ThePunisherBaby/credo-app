@@ -23,6 +23,9 @@ const DEFAULT_SETTINGS = {
   launch_prereg_config: {
     enabled: true,
     video_url: 'https://media.credoapp.tech/credo-media/files/2026/12/bd79b9f7d8fcfbeea669dd2ce963b5bd.mp4',
+    video_url_desktop: 'https://media.credoapp.tech/credo-media/files/2026/12/5c7f77f1934b743076bff0fc94908188.mp4',
+    video_url_mobile: 'https://media.credoapp.tech/credo-media/files/2026/12/bd79b9f7d8fcfbeea669dd2ce963b5bd.mp4',
+    autoplay_with_sound: true,
     skip_after_sec: 0,
     headline: 'Bienvenido a Credo',
     subtitle: 'Tu espacio de fe, oración, radio en vivo y comunidad.',
