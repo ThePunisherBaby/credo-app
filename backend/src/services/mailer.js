@@ -212,10 +212,25 @@ function wrapEmailShell({
 }
 
 /**
+ * Builds an RFC 822 raw MIME buffer matching the sent email for IMAP Sent sync.
+ */
+function buildRawMime(mailOptions) {
+  const MailComposer = require('nodemailer/lib/mail-composer');
+  return new Promise((resolve, reject) => {
+    const composer = new MailComposer(mailOptions);
+    composer.compile().build((err, message) => {
+      if (err) return reject(err);
+      return resolve(message);
+    });
+  });
+}
+
+/**
  * Sends any email through Credo SMTP while enforcing the permanent master HTML template by default.
  */
 async function sendMail({
   to,
+  cc = '',
   subject,
   html = '',
   text = '',
@@ -227,6 +242,9 @@ async function sendMail({
   ctaUrl = '',
   ctaLabel = '',
   securityNote = '',
+  inReplyTo = '',
+  references = '',
+  returnRawMime = false,
   rawHtml = false,
 }) {
   const { transporter, cfg } = getTransporter();
@@ -250,18 +268,30 @@ async function sendMail({
     });
   }
 
-  const info = await transporter.sendMail({
+  const mailOptions = {
     from: `"${cfg.fromName.replace(/"/g, '')}" <${cfg.fromEmail}>`,
     to: cleanTo,
     replyTo: cfg.fromEmail,
     subject: cleanSubject,
     html: finalHtml,
     text,
-  });
+  };
+  if (String(cc || '').trim()) mailOptions.cc = String(cc).trim();
+  if (String(inReplyTo || '').trim()) mailOptions.inReplyTo = String(inReplyTo).trim();
+  if (String(references || '').trim()) mailOptions.references = String(references).trim();
+
+  let rawMime = null;
+  if (returnRawMime) {
+    rawMime = await buildRawMime(mailOptions).catch(() => null);
+  }
+
+  const info = await transporter.sendMail(mailOptions);
   return {
     ok: true,
     messageId: info.messageId || '',
     from: cfg.fromEmail,
+    html: finalHtml,
+    ...(returnRawMime ? { rawMime } : {}),
   };
 }
 
@@ -402,6 +432,7 @@ module.exports = {
   getSmtpConfig,
   isSmtpConfigured,
   verifySmtpConnection,
+  buildRawMime,
   sendMail,
   wrapEmailShell,
   maskEmail,

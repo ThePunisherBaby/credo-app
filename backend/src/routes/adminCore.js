@@ -3474,6 +3474,215 @@ router.post('/smtp/test', async (req, res) => {
   }
 });
 
+// ============================================================================
+// INSTITUTIONAL WEBMAIL CLIENT (sends@credoapp.tech · IMAP + Eternal HTML Design)
+// ============================================================================
+function parseCommaEmailList(raw) {
+  const parts = String(raw || '')
+    .split(/[,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const valid = parts.filter((e) => emailRe.test(e));
+  return { valid, invalidCount: parts.length - valid.length };
+}
+
+function buildAnnouncementLeadHtml(message) {
+  const esc = (s) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  const paragraphs = String(message || '')
+    .split(/\r?\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return '<p style="margin:0;"></p>';
+  return paragraphs
+    .map(
+      (p, idx) =>
+        `<p style="margin:${idx === 0 ? '0' : '14px 0 0 0'};">${esc(p).replace(/\r?\n/g, '<br />')}</p>`
+    )
+    .join('');
+}
+
+router.get('/mail/folders', async (_req, res) => {
+  try {
+    const mailClient = require('../services/mailClient');
+    const data = await mailClient.listFolders();
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'No se pudieron consultar las carpetas del buzón.' });
+  }
+});
+
+router.get('/mail/messages', async (req, res) => {
+  try {
+    const mailClient = require('../services/mailClient');
+    const data = await mailClient.listMessages({
+      folder: req.query.folder || 'inbox',
+      page: req.query.page || 1,
+      limit: req.query.limit || 30,
+      search: req.query.q || '',
+    });
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'No se pudieron cargar los mensajes.' });
+  }
+});
+
+router.get('/mail/messages/:uid', async (req, res) => {
+  try {
+    const mailClient = require('../services/mailClient');
+    const msg = await mailClient.getMessage({
+      folder: req.query.folder || 'inbox',
+      uid: req.params.uid,
+    });
+    return res.json({ message: msg });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'No se pudo leer el correo.' });
+  }
+});
+
+router.patch('/mail/messages/:uid/flags', async (req, res) => {
+  try {
+    const mailClient = require('../services/mailClient');
+    const out = await mailClient.setMessageFlags({
+      folder: req.body?.folder || req.query.folder || 'inbox',
+      uid: req.params.uid,
+      seen: typeof req.body?.seen === 'boolean' ? req.body.seen : undefined,
+      flagged: typeof req.body?.flagged === 'boolean' ? req.body.flagged : undefined,
+    });
+    return res.json(out);
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'No se pudo actualizar el estado del correo.' });
+  }
+});
+
+router.delete('/mail/messages/:uid', async (req, res) => {
+  try {
+    const mailClient = require('../services/mailClient');
+    const folder = String(req.query.folder || 'inbox');
+    const permanent = String(req.query.permanent || '').toLowerCase() === 'true' || req.query.permanent === '1';
+    const out = await mailClient.deleteMessage({
+      folder,
+      uid: req.params.uid,
+      permanent,
+    });
+    await writeAdminAudit({
+      admin: req.admin,
+      action: out.action === 'deleted_permanently' ? 'mail.deleted_permanent' : 'mail.moved_trash',
+      targetType: 'email_uid',
+      targetId: `${folder}:${req.params.uid}`,
+      ip: getClientIp(req),
+    });
+    return res.json(out);
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'No se pudo eliminar el correo.' });
+  }
+});
+
+router.post('/mail/preview', (req, res) => {
+  try {
+    const mailer = require('../services/mailer');
+    const b = req.body || {};
+    const subject = String(b.subject || 'Comunicado de Credo').trim();
+    const eyebrow = String(b.eyebrow || 'Comunicado Oficial').trim().slice(0, 50);
+    const title = String(b.title || subject || 'Credo').trim().slice(0, 140);
+    const message = String(b.message || '').trim();
+    const ctaUrl = String(b.cta_url || '').trim();
+    const ctaLabel = String(b.cta_label || '').trim().slice(0, 50);
+    const securityNote = String(b.security_note || '').trim().slice(0, 400);
+
+    const html = mailer.wrapEmailShell({
+      preheader: subject,
+      eyebrow,
+      title,
+      leadHtml: buildAnnouncementLeadHtml(message || 'Vista previa de tu mensaje institucional.'),
+      ctaUrl: /^https?:\/\//i.test(ctaUrl) ? ctaUrl : '',
+      ctaLabel: /^https?:\/\//i.test(ctaUrl) ? ctaLabel : '',
+      securityNote,
+    });
+    return res.json({ ok: true, html });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'No se pudo generar la vista previa.' });
+  }
+});
+
+router.post('/mail/send', async (req, res) => {
+  try {
+    const mailer = require('../services/mailer');
+    const mailClient = require('../services/mailClient');
+    const b = req.body || {};
+    const { valid: toList, invalidCount: toInvalid } = parseCommaEmailList(b.to);
+    if (toList.length === 0 || toInvalid > 0) {
+      return res.status(400).json({ error: 'Ingresa al menos un correo destinatario válido (separados por coma si son varios).' });
+    }
+    const { valid: ccList, invalidCount: ccInvalid } = parseCommaEmailList(b.cc);
+    if (ccInvalid > 0) {
+      return res.status(400).json({ error: 'Alguna dirección en CC no tiene formato válido.' });
+    }
+
+    const cleanSubject = String(b.subject || '').trim().slice(0, 200);
+    const cleanMessage = String(b.message || '').trim();
+    if (!cleanSubject) return res.status(400).json({ error: 'El asunto es obligatorio.' });
+    if (!cleanMessage) return res.status(400).json({ error: 'El cuerpo del mensaje es obligatorio.' });
+
+    const eyebrow = String(b.eyebrow || 'Comunicado Oficial').trim().slice(0, 50);
+    const cleanTitle = String(b.title || cleanSubject).trim().slice(0, 140);
+    const ctaUrl = String(b.cta_url || '').trim();
+    const validCtaUrl = /^https?:\/\//i.test(ctaUrl) ? ctaUrl : '';
+    const ctaLabel = String(b.cta_label || '').trim().slice(0, 50);
+    const securityNote = String(b.security_note || '').trim().slice(0, 400);
+    const inReplyTo = String(b.in_reply_to || '').trim().slice(0, 240);
+    const references = String(b.references || '').trim().slice(0, 1000);
+
+    const html = mailer.wrapEmailShell({
+      preheader: cleanSubject,
+      eyebrow,
+      title: cleanTitle,
+      leadHtml: buildAnnouncementLeadHtml(cleanMessage),
+      ctaUrl: validCtaUrl,
+      ctaLabel: validCtaUrl ? ctaLabel : '',
+      securityNote,
+    });
+    const text = `${cleanTitle}\n\n${cleanMessage}${validCtaUrl ? `\n\n${ctaLabel || 'Abrir'}: ${validCtaUrl}` : ''}`;
+
+    const cleanTo = toList.join(', ');
+    const cleanCc = ccList.join(', ');
+    const sendRes = await mailer.sendMail({
+      to: cleanTo,
+      cc: cleanCc,
+      subject: cleanSubject,
+      html,
+      text,
+      inReplyTo,
+      references,
+      returnRawMime: true,
+    });
+
+    const savedToSent = await mailClient.appendToSent(sendRes.rawMime);
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'mail.sent',
+      targetType: 'email',
+      targetId: cleanTo.slice(0, 80),
+      after: { subject: cleanSubject, saved_to_sent: savedToSent },
+      ip: getClientIp(req),
+    });
+
+    return res.json({
+      ok: true,
+      messageId: sendRes.messageId,
+      from: sendRes.from,
+      saved_to_sent: savedToSent,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'No se pudo enviar el correo.' });
+  }
+});
+
 router.post('/whop/sync', async (req, res) => {
   try {
     const { bootstrapWhopAutomation, getWhopStatusSnapshot } = require('../services/whop');

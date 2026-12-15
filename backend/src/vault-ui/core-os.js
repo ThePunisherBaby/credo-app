@@ -44,6 +44,7 @@ const ROUTE_TITLES = {
   '/diosesmiguia/live': 'Transmisiones En Vivo',
   '/diosesmiguia/moderation': 'Moderación & Reportes',
   '/diosesmiguia/finance': 'Contabilidad & PayPal',
+  '/diosesmiguia/mail': 'Correo Institucional',
   '/diosesmiguia/broadcast': 'Broadcasts Push',
   '/diosesmiguia/settings': 'Kill Switches',
   '/diosesmiguia/audit': 'Audit Logs',
@@ -673,6 +674,9 @@ async function renderCurrentView() {
         break;
       case '/diosesmiguia/finance':
         await renderFinanceView(vp);
+        break;
+      case '/diosesmiguia/mail':
+        await renderMailView(vp);
         break;
       case '/diosesmiguia/broadcast':
         await renderBroadcastView(vp);
@@ -5087,6 +5091,438 @@ async function renderSettingsView(vp) {
       toast(err.message, 'err');
     }
   });
+}
+
+function formatMailDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) {
+    return d.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' });
+  }
+  return d.toLocaleDateString('es-DO', { day: '2-digit', month: 'short' });
+}
+
+function buildMailReaderSrcDoc(msg) {
+  if (msg.html && String(msg.html).trim()) {
+    return String(msg.html);
+  }
+  const safeText = esc(msg.text || '(Mensaje sin contenido)')
+    .replace(/\r?\n/g, '<br />');
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8" /></head><body style="margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.6;color:#0F172A;background:#FFFFFF;">${safeText}</body></html>`;
+}
+
+function openComposeMailModal(prefill = {}, onSent = null) {
+  const modalTitle = prefill.inReplyTo ? 'Responder correo (Diseño Credo)' : 'Redactar correo oficial (Diseño Credo)';
+  const html = `
+    <form id="composeMailForm" class="core-form" style="display:flex;flex-direction:column;gap:10px">
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Para (uno o varios separados por coma)</label>
+          <input name="to" required value="${esc(prefill.to || '')}" placeholder="destinatario@correo.com" />
+        </div>
+        <div class="core-field">
+          <label>CC (Opcional)</label>
+          <input name="cc" value="${esc(prefill.cc || '')}" placeholder="copia@correo.com" />
+        </div>
+      </div>
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Asunto</label>
+          <input name="subject" required value="${esc(prefill.subject || '')}" placeholder="Asunto del correo" />
+        </div>
+        <div class="core-field">
+          <label>Etiqueta / Categoría</label>
+          <select name="eyebrow">
+            ${['Comunicado Oficial', 'Respuesta', 'Atención Institucional', 'Aviso de Seguridad', 'Bienvenida']
+              .map((opt) => `<option value="${esc(opt)}" ${(prefill.eyebrow || 'Comunicado Oficial') === opt ? 'selected' : ''}>${esc(opt)}</option>`)
+              .join('')}
+          </select>
+        </div>
+      </div>
+      <div class="core-field">
+        <label>Encabezado dentro del diseño Credo (Opcional · usa el asunto si queda vacío)</label>
+        <input name="title" value="${esc(prefill.title || '')}" placeholder="Título visible dentro de la tarjeta HTML" />
+      </div>
+      <div class="core-field">
+        <label>Mensaje</label>
+        <textarea name="message" required rows="6" placeholder="Escribe tu mensaje aquí. Se enviará automáticamente envuelto en la plantilla HTML oficial de Credo...">${esc(prefill.message || '')}</textarea>
+      </div>
+      <div class="core-form-grid">
+        <div class="core-field">
+          <label>Botón CTA · Texto (Opcional)</label>
+          <input name="cta_label" value="${esc(prefill.ctaLabel || '')}" placeholder="Ej. Abrir Credo" />
+        </div>
+        <div class="core-field">
+          <label>Botón CTA · Enlace HTTPS (Opcional)</label>
+          <input name="cta_url" value="${esc(prefill.ctaUrl || '')}" placeholder="https://credoapp.tech" />
+        </div>
+      </div>
+      <div class="core-field">
+        <label>Nota institucional al pie (Opcional)</label>
+        <input name="security_note" value="${esc(prefill.securityNote || '')}" placeholder="Ej. Mensaje oficial enviado por el equipo de Credo." />
+      </div>
+
+      <div id="composePreviewWrap" hidden>
+        <div style="font-size:11.5px;font-weight:700;color:#93C5FD;margin-bottom:6px">Vista previa exacta con plantilla maestra Credo:</div>
+        <iframe id="composePreviewFrame" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" style="width:100%;height:380px;border:1px solid var(--c-border);border-radius:10px;background:#F1F5F9"></iframe>
+      </div>
+
+      <div class="core-actions-row" style="justify-content:flex-end;margin-top:4px">
+        <button type="button" class="btn-ghost" id="composePreviewBtn">Vista previa diseño Credo</button>
+        <button type="submit" class="btn-primary" id="composeSendBtn">Enviar con diseño Credo</button>
+      </div>
+    </form>
+  `;
+
+  openModal(modalTitle, html, (bodyEl) => {
+    const form = bodyEl.querySelector('#composeMailForm');
+    const prevBtn = bodyEl.querySelector('#composePreviewBtn');
+    const sendBtn = bodyEl.querySelector('#composeSendBtn');
+    const prevWrap = bodyEl.querySelector('#composePreviewWrap');
+    const prevFrame = bodyEl.querySelector('#composePreviewFrame');
+
+    const collectPayload = () => {
+      const fd = new FormData(form);
+      return {
+        to: String(fd.get('to') || '').trim(),
+        cc: String(fd.get('cc') || '').trim(),
+        subject: String(fd.get('subject') || '').trim(),
+        eyebrow: String(fd.get('eyebrow') || 'Comunicado Oficial').trim(),
+        title: String(fd.get('title') || '').trim(),
+        message: String(fd.get('message') || '').trim(),
+        cta_label: String(fd.get('cta_label') || '').trim(),
+        cta_url: String(fd.get('cta_url') || '').trim(),
+        security_note: String(fd.get('security_note') || '').trim(),
+        in_reply_to: prefill.inReplyTo || '',
+        references: prefill.references || '',
+      };
+    };
+
+    prevBtn?.addEventListener('click', async () => {
+      prevBtn.disabled = true;
+      try {
+        const res = await api('/mail/preview', { method: 'POST', body: collectPayload() });
+        if (prevFrame && prevWrap) {
+          prevFrame.srcdoc = res.html || '';
+          prevWrap.hidden = false;
+        }
+      } catch (err) {
+        toast(err.message || 'No se pudo generar la vista previa.', 'err');
+      } finally {
+        prevBtn.disabled = false;
+      }
+    });
+
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (sendBtn) {
+        sendBtn.disabled = true;
+        sendBtn.textContent = 'Enviando…';
+      }
+      try {
+        const res = await api('/mail/send', { method: 'POST', body: collectPayload() });
+        closeModal();
+        toast(
+          res.saved_to_sent
+            ? 'Correo enviado con diseño Credo y guardado en Enviados'
+            : 'Correo enviado con diseño Credo',
+          'ok'
+        );
+        if (typeof onSent === 'function') onSent();
+      } catch (err) {
+        toast(err.message || 'No se pudo enviar el correo.', 'err');
+        if (sendBtn) {
+          sendBtn.disabled = false;
+          sendBtn.textContent = 'Enviar con diseño Credo';
+        }
+      }
+    });
+  });
+}
+
+async function renderMailView(vp) {
+  let activeFolder = state.mailFolder || 'inbox';
+  let activePage = Number(state.mailPage || 1) || 1;
+  let searchTerm = String(state.mailSearch || '');
+  let selectedUid = state.mailSelectedUid || null;
+
+  vp.innerHTML = `
+    <div class="core-page-head">
+      <div>
+        <h2>Correo Institucional (sends@credoapp.tech)</h2>
+        <p>Bandeja en tiempo real sincronizada con Hostinger IMAP. Todos los correos enviados y respondidos aquí aplican automáticamente la plantilla HTML maestra de Credo.</p>
+      </div>
+      <div class="core-actions-row">
+        <button type="button" class="btn-ghost" id="mailRefreshBtn">Actualizar</button>
+        <button type="button" class="btn-primary" id="mailComposeTopBtn">+ Redactar con diseño Credo</button>
+      </div>
+    </div>
+    <div class="mail-shell" id="mailShellMount">
+      <div class="mail-folders" id="mailFoldersPane"><div class="core-empty">Cargando carpetas…</div></div>
+      <div class="mail-list-col" id="mailListPane"><div class="core-empty">Cargando mensajes…</div></div>
+      <div class="mail-reader-col" id="mailReaderPane"><div class="core-empty">Selecciona un correo para leerlo aquí.</div></div>
+    </div>
+  `;
+
+  const foldersPane = $('mailFoldersPane');
+  const listPane = $('mailListPane');
+  const readerPane = $('mailReaderPane');
+
+  const updateInboxBadge = (folders) => {
+    const inboxF = (folders || []).find((f) => f.key === 'inbox');
+    const b = $('navBadgeMail');
+    if (b && inboxF) {
+      b.textContent = String(inboxF.unseen || 0);
+      b.hidden = Number(inboxF.unseen || 0) === 0;
+    }
+  };
+
+  const renderReaderMessage = (msg) => {
+    if (!readerPane || !msg) return;
+    const fromStr = msg.from?.name ? `${msg.from.name} <${msg.from.address}>` : (msg.from?.address || 'Desconocido');
+    const toStr = (msg.to || []).map((t) => (t.name ? `${t.name} <${t.address}>` : t.address)).filter(Boolean).join(', ') || '—';
+    const replyTarget = msg.reply_to?.address || msg.from?.address || '';
+    const dateFull = msg.date ? new Date(msg.date).toLocaleString('es-DO') : '';
+    const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
+
+    readerPane.innerHTML = `
+      <div class="mail-reader-head">
+        <div class="core-actions-row" style="justify-content:space-between;align-items:flex-start">
+          <h3 class="mail-reader-title">${esc(msg.subject || '(Sin asunto)')}</h3>
+          <div class="mail-reader-actions">
+            ${replyTarget ? `<button type="button" class="btn-primary" id="mailReplyBtn">Responder</button>` : ''}
+            <button type="button" class="action-pill" id="mailToggleSeenBtn">Marcar no leído</button>
+            <button type="button" class="action-pill" id="mailToggleStarBtn">${msg.flagged ? '★ Quitar estrella' : '☆ Destacar'}</button>
+            <button type="button" class="action-pill action-pill--danger" id="mailDeleteBtn">${activeFolder === 'trash' ? 'Eliminar definitivo' : 'Mover a papelera'}</button>
+          </div>
+        </div>
+        <div class="mail-reader-meta">
+          <span><strong>De:</strong> ${esc(fromStr)}</span>
+          <span><strong>Para:</strong> ${esc(toStr)}</span>
+          <span><strong>Fecha:</strong> ${esc(dateFull)}</span>
+        </div>
+        ${
+          atts.length > 0
+            ? `<div class="mail-attach-row">${atts.map((a) => `<span class="mail-attach-chip">📎 ${esc(a.filename)} (${Math.max(1, Math.round((a.size || 0) / 1024))} KB)</span>`).join('')}</div>`
+            : ''
+        }
+      </div>
+      <iframe id="mailBodyFrame" class="mail-iframe" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>
+    `;
+
+    const iframe = $('mailBodyFrame');
+    if (iframe) iframe.srcdoc = buildMailReaderSrcDoc(msg);
+
+    $('mailReplyBtn')?.addEventListener('click', () => {
+      const subj = /^re:/i.test(msg.subject || '') ? msg.subject : `Re: ${msg.subject || ''}`;
+      const refs = [msg.references, msg.message_id].filter(Boolean).join(' ').trim();
+      openComposeMailModal(
+        {
+          to: replyTarget,
+          subject: subj,
+          eyebrow: 'Respuesta',
+          title: subj,
+          inReplyTo: msg.message_id || '',
+          references: refs,
+        },
+        () => loadMailState()
+      );
+    });
+
+    $('mailToggleSeenBtn')?.addEventListener('click', async () => {
+      try {
+        await api(`/mail/messages/${msg.uid}/flags`, {
+          method: 'PATCH',
+          body: { folder: activeFolder, seen: false },
+        });
+        toast('Marcado como no leído', 'ok');
+        await loadMailState();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    $('mailToggleStarBtn')?.addEventListener('click', async () => {
+      try {
+        const nextFlag = !msg.flagged;
+        await api(`/mail/messages/${msg.uid}/flags`, {
+          method: 'PATCH',
+          body: { folder: activeFolder, flagged: nextFlag },
+        });
+        msg.flagged = nextFlag;
+        const btn = $('mailToggleStarBtn');
+        if (btn) btn.textContent = nextFlag ? '★ Quitar estrella' : '☆ Destacar';
+        await loadMailState(false);
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    $('mailDeleteBtn')?.addEventListener('click', async () => {
+      const permanent = activeFolder === 'trash';
+      if (permanent && !confirm('¿Eliminar este correo permanentemente?')) return;
+      try {
+        await api(`/mail/messages/${msg.uid}?folder=${encodeURIComponent(activeFolder)}&permanent=${permanent ? '1' : '0'}`, {
+          method: 'DELETE',
+        });
+        toast(permanent ? 'Correo eliminado permanentemente' : 'Movido a la papelera', 'ok');
+        selectedUid = null;
+        state.mailSelectedUid = null;
+        readerPane.innerHTML = `<div class="core-empty">Selecciona un correo para leerlo aquí.</div>`;
+        await loadMailState();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+  };
+
+  const openMessageByUid = async (uid) => {
+    selectedUid = uid;
+    state.mailSelectedUid = uid;
+    if (readerPane) readerPane.innerHTML = `<div class="core-empty">Cargando correo…</div>`;
+    try {
+      const res = await api(`/mail/messages/${uid}?folder=${encodeURIComponent(activeFolder)}`);
+      if (res?.message) {
+        renderReaderMessage(res.message);
+        const rowEl = listPane?.querySelector(`[data-mail-uid="${uid}"]`);
+        rowEl?.classList.remove('is-unread');
+        rowEl?.querySelector('.mail-unread-dot')?.remove();
+        listPane?.querySelectorAll('.mail-row').forEach((r) => r.classList.toggle('is-active', Number(r.dataset.mailUid) === Number(uid)));
+      }
+    } catch (err) {
+      if (readerPane) readerPane.innerHTML = `<div class="core-empty">${esc(err.message || 'No se pudo cargar el mensaje.')}</div>`;
+    }
+  };
+
+  const loadMailState = async (autoOpenFirst = false) => {
+    try {
+      const [fRes, mRes] = await Promise.all([
+        api('/mail/folders'),
+        api(`/mail/messages?folder=${encodeURIComponent(activeFolder)}&page=${activePage}&limit=30&q=${encodeURIComponent(searchTerm)}`),
+      ]);
+      const folders = fRes.folders || [];
+      updateInboxBadge(folders);
+
+      if (foldersPane) {
+        foldersPane.innerHTML = `
+          <button type="button" class="btn-primary" id="mailComposeSideBtn" style="width:100%">+ Redactar</button>
+          <div class="mail-acct-pill mono">${esc(fRes.account || 'sends@credoapp.tech')}</div>
+          <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+            ${folders
+              .map(
+                (f) => `
+                  <button type="button" class="mail-folder-btn ${f.key === activeFolder ? 'is-active' : ''}" data-mail-folder="${esc(f.key)}">
+                    <span>${esc(f.label)}</span>
+                    ${f.unseen > 0 ? `<span class="mail-folder-cnt">${f.unseen}</span>` : `<span style="font-size:11px;color:var(--c-muted)">${f.messages}</span>`}
+                  </button>`
+              )
+              .join('')}
+          </div>
+        `;
+        $('mailComposeSideBtn')?.addEventListener('click', () => openComposeMailModal({}, () => loadMailState()));
+        foldersPane.querySelectorAll('[data-mail-folder]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            activeFolder = btn.dataset.mailFolder;
+            activePage = 1;
+            selectedUid = null;
+            state.mailFolder = activeFolder;
+            state.mailPage = 1;
+            state.mailSelectedUid = null;
+            if (readerPane) readerPane.innerHTML = `<div class="core-empty">Selecciona un correo para leerlo aquí.</div>`;
+            await loadMailState(true);
+          });
+        });
+      }
+
+      const msgs = mRes.messages || [];
+      const totalPages = Math.max(1, Math.ceil((mRes.total || 0) / (mRes.limit || 30)));
+      if (listPane) {
+        listPane.innerHTML = `
+          <div class="mail-list-head">
+            <input id="mailSearchInput" type="search" value="${esc(searchTerm)}" placeholder="Buscar por asunto, remitente…" />
+            <button type="button" class="btn-ghost" id="mailSearchGoBtn" style="height:34px;padding:0 10px">Buscar</button>
+          </div>
+          <div class="mail-list-scroll">
+            ${
+              msgs.length > 0
+                ? msgs
+                    .map((m) => {
+                      const person = activeFolder === 'sent'
+                        ? (m.to?.[0]?.name || m.to?.[0]?.address || 'Destinatario')
+                        : (m.from?.name || m.from?.address || 'Remitente');
+                      return `
+                        <button type="button" class="mail-row ${m.seen ? '' : 'is-unread'} ${Number(selectedUid) === Number(m.uid) ? 'is-active' : ''}" data-mail-uid="${m.uid}">
+                          <div class="mail-row-top">
+                            <span class="mail-row-sender">
+                              ${m.seen ? '' : '<span class="mail-unread-dot"></span>'}
+                              ${m.flagged ? '<span style="color:#F59E0B">★</span>' : ''}
+                              <span>${esc(person)}</span>
+                            </span>
+                            <span class="mail-row-date">${esc(formatMailDate(m.date))}</span>
+                          </div>
+                          <div class="mail-row-subj">${esc(m.subject || '(Sin asunto)')}</div>
+                        </button>`;
+                    })
+                    .join('')
+                : `<div class="core-empty" style="padding:28px 16px">No hay correos en esta carpeta.</div>`
+            }
+          </div>
+          <div class="mail-list-foot">
+            <span>${mRes.total || 0} correos · Pág ${activePage}/${totalPages}</span>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="action-pill" id="mailPrevPageBtn" ${activePage <= 1 ? 'disabled' : ''}>‹</button>
+              <button type="button" class="action-pill" id="mailNextPageBtn" ${activePage >= totalPages ? 'disabled' : ''}>›</button>
+            </div>
+          </div>
+        `;
+
+        const doSearch = async () => {
+          searchTerm = String($('mailSearchInput')?.value || '').trim();
+          state.mailSearch = searchTerm;
+          activePage = 1;
+          state.mailPage = 1;
+          await loadMailState(false);
+        };
+        $('mailSearchGoBtn')?.addEventListener('click', doSearch);
+        $('mailSearchInput')?.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            doSearch();
+          }
+        });
+        $('mailPrevPageBtn')?.addEventListener('click', async () => {
+          if (activePage > 1) {
+            activePage -= 1;
+            state.mailPage = activePage;
+            await loadMailState(false);
+          }
+        });
+        $('mailNextPageBtn')?.addEventListener('click', async () => {
+          if (activePage < totalPages) {
+            activePage += 1;
+            state.mailPage = activePage;
+            await loadMailState(false);
+          }
+        });
+        listPane.querySelectorAll('[data-mail-uid]').forEach((row) => {
+          row.addEventListener('click', () => openMessageByUid(Number(row.dataset.mailUid)));
+        });
+      }
+
+      if (autoOpenFirst && msgs.length > 0 && !selectedUid) {
+        await openMessageByUid(msgs[0].uid);
+      }
+    } catch (err) {
+      if (listPane) listPane.innerHTML = `<div class="core-empty" style="padding:24px">${esc(err.message || 'No se pudo conectar con IMAP.')}</div>`;
+    }
+  };
+
+  $('mailRefreshBtn')?.addEventListener('click', () => loadMailState(false));
+  $('mailComposeTopBtn')?.addEventListener('click', () => openComposeMailModal({}, () => loadMailState(false)));
+
+  await loadMailState(true);
 }
 
 async function renderAuditView(vp) {
