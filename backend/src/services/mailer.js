@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 const {
   SMTP_HOST,
@@ -9,8 +11,23 @@ const {
 } = require('../config');
 const { getSetting } = require('./systemState');
 
+const MAIL_LOGO_URL = 'https://credoapp.tech/icons/credo-mail-logo.png';
+const MASTER_TEMPLATE_PATH = path.join(__dirname, '..', 'templates', 'credo-email-master.html');
+const MASTER_TEMPLATE_MARKER = '<!-- CREDO-MASTER-TEMPLATE -->';
+
 let cachedTransporter = null;
 let cachedConfigKey = '';
+let cachedMasterTemplate = '';
+
+/**
+ * Loads and caches the permanent master HTML email template from disk.
+ */
+function getMasterEmailTemplate() {
+  if (!cachedMasterTemplate) {
+    cachedMasterTemplate = fs.readFileSync(MASTER_TEMPLATE_PATH, 'utf8');
+  }
+  return cachedMasterTemplate;
+}
 
 function getSmtpConfig() {
   const dbCfg = getSetting('smtp_config') || {};
@@ -93,26 +110,6 @@ async function verifySmtpConnection() {
   };
 }
 
-async function sendMail({ to, subject, html, text }) {
-  const { transporter, cfg } = getTransporter();
-  const cleanTo = String(to || '').trim();
-  if (!cleanTo) throw new Error('Destinatario de correo requerido.');
-
-  const info = await transporter.sendMail({
-    from: `"${cfg.fromName.replace(/"/g, '')}" <${cfg.fromEmail}>`,
-    to: cleanTo,
-    replyTo: cfg.fromEmail,
-    subject: String(subject || 'Credo').trim(),
-    html,
-    text,
-  });
-  return {
-    ok: true,
-    messageId: info.messageId || '',
-    from: cfg.fromEmail,
-  };
-}
-
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -137,74 +134,164 @@ function formatCodeSpaced(code) {
   return d;
 }
 
-function wrapEmailShell({ preheader, eyebrow, title, leadHtml, code = '', metaNote = '', ctaUrl = '', ctaLabel = '', securityNote = '' }) {
+function formatMessageHtml(message) {
+  const paragraphs = String(message || '')
+    .split(/\r?\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return '';
+  return paragraphs
+    .map(
+      (p, idx) =>
+        `<p style="margin:${idx === 0 ? '0' : '14px 0 0 0'};">${escapeHtml(p).replace(/\r?\n/g, '<br />')}</p>`
+    )
+    .join('');
+}
+
+/**
+ * Renders the permanent master Credo email template around any transactional or official message.
+ */
+function wrapEmailShell({
+  preheader = '',
+  eyebrow = '',
+  title = 'Credo',
+  leadHtml = '',
+  code = '',
+  metaNote = '',
+  ctaUrl = '',
+  ctaLabel = '',
+  securityNote = '',
+}) {
+  const cfg = getSmtpConfig();
   const spacedCode = code ? formatCodeSpaced(code) : '';
-  return `<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-  <title>${escapeHtml(title)}</title>
-</head>
-<body style="margin:0;padding:0;background-color:#F4F6FA;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(preheader || title)}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4F6FA;padding:28px 14px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:24px;overflow:hidden;">
-          <tr>
-            <td style="padding:28px 28px 10px 28px;">
-              <table role="presentation" cellspacing="0" cellpadding="0">
-                <tr>
-                  <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="https://credoapp.tech/icons/credo-192.png" alt="Credo" width="34" height="34" style="display:block;border-radius:9px;" />
-                  </td>
-                  <td style="vertical-align:middle;">
-                    <span style="font-size:17px;font-weight:800;letter-spacing:-0.02em;color:#0F172A;">Credo</span>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:10px 28px 28px 28px;">
-              ${eyebrow ? `<div style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#EFF6FF;color:#0A84FF;font-size:11px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:10px;">${escapeHtml(eyebrow)}</div>` : ''}
-              <h1 style="margin:0 0 10px 0;font-size:22px;line-height:1.25;font-weight:800;letter-spacing:-0.02em;color:#0F172A;">${escapeHtml(title)}</h1>
-              <div style="margin:0 0 20px 0;font-size:15px;line-height:1.58;color:#475569;">${leadHtml}</div>
+  const eyebrowBadge = eyebrow
+    ? `<div style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:#EFF6FF;border:1px solid #DBEAFE;color:#0A84FF;font-size:11px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:14px;">${escapeHtml(eyebrow)}</div>`
+    : '';
+  const eyebrowHeader = eyebrow
+    ? `<span style="display:inline-block;padding:6px 12px;border-radius:999px;background-color:rgba(255,255,255,0.12);border:1px solid rgba(147,197,253,0.28);color:#E0F2FE;font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">${escapeHtml(eyebrow)}</span>`
+    : '';
 
-              ${spacedCode ? `
-                <div style="margin:20px 0;padding:20px 16px;background-color:#F8FAFC;border:1px solid #DBEAFE;border-radius:18px;text-align:center;">
-                  <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748B;margin-bottom:8px;">Código de verificación de un solo uso</div>
-                  <div style="font-size:34px;font-weight:800;letter-spacing:0.14em;color:#0F172A;font-family:'SF Mono',ui-monospace,Menlo,Consolas,monospace;">${escapeHtml(spacedCode)}</div>
-                  ${metaNote ? `<div style="margin-top:8px;font-size:12px;color:#64748B;font-weight:600;">${escapeHtml(metaNote)}</div>` : ''}
-                </div>
-              ` : ''}
+  const codeBlock = spacedCode
+    ? `<div style="margin:24px 0;padding:22px 18px;background-color:#F0F7FF;border:1px solid #BFDBFE;border-radius:18px;text-align:center;">
+         <div style="font-size:11px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#1D4ED8;margin-bottom:8px;">Código de verificación de un solo uso</div>
+         <div style="font-size:36px;font-weight:800;letter-spacing:0.14em;color:#0F172A;font-family:'SF Mono',ui-monospace,Menlo,Consolas,monospace;">${escapeHtml(spacedCode)}</div>
+         ${metaNote ? `<div style="margin-top:8px;font-size:12.5px;color:#475569;font-weight:600;">${escapeHtml(metaNote)}</div>` : ''}
+       </div>`
+    : '';
 
-              ${ctaUrl && ctaLabel ? `
-                <div style="margin:22px 0;text-align:center;">
-                  <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:13px 24px;border-radius:999px;background-color:#0A84FF;color:#FFFFFF;font-size:15px;font-weight:700;text-decoration:none;">${escapeHtml(ctaLabel)}</a>
-                </div>
-              ` : ''}
+  const ctaBlock =
+    ctaUrl && ctaLabel
+      ? `<div style="margin:26px 0 6px 0;text-align:center;">
+           <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:14px 28px;border-radius:999px;background-color:#0A84FF;color:#FFFFFF;font-size:15px;font-weight:700;text-decoration:none;letter-spacing:-0.01em;">${escapeHtml(ctaLabel)}</a>
+         </div>`
+      : '';
 
-              ${securityNote ? `
-                <div style="margin-top:18px;padding:12px 14px;border-radius:14px;background-color:#F8FAFC;border:1px solid #E2E8F0;font-size:13px;line-height:1.5;color:#64748B;">
-                  ${escapeHtml(securityNote)}
-                </div>
-              ` : ''}
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:16px 28px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;font-size:12px;line-height:1.5;color:#64748B;">
-              Enviado de forma segura por <strong>Credo</strong> · <a href="https://credoapp.tech" style="color:#0A84FF;text-decoration:none;">credoapp.tech</a><br />
-              Si necesitas ayuda escribe a <a href="mailto:soporte@credoapp.tech" style="color:#0A84FF;text-decoration:none;">soporte@credoapp.tech</a>.
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
+  const securityBlock = securityNote
+    ? `<div style="margin-top:24px;padding:14px 16px;border-radius:14px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-left:3px solid #0A84FF;font-size:13px;line-height:1.55;color:#475569;">${escapeHtml(securityNote)}</div>`
+    : '';
+
+  const replacements = {
+    '{{PREHEADER}}': escapeHtml(preheader || title),
+    '{{TITLE}}': escapeHtml(title),
+    '{{LOGO_URL}}': escapeHtml(MAIL_LOGO_URL),
+    '{{EYEBROW_BADGE}}': eyebrowBadge,
+    '{{EYEBROW_HEADER}}': eyebrowHeader,
+    '{{LEAD_HTML}}': leadHtml || '',
+    '{{CODE_BLOCK}}': codeBlock,
+    '{{CTA_BLOCK}}': ctaBlock,
+    '{{SECURITY_BLOCK}}': securityBlock,
+    '{{YEAR}}': String(new Date().getUTCFullYear()),
+    '{{SUPPORT_EMAIL}}': escapeHtml(cfg.fromEmail || 'sends@credoapp.tech'),
+  };
+
+  let rendered = getMasterEmailTemplate();
+  for (const [token, val] of Object.entries(replacements)) {
+    rendered = rendered.split(token).join(val);
+  }
+  return rendered;
+}
+
+/**
+ * Sends any email through Credo SMTP while enforcing the permanent master HTML template by default.
+ */
+async function sendMail({
+  to,
+  subject,
+  html = '',
+  text = '',
+  eyebrow = 'Comunicado Oficial',
+  title = '',
+  preheader = '',
+  code = '',
+  metaNote = '',
+  ctaUrl = '',
+  ctaLabel = '',
+  securityNote = '',
+  rawHtml = false,
+}) {
+  const { transporter, cfg } = getTransporter();
+  const cleanTo = String(to || '').trim();
+  if (!cleanTo) throw new Error('Destinatario de correo requerido.');
+
+  const cleanSubject = String(subject || 'Credo').trim();
+  let finalHtml = String(html || '');
+  if (!rawHtml && !finalHtml.includes(MASTER_TEMPLATE_MARKER)) {
+    const leadHtml = finalHtml.trim() ? finalHtml : formatMessageHtml(text);
+    finalHtml = wrapEmailShell({
+      preheader: preheader || cleanSubject,
+      eyebrow,
+      title: title || cleanSubject,
+      leadHtml,
+      code,
+      metaNote,
+      ctaUrl,
+      ctaLabel,
+      securityNote,
+    });
+  }
+
+  const info = await transporter.sendMail({
+    from: `"${cfg.fromName.replace(/"/g, '')}" <${cfg.fromEmail}>`,
+    to: cleanTo,
+    replyTo: cfg.fromEmail,
+    subject: cleanSubject,
+    html: finalHtml,
+    text,
+  });
+  return {
+    ok: true,
+    messageId: info.messageId || '',
+    from: cfg.fromEmail,
+  };
+}
+
+async function sendAnnouncementEmail({
+  to,
+  subject,
+  eyebrow = 'Comunicado Oficial',
+  title,
+  message,
+  ctaUrl = 'https://credoapp.tech',
+  ctaLabel = 'Abrir Credo',
+  securityNote = '',
+}) {
+  const finalTitle = String(title || subject || 'Comunicado de Credo').trim();
+  const finalMessage = String(message || '').trim();
+  const html = wrapEmailShell({
+    preheader: String(subject || finalTitle).trim(),
+    eyebrow,
+    title: finalTitle,
+    leadHtml: formatMessageHtml(finalMessage),
+    ctaUrl,
+    ctaLabel,
+    securityNote,
+  });
+  return sendMail({
+    to,
+    subject: subject || finalTitle,
+    html,
+    text: `${finalTitle}\n\n${finalMessage}${ctaUrl ? `\n\n${ctaUrl}` : ''}`,
+  });
 }
 
 async function sendVerificationCodeEmail({ to, code, expiresMinutes = 10, recipientName = '' }) {
@@ -258,9 +345,9 @@ async function sendPasswordChangedNoticeEmail({ to, recipientName = '', ip = '' 
     leadHtml: `${greeting}<br />Te confirmamos que la contraseña de tu cuenta en Credo acaba de ser cambiada correctamente y las sesiones anteriores fueron cerradas por seguridad.`,
     ctaUrl: 'https://credoapp.tech/#/profile',
     ctaLabel: 'Entrar a Credo',
-    securityNote: `Si no realizaste este cambio, escribe de inmediato a soporte@credoapp.tech para proteger tu cuenta.${ipHint}`,
+    securityNote: `Si no realizaste este cambio, escribe de inmediato a sends@credoapp.tech para proteger tu cuenta.${ipHint}`,
   });
-  const text = `Credo - Aviso de seguridad\n\nTu contraseña acaba de ser actualizada correctamente. Si no fuiste tú, contáctanos de inmediato en soporte@credoapp.tech.`;
+  const text = `Credo - Aviso de seguridad\n\nTu contraseña acaba de ser actualizada correctamente. Si no fuiste tú, contáctanos de inmediato en sends@credoapp.tech.`;
   return sendMail({
     to,
     subject: 'Tu contraseña de Credo fue actualizada',
@@ -316,7 +403,9 @@ module.exports = {
   isSmtpConfigured,
   verifySmtpConnection,
   sendMail,
+  wrapEmailShell,
   maskEmail,
+  sendAnnouncementEmail,
   sendVerificationCodeEmail,
   sendPasswordResetCodeEmail,
   sendPasswordChangedNoticeEmail,
