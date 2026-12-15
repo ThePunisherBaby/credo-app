@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const { JWT_SECRET, isClergyRank } = require('../config');
 const { pool } = require('../db/pool');
 const { getClientIp, ipMatchesRule } = require('../services/systemState');
+const { CORE_OPERATOR_SUB, getMasterOperator } = require('../services/coreOperator');
 
 function extractBearerToken(req, { allowQueryToken = false } = {}) {
   const auth = req.headers.authorization || '';
@@ -226,6 +227,26 @@ async function requireSuperAdmin(req, res, next) {
     return res.status(401).json({ error: 'Sesión Super-Admin expirada o inválida.' });
   }
 
+  if (payload.core_op === true || payload.sub === CORE_OPERATOR_SUB) {
+    const op = await getMasterOperator();
+    if (!op) {
+      return res.status(401).json({ error: 'Sesión Super-Admin requerida.' });
+    }
+    if (payload.tv && Number(payload.tv) !== Number(op.token_version || 1)) {
+      return res.status(401).json({ error: 'Sesión Super-Admin expirada o inválida.' });
+    }
+    if (payload.mfa !== true) {
+      return res.status(403).json({
+        error: 'Autenticación verificada obligatoria para acceder a Credo Core OS.',
+        code: 'MFA_REQUIRED',
+        totp_enabled: Boolean(op.totp_enabled),
+      });
+    }
+    req.user = op;
+    req.admin = op;
+    return next();
+  }
+
   const user = await loadUserFromToken(token);
   if (!user) {
     return res.status(401).json({ error: 'Sesión Super-Admin requerida.' });
@@ -271,6 +292,21 @@ function signToken(user) {
 }
 
 function signAdminMfaToken(user, expiresIn = '12h') {
+  if (user?.is_core_operator || user?.id == null) {
+    return jwt.sign(
+      {
+        sub: CORE_OPERATOR_SUB,
+        core_op: true,
+        rank: 'lay',
+        role: 'super_admin',
+        isAdmin: true,
+        mfa: true,
+        tv: Number(user?.token_version || 1),
+      },
+      JWT_SECRET,
+      { expiresIn }
+    );
+  }
   return jwt.sign(
     {
       sub: user.id,

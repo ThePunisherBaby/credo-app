@@ -50,6 +50,11 @@ const {
   generateBackupCodes,
   buildEnrollmentQr,
 } = require('../services/totpService');
+const {
+  CORE_OPERATOR_SUB,
+  getMasterOperator,
+  saveMasterOperator,
+} = require('../services/coreOperator');
 
 const router = express.Router();
 
@@ -186,7 +191,11 @@ async function verifyAdminTotpOrBackup(userRow, rawCode, { allowCurrentStepReuse
     const res = verifyTotpCode(secretBase32, clean, userRow.totp_last_used_step, { allowCurrentStepReuse });
     if (res.valid) {
       if (res.matchedStep > Number(userRow.totp_last_used_step || 0)) {
-        await pool.query(`UPDATE users SET totp_last_used_step = $2 WHERE id = $1`, [userRow.id, res.matchedStep]);
+        if (userRow.is_core_operator) {
+          await saveMasterOperator({ totp_last_used_step: res.matchedStep });
+        } else {
+          await pool.query(`UPDATE users SET totp_last_used_step = $2 WHERE id = $1`, [userRow.id, res.matchedStep]);
+        }
       }
       return { ok: true, method: 'totp' };
     }
@@ -199,10 +208,14 @@ async function verifyAdminTotpOrBackup(userRow, rawCode, { allowCurrentStepReuse
     const candidateHash = hashBackupCode(cleanAlpha);
     if (userRow.totp_backup_hashes.includes(candidateHash)) {
       const remaining = userRow.totp_backup_hashes.filter((h) => h !== candidateHash);
-      await pool.query(`UPDATE users SET totp_backup_hashes = $2, updated_at = NOW() WHERE id = $1`, [
-        userRow.id,
-        remaining,
-      ]);
+      if (userRow.is_core_operator) {
+        await saveMasterOperator({ totp_backup_hashes: remaining });
+      } else {
+        await pool.query(`UPDATE users SET totp_backup_hashes = $2, updated_at = NOW() WHERE id = $1`, [
+          userRow.id,
+          remaining,
+        ]);
+      }
       return { ok: true, method: 'backup_code', remaining_backup_codes: remaining.length };
     }
   }
@@ -224,7 +237,11 @@ router.get('/auth/status', async (req, res) => {
     const { rows } = await pool.query(
       `SELECT id, totp_enabled FROM users WHERE is_cto = TRUE OR id = 32 ORDER BY is_cto DESC, id ASC LIMIT 1`
     );
-    return res.json({ solo_a2f: Boolean(rows[0]?.totp_enabled) });
+    if (rows[0]) {
+      return res.json({ solo_a2f: Boolean(rows[0].totp_enabled) });
+    }
+    const op = await getMasterOperator();
+    return res.json({ solo_a2f: Boolean(op?.totp_enabled) });
   } catch (err) {
     console.error('[admin/auth/status]', err);
     return res.status(500).json({ error: 'No se pudo consultar el estado de autenticación.' });
@@ -248,7 +265,19 @@ router.post('/auth/login', async (req, res) => {
         : await pool.query(
             `SELECT * FROM users WHERE (is_cto = TRUE OR id = 32) AND totp_enabled = TRUE ORDER BY is_cto DESC, id ASC LIMIT 1`
           );
-      const user = rows[0];
+      let user = rows[0] || null;
+      if (!user) {
+        const op = await getMasterOperator();
+        if (
+          op &&
+          (!loginId ||
+            loginId === String(op.email || '').toLowerCase() ||
+            loginId === String(op.username || '').toLowerCase() ||
+            loginId === 'daniel')
+        ) {
+          user = op;
+        }
+      }
       if (!user || !isUserSuperAdmin(user) || !user.totp_enabled) {
         await recordFailedAdminLogin(ip, loginId || 'a2f');
         return res.status(401).json({ error: 'Código A2F o de respaldo inválido.' });
@@ -266,7 +295,7 @@ router.post('/auth/login', async (req, res) => {
         admin: user,
         action: check.method === 'backup_code' || check.method === 'voxon_backup_code' ? 'admin.login_a2f_backup' : 'admin.login_a2f_only',
         targetType: 'session',
-        targetId: String(user.id),
+        targetId: String(user.id ?? CORE_OPERATOR_SUB),
         after: { username: user.username, method: check.method, ip },
         ip,
       });
@@ -705,6 +734,17 @@ router.post('/auth/register-invite', async (req, res) => {
 router.use(requireSuperAdmin);
 
 router.get('/auth/me', async (req, res) => {
+  if (req.admin.is_core_operator) {
+    const op = (await getMasterOperator()) || req.admin;
+    return res.json({
+      admin: {
+        ...serializeAdminProfile(op),
+        totp_enabled: Boolean(op?.totp_enabled),
+        totp_enrolled_at: op?.totp_enrolled_at || null,
+        backup_codes_remaining: Array.isArray(op?.totp_backup_hashes) ? op.totp_backup_hashes.length : 0,
+      },
+    });
+  }
   const { rows } = await pool.query(
     `SELECT totp_enabled, totp_enrolled_at, CARDINALITY(totp_backup_hashes) AS backup_codes_remaining
        FROM users WHERE id = $1 LIMIT 1`,
@@ -728,8 +768,9 @@ router.post('/auth/step-up', async (req, res) => {
     const { password, totp_code, codigo, action_label = 'Acción de alto impacto' } = req.body || {};
     const otpInput = totp_code || codigo;
 
-    const { rows } = await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [req.admin.id]);
-    const user = rows[0];
+    const user = req.admin.is_core_operator
+      ? await getMasterOperator()
+      : (await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [req.admin.id])).rows[0];
     if (!user) {
       return res.status(403).json({ error: 'Cuenta no autorizada.' });
     }
@@ -760,14 +801,15 @@ router.post('/auth/step-up', async (req, res) => {
     failedAdminLogins.delete(ip);
     pruneExpiredStepUpNonces();
     const jti = crypto.randomUUID();
+    const adminKey = user.is_core_operator ? CORE_OPERATOR_SUB : String(user.id);
     validStepUpNonces.set(jti, {
-      adminId: user.id,
+      adminKey,
       expiresAt: Date.now() + 90_000,
     });
 
     const stepUpToken = jwt.sign(
       {
-        sub: user.id,
+        sub: adminKey,
         purpose: 'admin_step_up',
         jti,
       },
@@ -848,11 +890,12 @@ router.use((req, res, next) => {
 
   try {
     const decoded = jwt.verify(rawStepUp, JWT_SECRET);
-    if (decoded.purpose !== 'admin_step_up' || Number(decoded.sub) !== Number(req.admin.id)) {
+    const expectedKey = req.admin.is_core_operator ? CORE_OPERATOR_SUB : String(req.admin.id);
+    if (decoded.purpose !== 'admin_step_up' || String(decoded.sub) !== expectedKey) {
       throw new Error('mismatch');
     }
     const nonce = validStepUpNonces.get(decoded.jti);
-    if (!nonce || nonce.adminId !== req.admin.id || nonce.expiresAt <= Date.now()) {
+    if (!nonce || nonce.adminKey !== expectedKey || nonce.expiresAt <= Date.now()) {
       throw new Error('consumed_or_expired');
     }
     // Strictly single-use: burn nonce immediately before executing the high-impact action!
@@ -879,15 +922,19 @@ router.post('/auth/2fa/rotate', async (req, res) => {
     const ip = getClientIp(req);
     if (mode === 'backup_codes') {
       const { plainCodes, hashes } = generateBackupCodes(8);
-      await pool.query(`UPDATE users SET totp_backup_hashes = $2, updated_at = NOW() WHERE id = $1`, [
-        req.admin.id,
-        hashes,
-      ]);
+      if (req.admin.is_core_operator) {
+        await saveMasterOperator({ totp_backup_hashes: hashes });
+      } else {
+        await pool.query(`UPDATE users SET totp_backup_hashes = $2, updated_at = NOW() WHERE id = $1`, [
+          req.admin.id,
+          hashes,
+        ]);
+      }
       await writeAdminAudit({
         admin: req.admin,
         action: 'admin.2fa_backup_codes_regenerated',
-        targetType: 'user',
-        targetId: String(req.admin.id),
+        targetType: req.admin.is_core_operator ? 'core_operator' : 'user',
+        targetId: String(req.admin.id ?? CORE_OPERATOR_SUB),
         ip,
       });
       return res.json({ ok: true, mode, backup_codes: plainCodes });
@@ -2145,7 +2192,7 @@ router.post('/users/:id/moderate', async (req, res) => {
     if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
 
     const { action, reason = '', hours = 0, ban_ip = false, hide_content = false } = req.body || {};
-    if (['suspend', 'ban'].includes(action) && (user.is_cto || user.is_ceo || user.id === req.admin.id)) {
+    if (['suspend', 'ban'].includes(action) && (user.is_cto || user.is_ceo || (req.admin.id != null && Number(user.id) === Number(req.admin.id)))) {
       return res.status(400).json({ error: 'No puedes suspender o banear cuentas ejecutivas ni tu propia cuenta.' });
     }
 
@@ -2284,7 +2331,7 @@ router.delete('/users/:id', async (req, res) => {
     );
     const u = uRes.rows[0];
     if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
-    if (u.is_cto || u.is_ceo || id === req.admin.id) {
+    if (u.is_cto || u.is_ceo || (req.admin.id != null && id === Number(req.admin.id))) {
       return res.status(400).json({ error: 'No puedes eliminar cuentas ejecutivas ni tu propia cuenta.' });
     }
 
@@ -2921,11 +2968,19 @@ router.post('/editorial', async (req, res) => {
     if (!String(title || '').trim() || !String(content || '').trim()) {
       return res.status(400).json({ error: 'Título y contenido son obligatorios.' });
     }
+    let authorId = req.admin.id;
+    if (!authorId) {
+      const ceoRes = await pool.query(`SELECT id FROM users WHERE is_ceo = TRUE ORDER BY id ASC LIMIT 1`);
+      authorId = ceoRes.rows[0]?.id || null;
+      if (!authorId) {
+        return res.status(400).json({ error: 'No hay cuenta editorial institucional disponible para firmar la publicación.' });
+      }
+    }
     const { rows } = await pool.query(
       `INSERT INTO posts (author_id, post_type, title, content, scripture_ref, image_url, media_kind, is_pinned)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
       [
-        req.admin.id,
+        authorId,
         ['reflection', 'announcement', 'homily'].includes(post_type) ? post_type : 'reflection',
         String(title).trim().slice(0, 180),
         String(content).trim().slice(0, 4000),
@@ -3915,6 +3970,27 @@ router.get('/security/posture', async (_req, res) => {
       },
     ];
 
+    const superAdminsList = [...adminsRes.rows];
+    if (!superAdminsList.some((a) => a.is_cto)) {
+      const op = await getMasterOperator();
+      if (op) {
+        superAdminsList.unshift({
+          id: null,
+          username: op.username,
+          full_name: op.full_name,
+          email: op.email,
+          role: op.role,
+          is_cto: true,
+          is_ceo: false,
+          is_core_operator: true,
+          totp_enabled: Boolean(op.totp_enabled),
+          totp_enrolled_at: op.totp_enrolled_at || null,
+          last_ip: null,
+          last_seen_at: null,
+        });
+      }
+    }
+
     return res.json({
       score: 100,
       waf: {
@@ -3925,7 +4001,7 @@ router.get('/security/posture', async (_req, res) => {
         origin_bypass_blocked_since_boot: wafMem.originBypassBlockedSinceBoot,
       },
       layers,
-      super_admins: adminsRes.rows,
+      super_admins: superAdminsList,
       invites: invitesRes.rows,
       recent_waf_events: wafRecentRes.rows,
     });

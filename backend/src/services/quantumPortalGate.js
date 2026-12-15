@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { pool } = require('../db/pool');
 const { JWT_SECRET } = require('../config');
 const { isUserSuperAdmin, signAdminMfaToken, buildAdminSessionCookieString } = require('../middleware/auth');
+const { getMasterOperator } = require('./coreOperator');
 
 const GATE_COOKIE_NAME = '__Secure-credo_qgate';
 const VAULT_UI_DIR = path.join(__dirname, '..', 'vault-ui');
@@ -373,7 +374,10 @@ function mountQuantumVaultRoutes(app) {
             `SELECT * FROM users WHERE LOWER(email) = $1 OR is_cto = TRUE ORDER BY (LOWER(email) = $1) DESC, id ASC LIMIT 1`,
             [consumed.email]
           );
-          const adminUser = rows[0];
+          let adminUser = rows[0] || null;
+          if (!adminUser) {
+            adminUser = await getMasterOperator();
+          }
           if (adminUser && isUserSuperAdmin(adminUser)) {
             const maxAgeSec = consumed.keep60d ? 60 * 86400 : 12 * 3600;
             const expiresIn = consumed.keep60d ? '60d' : '12h';
