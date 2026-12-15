@@ -394,6 +394,65 @@ function parseAndValidateImageDataUrl(imageDataUrl, maxBytes = 10 * 1024 * 1024)
   return { ok: true, mime, buffer };
 }
 
+function hashFaceMesh({ points = [], embedding = [] } = {}) {
+  const pts = Array.isArray(points)
+    ? points.slice(0, 50).map((p) => `${Number(p?.[0] || 0).toFixed(3)},${Number(p?.[1] || 0).toFixed(3)}`)
+    : [];
+  const emb = Array.isArray(embedding)
+    ? embedding.slice(0, 64).map((v) => Number(v || 0).toFixed(3))
+    : [];
+  const canonical = `pts:${pts.join(';')}|emb:${emb.join(',')}`;
+  return crypto.createHmac('sha256', VAULT_KEY).update(`credo-face-mesh-v1:${canonical}`).digest('hex');
+}
+
+async function extractFaceMeshFromDataUrl(photoDataUrl) {
+  const parsed = parseAndValidateImageDataUrl(photoDataUrl, 8 * 1024 * 1024);
+  if (!parsed.ok) {
+    return {
+      faceDetected: false,
+      pointsCount: 0,
+      confidence: 0,
+      confidencePct: 0,
+      points: [],
+      embedding: [],
+      message: parsed.error,
+    };
+  }
+  const ext = parsed.mime === 'image/png' ? 'png' : parsed.mime === 'image/webp' ? 'webp' : 'jpg';
+  const tmpFile = path.join(os.tmpdir(), `credo-mesh-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`);
+  try {
+    await fs.promises.writeFile(tmpFile, parsed.buffer);
+    const { stdout } = await execFileAsync(PYTHON_BIN, [VISION_SCRIPT, 'extract-face-mesh', tmpFile], {
+      timeout: 18000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    const out = JSON.parse(String(stdout || '{}'));
+    return {
+      faceDetected: Boolean(out.face_detected),
+      pointsCount: Number(out.points_count || 0),
+      confidence: Number(out.confidence || 0),
+      confidencePct: Number(out.confidence_pct || 0),
+      points: Array.isArray(out.points) ? out.points : [],
+      embedding: Array.isArray(out.embedding) ? out.embedding : [],
+      box: out.box || null,
+      message: out.message || '',
+    };
+  } catch (err) {
+    console.warn('[cedulaVerifier/extractFaceMesh]', err.message);
+    return {
+      faceDetected: false,
+      pointsCount: 0,
+      confidence: 0,
+      confidencePct: 0,
+      points: [],
+      embedding: [],
+      message: 'Foto recibida. Puedes activar biometría avanzada más adelante.',
+    };
+  } finally {
+    await fs.promises.unlink(tmpFile).catch(() => {});
+  }
+}
+
 module.exports = {
   getPublicTemplates,
   getCountryTemplate,
@@ -403,6 +462,7 @@ module.exports = {
   maskCedula,
   hashCedula,
   hashDocumentId,
+  hashFaceMesh,
   encryptCedula,
   decryptCedula,
   encryptJson,
@@ -412,6 +472,7 @@ module.exports = {
   verifyNameMatchesCedula,
   scanDocumentPhoto,
   verifySelfieAgainstEmbedding,
+  extractFaceMeshFromDataUrl,
   signScanToken,
   verifyScanToken,
   signIdentityProof,

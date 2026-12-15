@@ -20,6 +20,13 @@ const DEFAULT_SETTINGS = {
   },
   min_mobile_version: { version: '1.0.0', force_update: false },
   banned_words: { words: [] },
+  launch_prereg_config: {
+    enabled: true,
+    video_url: '',
+    skip_after_sec: 0,
+    headline: 'Bienvenido a Credo',
+    subtitle: 'Tu espacio de fe, oración, radio en vivo y comunidad.',
+  },
   cedula_providers: {
     verifik_token: '',
     custom_api_url: '',

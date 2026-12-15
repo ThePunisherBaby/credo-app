@@ -1444,7 +1444,8 @@ router.get('/users', async (req, res) => {
     params.push(Math.min(250, Math.max(10, Number(limit) || 120)));
 
     const { rows } = await pool.query(
-      `SELECT id, username, full_name, title_prefix, email, phone, ecclesiastical_rank,
+      `SELECT id, username, full_name, title_prefix, email, phone, age, security_tier,
+              face_points_count, face_mesh_hash, face_mesh_created_at, ecclesiastical_rank,
               current_office_title, country_code, avatar_url, avatar_color, avatar_style,
               verification_status, is_ceo, is_cto, is_admin, role,
               active_plan_sku, ad_free, studio_eligible, one_badge, plan_expires_at,
@@ -3327,6 +3328,7 @@ router.put('/settings', async (req, res) => {
       'pause_whop_checkout',
       'min_mobile_version',
       'banned_words',
+      'launch_prereg_config',
     ];
     for (const k of allowedKeys) {
       if (incoming[k] !== undefined && typeof incoming[k] === 'object') {

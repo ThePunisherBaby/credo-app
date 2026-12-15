@@ -2681,6 +2681,12 @@ async function renderUsersView(vp) {
                           u.is_cto ? '<span class="led-badge led-badge--gold">CTO</span>' : '',
                           u.is_ceo ? '<span class="led-badge led-badge--gold" title="Dirección Administrativa">DA</span>' : '',
                           u.role === 'super_admin' ? '<span class="led-badge led-badge--red">SUPER</span>' : '',
+                          u.security_tier === 'prereg_basic'
+                            ? `<span class="led-badge led-badge--gold" title="Pre-registro fácil de lanzamiento">Pre-reg · ${esc(u.age || '?')} años</span>`
+                            : '',
+                          Number(u.face_points_count || 0) >= 50 && u.face_mesh_hash
+                            ? `<span class="led-badge led-badge--green mono" title="Modelo facial 50 puntos cifrado AES-256-GCM + HMAC-SHA256">✓ 50 pts · ${esc(String(u.face_mesh_hash).slice(0, 8))}…</span>`
+                            : '',
                           u.last_terms_hash
                             ? `<span class="led-badge led-badge--green mono" title="Firma T&amp;C HMAC-SHA256 verificada · IP ${esc(u.last_terms_ip || '—')} · ${esc(u.last_terms_country || '')} · ${esc(fmtDate(u.last_terms_at))}">✓ HASH ${esc(u.last_terms_hash.slice(0, 10))}…</span>`
                             : u.terms_accepted_at
@@ -4165,6 +4171,7 @@ async function renderSettingsView(vp) {
   ];
 
   const minVer = s.min_mobile_version || { android: '1.0.0', ios: '1.0.0', force_update: false };
+  const lpc = s.launch_prereg_config || { enabled: true, video_url: '', skip_after_sec: 0, headline: 'Bienvenido a Credo', subtitle: 'Tu espacio de fe, oración, radio en vivo y comunidad.' };
   const cp = s.cedula_providers || { enable_dgii: true, enable_photo_ocr: true };
   const wc = s.whop_config || { enabled: true, mode: 'live', company_id: '', webhook_url: 'https://credoapp.tech/api/webhooks/whop' };
   const sc = s.smtp_config || { enabled: true, host: 'smtp.hostinger.com', port: 465, user: 'send@credoapp.tech', from_name: 'Credo', from_email: 'send@credoapp.tech', has_pass: false, configured: false };
@@ -4343,6 +4350,39 @@ async function renderSettingsView(vp) {
         <div class="core-field"><label>Motor Facial Biométrico</label><input readonly value="OpenCV YuNet + SFace 128-D ONNX (Local)" class="mono" /></div>
       </div>
     </div>
+
+    <div class="core-panel">
+      <div class="core-panel-head">
+        <div>
+          <h3 class="core-panel-title">Video y Pre-registro de Lanzamiento (Acceso Fácil)</h3>
+          <p class="core-panel-sub">Video introductorio con botón Saltar seguido del panel simple para personas mayores (Edad, Nombre, WhatsApp y Foto de 50 puntos cifrados).</p>
+        </div>
+        <span class="led-badge ${lpc.enabled !== false ? 'led-badge--green' : 'led-badge--muted'}">
+          <i class="led ${lpc.enabled !== false ? 'led--green' : 'led--muted'}"></i>
+          ${lpc.enabled !== false ? 'ACTIVO' : 'DESACTIVADO'}
+        </span>
+      </div>
+      <form id="launchPreregCfgForm" class="core-form" style="margin-top:8px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" name="enabled" ${lpc.enabled !== false ? 'checked' : ''} /> Activar pantalla de video + pre-registro para nuevos visitantes
+        </label>
+        <div class="core-form-grid">
+          <div class="core-field">
+            <label>URL del video de bienvenida (.mp4)</label>
+            <input name="video_url" value="${esc(lpc.video_url || '')}" placeholder="/media/launch-intro.mp4 o https://..." class="mono" />
+          </div>
+          <div class="core-field">
+            <label>Título de bienvenida</label>
+            <input name="headline" value="${esc(lpc.headline || 'Bienvenido a Credo')}" />
+          </div>
+        </div>
+        <div class="core-field">
+          <label>Subtítulo de bienvenida</label>
+          <input name="subtitle" value="${esc(lpc.subtitle || 'Tu espacio de fe, oración, radio en vivo y comunidad.')}" />
+        </div>
+        <div><button type="submit" class="btn-primary">Guardar Video y Pre-registro</button></div>
+      </form>
+    </div>
   `;
 
   vp.querySelectorAll('[data-ks-key]').forEach((btn) =>
@@ -4382,6 +4422,33 @@ async function renderSettingsView(vp) {
         },
       });
       toast('Parámetros del sistema guardados', 'ok');
+      renderSettingsView(vp);
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('launchPreregCfgForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    try {
+      await api('/settings', {
+        method: 'PUT',
+        body: {
+          settings: {
+            launch_prereg_config: {
+              enabled: fd.get('enabled') === 'on',
+              video_url: String(fd.get('video_url') || '').trim(),
+              skip_after_sec: 0,
+              headline: String(fd.get('headline') || 'Bienvenido a Credo').trim() || 'Bienvenido a Credo',
+              subtitle:
+                String(fd.get('subtitle') || 'Tu espacio de fe, oración, radio en vivo y comunidad.').trim() ||
+                'Tu espacio de fe, oración, radio en vivo y comunidad.',
+            },
+          },
+        },
+      });
+      toast('Configuración de video y pre-registro guardada', 'ok');
       renderSettingsView(vp);
     } catch (err) {
       toast(err.message, 'err');

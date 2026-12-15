@@ -1,9 +1,11 @@
+const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../db/pool');
 const { ALL_RANKS, isClergyRank } = require('../config');
 const { requireAuth, signToken } = require('../middleware/auth');
 const { serializeUserSummary } = require('../utils/hierarchy');
+const { getSetting } = require('../services/systemState');
 const { apiCache } = require('../utils/fastCache');
 
 const router = express.Router();
@@ -52,12 +54,14 @@ const {
   formatCedula,
   maskCedula,
   hashDocumentId,
+  hashFaceMesh,
   encryptCedula,
   encryptJson,
   decryptJson,
   normalizeExactFullName,
   scanDocumentPhoto,
   verifySelfieAgainstEmbedding,
+  extractFaceMeshFromDataUrl,
   signScanToken,
   verifyScanToken,
   signIdentityProof,
@@ -107,6 +111,247 @@ function allowCedulaProbe(ip) {
   cedulaCheckWindow.set(key, prev);
   return true;
 }
+
+let preregSchemaReadyPromise = null;
+function ensurePreregSchema() {
+  if (!preregSchemaReadyPromise) {
+    preregSchemaReadyPromise = pool
+      .query(
+        `ALTER TABLE users ADD COLUMN IF NOT EXISTS age INTEGER;
+         ALTER TABLE users ADD COLUMN IF NOT EXISTS security_tier TEXT NOT NULL DEFAULT 'standard';
+         ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_enc TEXT NOT NULL DEFAULT '';
+         ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_hash TEXT NOT NULL DEFAULT '';
+         ALTER TABLE users ADD COLUMN IF NOT EXISTS face_points_count INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_created_at TIMESTAMPTZ;
+         CREATE INDEX IF NOT EXISTS idx_users_face_mesh_hash ON users(face_mesh_hash) WHERE face_mesh_hash <> '';
+         CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';`
+      )
+      .catch((err) => {
+        console.warn('[auth/ensurePreregSchema]', err.message);
+      });
+  }
+  return preregSchemaReadyPromise;
+}
+ensurePreregSchema();
+
+function normalizeWhatsAppPhone(raw) {
+  const digits = normalizeDigits(raw);
+  if (digits.length < 8 || digits.length > 15) return null;
+  if (digits.length === 10 && /^(809|829|849)/.test(digits)) {
+    return { digits: `1${digits}`, formatted: `+1${digits}`, countryCode: 'DO' };
+  }
+  if (digits.length === 11 && /^1(809|829|849)/.test(digits)) {
+    return { digits, formatted: `+${digits}`, countryCode: 'DO' };
+  }
+  return { digits, formatted: `+${digits}`, countryCode: 'DO' };
+}
+
+function buildPreregUsernameSlug(fullName) {
+  const base = String(fullName || 'fiel')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 18);
+  const safeBase = base.length >= 3 ? base : 'fiel_credo';
+  const suffix = String(1000 + crypto.randomInt(9000));
+  return `${safeBase}_${suffix}`.slice(0, 28);
+}
+
+// GET /api/v1/auth/launch-config — Public launch video + easy senior pre-registration config
+router.get('/launch-config', async (_req, res) => {
+  await ensurePreregSchema();
+  const cfg = getSetting('launch_prereg_config') || {};
+  return res.status(200).json({
+    enabled: cfg.enabled !== false,
+    video_url: String(cfg.video_url || '').trim(),
+    skip_after_sec: Number(cfg.skip_after_sec || 0),
+    headline: String(cfg.headline || 'Bienvenido a Credo').trim() || 'Bienvenido a Credo',
+    subtitle:
+      String(cfg.subtitle || 'Tu espacio de fe, oración, radio en vivo y comunidad.').trim() ||
+      'Tu espacio de fe, oración, radio en vivo y comunidad.',
+  });
+});
+
+// POST /api/v1/auth/pre-register/analyze-photo — Detect face & preview 50-point model before submitting
+router.post('/pre-register/analyze-photo', async (req, res) => {
+  try {
+    if (!allowCedulaProbe(req.ip)) {
+      return res.status(429).json({ error: 'Espera un momento antes de analizar otra foto.' });
+    }
+    const { photo_data_url = '' } = req.body || {};
+    if (!photo_data_url) {
+      return res.status(400).json({ error: 'Sube o toma una foto primero.' });
+    }
+    const mesh = await extractFaceMeshFromDataUrl(photo_data_url);
+    return res.status(200).json({
+      ok: true,
+      face_detected: Boolean(mesh.faceDetected),
+      points_count: Number(mesh.pointsCount || 0),
+      confidence_pct: Number(mesh.confidencePct || 0),
+      preview_points: Array.isArray(mesh.points) ? mesh.points.slice(0, 50) : [],
+      message: mesh.message || (mesh.faceDetected ? 'Rostro detectado · 50 puntos listos.' : 'Foto lista.'),
+    });
+  } catch (err) {
+    console.error('[auth/pre-register/analyze-photo]', err);
+    return res.status(500).json({ error: 'No se pudo analizar la foto en este momento.' });
+  }
+});
+
+// POST /api/v1/auth/pre-register — Easy launch onboarding for seniors (name, age, WhatsApp, photo + 50-pt encrypted hash)
+router.post('/pre-register', async (req, res) => {
+  await ensurePreregSchema();
+  const client = await pool.connect();
+  try {
+    if (!allowCedulaProbe(req.ip)) {
+      return res.status(429).json({ error: 'Demasiados intentos en poco tiempo. Espera unos minutos.' });
+    }
+    const regKill = getSetting('block_registrations');
+    if (regKill?.enabled) {
+      return res.status(503).json({ error: 'Los registros están temporalmente pausados por mantenimiento.' });
+    }
+
+    const { full_name = '', age, whatsapp = '', photo_data_url = '', terms_accepted } = req.body || {};
+    const cleanName = String(full_name || '').trim().replace(/\s+/g, ' ');
+    const parsedAge = Number(age);
+    const wa = normalizeWhatsAppPhone(whatsapp);
+
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      return res.status(400).json({ error: 'Por favor escribe tu nombre completo.' });
+    }
+    if (!Number.isInteger(parsedAge) || parsedAge < 13 || parsedAge > 120) {
+      return res.status(400).json({ error: 'Por favor escribe una edad válida.' });
+    }
+    if (!wa) {
+      return res.status(400).json({ error: 'Escribe un número de WhatsApp válido (con código de área o país).' });
+    }
+    if (
+      !requireTermsAccepted(
+        { body: { terms_accepted } },
+        res,
+        'Marca la casilla para aceptar los Términos y Condiciones y la Política de Privacidad.'
+      )
+    ) {
+      return;
+    }
+
+    const dupPhone = await pool.query(
+      `SELECT id FROM users WHERE REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g') = $1 LIMIT 1`,
+      [wa.digits]
+    );
+    if (dupPhone.rows[0]) {
+      return res.status(409).json({
+        error: 'Este número de WhatsApp ya está registrado en Credo. Inicia sesión si ya tienes cuenta.',
+      });
+    }
+
+    let avatarAssetId = null;
+    let avatarUrl = '';
+    let faceMeshEnc = '';
+    let faceMeshHash = '';
+    let facePointsCount = 0;
+
+    if (photo_data_url) {
+      const parsedImg = parseAndValidateImageDataUrl(photo_data_url, 4 * 1024 * 1024);
+      if (!parsedImg.ok) {
+        return res.status(400).json({ error: parsedImg.error });
+      }
+      const mesh = await extractFaceMeshFromDataUrl(photo_data_url);
+      if (mesh.faceDetected && Array.isArray(mesh.points) && mesh.points.length >= 50) {
+        facePointsCount = 50;
+        faceMeshEnc = encryptJson({
+          v: 1,
+          points_count: 50,
+          points: mesh.points.slice(0, 50),
+          embedding: Array.isArray(mesh.embedding) ? mesh.embedding : [],
+          captured_at: new Date().toISOString(),
+        });
+        faceMeshHash = hashFaceMesh({ points: mesh.points.slice(0, 50), embedding: mesh.embedding || [] });
+      }
+
+      const mediaRes = await pool.query(
+        `INSERT INTO media_assets (mime_type, data) VALUES ($1, $2) RETURNING id`,
+        [parsedImg.mime, parsedImg.buffer]
+      );
+      avatarAssetId = mediaRes.rows[0].id;
+      avatarUrl = `/api/v1/media/${avatarAssetId}`;
+    }
+
+    // Reserve unique username + internal pre-reg email
+    let candidateUsername = buildPreregUsernameSlug(cleanName);
+    const existsU = await pool.query(`SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1`, [candidateUsername]);
+    if (existsU.rows[0]) {
+      candidateUsername = `${candidateUsername.slice(0, 20)}_${crypto.randomBytes(2).toString('hex')}`;
+    }
+    const internalEmail = `wa_${wa.digits}@prereg.credoapp.tech`;
+    const randomPassHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+
+    await client.query('BEGIN');
+    const ins = await client.query(
+      `INSERT INTO users (
+         email, password_hash, username, full_name, age, phone,
+         ecclesiastical_rank, country_code, languages, preferred_locale,
+         avatar_color, avatar_url, verification_status, verification_note,
+         is_admin, account_status, moderation_status, security_tier,
+         face_mesh_enc, face_mesh_hash, face_points_count, face_mesh_created_at,
+         terms_accepted_version, terms_accepted_at
+       ) VALUES (
+         $1, $2, $3, $4, $5, $6,
+         'lay', $7, ARRAY['es'], 'es',
+         '#007AFF', $8, 'unverified', 'Pre-registro de lanzamiento',
+         FALSE, 'active', 'active', 'prereg_basic',
+         $9, $10, $11, CASE WHEN $11 > 0 THEN NOW() ELSE NULL END,
+         $12, NOW()
+       )
+       RETURNING *`,
+      [
+        internalEmail,
+        randomPassHash,
+        candidateUsername,
+        cleanName,
+        parsedAge,
+        wa.formatted,
+        wa.countryCode,
+        avatarUrl,
+        faceMeshEnc,
+        faceMeshHash,
+        facePointsCount,
+        CURRENT_TERMS_VERSION,
+      ]
+    );
+    const newUser = ins.rows[0];
+    if (avatarAssetId) {
+      await client.query(`UPDATE media_assets SET uploader_id = $1 WHERE id = $2`, [newUser.id, avatarAssetId]);
+    }
+    await client.query('COMMIT');
+
+    await recordLegalAcceptance({
+      req,
+      userId: newUser.id,
+      email: internalEmail,
+      actionType: 'pre_register',
+      metadata: { age: parsedAge, phone_masked: `***${wa.digits.slice(-4)}`, face_points_count: facePointsCount },
+    }).catch(() => {});
+
+    apiCache.invalidate('users:');
+    const token = signToken(newUser);
+    const userSummary = await enrichUser(newUser);
+    return res.status(201).json({
+      token,
+      user: userSummary,
+      face_secured: facePointsCount === 50,
+      face_points_count: facePointsCount,
+      face_mesh_hash_preview: faceMeshHash ? faceMeshHash.slice(0, 12) : '',
+    });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch {}
+    console.error('[auth/pre-register]', err);
+    return res.status(500).json({ error: 'No se pudo completar tu pre-registro. Inténtalo de nuevo.' });
+  } finally {
+    client.release();
+  }
+});
 
 // GET /api/v1/auth/id-templates — Public JSON country ID molds (for camera guide overlay & selector)
 router.get('/id-templates', (_req, res) => {
@@ -1250,8 +1495,6 @@ router.get('/me', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'No se pudo cargar tu perfil.' });
   }
 });
-
-const crypto = require('crypto');
 
 function hashClaimToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken || '').trim()).digest('hex');
