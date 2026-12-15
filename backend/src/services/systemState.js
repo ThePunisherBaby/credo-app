@@ -22,7 +22,7 @@ const DEFAULT_SETTINGS = {
   banned_words: { words: [] },
   launch_prereg_config: {
     enabled: true,
-    video_url: '',
+    video_url: 'https://media.credoapp.tech/credo-media/files/2026/12/bd79b9f7d8fcfbeea669dd2ce963b5bd.mp4',
     skip_after_sec: 0,
     headline: 'Bienvenido a Credo',
     subtitle: 'Tu espacio de fe, oración, radio en vivo y comunidad.',
