@@ -106,7 +106,7 @@ function ensureSplashAdsSchema() {
            TRUE, TRUE, 0,
            TRUE, TRUE,
            'all', '{}'::text[], '{}'::text[], 'all',
-           'once_per_session', 100, 'active', NOW(), NOW() + INTERVAL '5 months'
+           'every_visit', 100, 'active', NOW(), NOW() + INTERVAL '5 months'
          )
          ON CONFLICT (slug) DO NOTHING`,
         [DEFAULT_WELCOME_VIDEO_DESKTOP, DEFAULT_WELCOME_VIDEO_MOBILE]
@@ -221,9 +221,9 @@ function normalizeSplashPayload(body = {}, existing = null) {
   const target_devices = VALID_SPLASH_DEVICES.has(rawDevice) ? rawDevice : 'all';
 
   const rawFreq = String(
-    b.frequency_cap !== undefined ? b.frequency_cap : existing?.frequency_cap || 'once_per_session'
+    b.frequency_cap !== undefined ? b.frequency_cap : existing?.frequency_cap || 'every_visit'
   ).trim();
-  const frequency_cap = VALID_SPLASH_FREQUENCIES.has(rawFreq) ? rawFreq : 'once_per_session';
+  const frequency_cap = VALID_SPLASH_FREQUENCIES.has(rawFreq) ? rawFreq : 'every_visit';
 
   const priority = Math.max(1, Math.min(1000, Number.parseInt(String(b.priority ?? existing?.priority ?? 10), 10) || 10));
 
