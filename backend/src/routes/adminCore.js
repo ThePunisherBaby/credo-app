@@ -1942,28 +1942,210 @@ router.post('/users/:id/impersonate', async (req, res) => {
 });
 
 router.delete('/users/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: 'ID de usuario inválido.' });
+  }
+
+  let client = null;
   try {
-    const id = Number(req.params.id);
-    const uRes = await pool.query('SELECT id, username, email, is_cto, is_ceo FROM users WHERE id = $1 LIMIT 1', [id]);
-    if (!uRes.rows[0]) return res.status(404).json({ error: 'Usuario no encontrado' });
-    if (uRes.rows[0].is_cto || uRes.rows[0].is_ceo || id === req.admin.id) {
+    const uRes = await pool.query(
+      `SELECT id, username, full_name, email, cedula_hash, cedula_photo_id, avatar_url, cover_url, is_cto, is_ceo
+         FROM users WHERE id = $1 LIMIT 1`,
+      [id]
+    );
+    const u = uRes.rows[0];
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+    if (u.is_cto || u.is_ceo || id === req.admin.id) {
       return res.status(400).json({ error: 'No puedes eliminar cuentas ejecutivas ni tu propia cuenta.' });
     }
-    await pool.query('DELETE FROM ip_visit_history WHERE user_id = $1', [id]);
-    await pool.query('DELETE FROM users WHERE id = $1', [id]);
+
+    const userEmail = String(u.email || '').trim();
+    const cedulaHash = String(u.cedula_hash || '').trim();
+
+    // Collect all Edge/R2 media URLs, post IDs, biometric photo IDs, and conversations before deleting DB rows
+    const [postsRes, storiesRes, campRes, mediaObjRes, regPhotosRes, convRes] = await Promise.all([
+      pool.query('SELECT id, image_url, video_url FROM posts WHERE author_id = $1', [id]),
+      pool.query('SELECT image_url FROM stories WHERE author_id = $1', [id]),
+      pool.query(
+        `SELECT media_url FROM campaigns
+          WHERE creator_user_id = $1
+             OR organization_id IN (SELECT id FROM organizations WHERE owner_user_id = $1)`,
+        [id]
+      ),
+      pool.query(`SELECT public_url FROM media_objects WHERE uploader_id = $1 AND status = 'ready'`, [id]).catch(() => ({ rows: [] })),
+      pool
+        .query(
+          `SELECT cedula_photo_id FROM registration_requests
+            WHERE approved_user_id = $1
+               OR ($2 <> '' AND LOWER(email) = LOWER($2))
+               OR ($3 <> '' AND cedula_hash = $3)`,
+          [id, userEmail, cedulaHash]
+        )
+        .catch(() => ({ rows: [] })),
+      pool.query('SELECT DISTINCT conversation_id FROM conversation_members WHERE user_id = $1', [id]).catch(() => ({ rows: [] })),
+    ]);
+
+    const postIds = postsRes.rows.map((p) => Number(p.id)).filter((n) => Number.isInteger(n) && n > 0);
+    const edgeUrlSet = new Set();
+    const collectUrl = (val) => {
+      const s = String(val || '').trim();
+      if (s && (/^https?:\/\//i.test(s) || s.startsWith('/media/'))) edgeUrlSet.add(s);
+    };
+    collectUrl(u.avatar_url);
+    collectUrl(u.cover_url);
+    for (const p of postsRes.rows) {
+      collectUrl(p.image_url);
+      collectUrl(p.video_url);
+    }
+    for (const st of storiesRes.rows) collectUrl(st.image_url);
+    for (const cp of campRes.rows) collectUrl(cp.media_url);
+    for (const mo of mediaObjRes.rows) collectUrl(mo.public_url);
+    const edgeUrls = [...edgeUrlSet];
+
+    const photoIdSet = new Set();
+    if (Number.isInteger(Number(u.cedula_photo_id)) && Number(u.cedula_photo_id) > 0) {
+      photoIdSet.add(Number(u.cedula_photo_id));
+    }
+    for (const rr of regPhotosRes.rows) {
+      const pid = Number(rr.cedula_photo_id);
+      if (Number.isInteger(pid) && pid > 0) photoIdSet.add(pid);
+    }
+    const cedulaPhotoIds = [...photoIdSet];
+    const convIds = convRes.rows.map((c) => Number(c.conversation_id)).filter((n) => Number.isInteger(n) && n > 0);
+
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    const purged = {};
+    let spIdx = 0;
+    const safeDelete = async (label, sql, params) => {
+      spIdx += 1;
+      const sp = `sp_wipe_${spIdx}`;
+      await client.query(`SAVEPOINT ${sp}`);
+      try {
+        const r = await client.query(sql, params);
+        purged[label] = r.rowCount || 0;
+        await client.query(`RELEASE SAVEPOINT ${sp}`);
+      } catch (e) {
+        await client.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+        if (!['42P01', '42703'].includes(e?.code)) {
+          console.warn(`[admin/obliterate:${label}]`, e.message);
+        }
+      }
+    };
+
+    await safeDelete(
+      'content_reports',
+      `DELETE FROM content_reports
+        WHERE reporter_id = $1
+           OR (target_type = 'user' AND target_id = $1)
+           OR (target_type = 'post' AND target_id = ANY($2::int[]))`,
+      [id, postIds]
+    );
+    await safeDelete('prayer_intentions', 'DELETE FROM prayer_intentions WHERE user_id = $1', [id]);
+    await safeDelete('parish_offerings', 'DELETE FROM parish_offerings WHERE user_id = $1', [id]);
+    await safeDelete('rosary_audio_tracks', 'DELETE FROM rosary_audio_tracks WHERE uploader_id = $1', [id]);
+    await safeDelete('billing_transactions', 'DELETE FROM billing_transactions WHERE user_id = $1', [id]);
+    await safeDelete('campaigns', 'DELETE FROM campaigns WHERE creator_user_id = $1', [id]);
+    await safeDelete('approval_requests', 'DELETE FROM approval_requests WHERE submitted_by = $1', [id]);
+    await safeDelete('audit_logs', 'DELETE FROM audit_logs WHERE actor_user_id = $1', [id]);
+    await safeDelete(
+      'enterprise_leads',
+      `DELETE FROM enterprise_leads WHERE user_id = $1 OR ($2 <> '' AND LOWER(corporate_email) = LOWER($2))`,
+      [id, userEmail]
+    );
+    await safeDelete('campaign_leads', 'DELETE FROM campaign_leads WHERE user_id = $1', [id]);
+    await safeDelete('media_assets', 'DELETE FROM media_assets WHERE uploader_id = $1', [id]);
+    await safeDelete('media_objects', 'DELETE FROM media_objects WHERE uploader_id = $1', [id]);
+    await safeDelete('ip_visit_history', 'DELETE FROM ip_visit_history WHERE user_id = $1', [id]);
+    await safeDelete('platform_ad_events', 'DELETE FROM platform_ad_events WHERE user_id = $1', [id]);
+    await safeDelete(
+      'legal_acceptances',
+      `DELETE FROM legal_acceptances WHERE user_id = $1 OR ($2 <> '' AND LOWER(email) = LOWER($2))`,
+      [id, userEmail]
+    );
+    if (userEmail) {
+      await safeDelete('email_otp_codes', 'DELETE FROM email_otp_codes WHERE LOWER(email) = LOWER($1)', [userEmail]);
+    }
+    await safeDelete(
+      'registration_requests',
+      `DELETE FROM registration_requests
+        WHERE approved_user_id = $1
+           OR ($2 <> '' AND LOWER(email) = LOWER($2))
+           OR ($3 <> '' AND cedula_hash = $3)`,
+      [id, userEmail, cedulaHash]
+    );
+
+    const userDelRes = await client.query('DELETE FROM users WHERE id = $1', [id]);
+    purged.users = userDelRes.rowCount || 0;
+
+    if (cedulaPhotoIds.length > 0 || cedulaHash) {
+      await safeDelete(
+        'cedula_photos',
+        `DELETE FROM cedula_photos WHERE id = ANY($1::int[]) OR ($2 <> '' AND cedula_hash = $2)`,
+        [cedulaPhotoIds, cedulaHash]
+      );
+    }
+    if (cedulaHash) {
+      await safeDelete('cedula_lookup_cache', 'DELETE FROM cedula_lookup_cache WHERE cedula_hash = $1', [cedulaHash]);
+    }
+    if (convIds.length > 0) {
+      await safeDelete(
+        'conversations_orphaned',
+        `DELETE FROM conversations c
+          WHERE c.id = ANY($1::int[])
+            AND NOT EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.id)`,
+        [convIds]
+      );
+    }
+
+    await client.query('COMMIT');
+    client.release();
+    client = null;
+
+    // Best-effort purge of all 4TB Edge/R2 media files owned by the user
+    let edgeFilesDeleted = 0;
+    for (let i = 0; i < edgeUrls.length; i += 5) {
+      const batch = edgeUrls.slice(i, i + 5);
+      const results = await Promise.all(batch.map((url) => deleteEdgeMediaByUrl(url).catch(() => false)));
+      edgeFilesDeleted += results.filter(Boolean).length;
+    }
+
     evictSessionsForUserOrIp({ userId: id });
     apiCache.invalidate('users:');
     apiCache.invalidate('posts:');
+    apiCache.invalidate('vids:');
+    apiCache.invalidate('stories:');
+    apiCache.invalidate('prayers:');
+    apiCache.invalidate('explore:');
+
     await writeAdminAudit({
       admin: req.admin,
-      action: 'user.deleted_permanently',
+      action: 'user.obliterated_permanently',
       targetType: 'user',
       targetId: String(id),
-      before: uRes.rows[0],
+      before: { id: u.id, username: u.username, email: u.email, full_name: u.full_name },
+      after: { edge_files_deleted: edgeFilesDeleted, posts_deleted: postIds.length, purged },
       ip: getClientIp(req),
     });
-    return res.json({ ok: true });
+
+    return res.json({
+      ok: true,
+      obliterated: true,
+      deleted_user: { id: u.id, username: u.username },
+      stats: {
+        edge_files_deleted: edgeFilesDeleted,
+        posts_deleted: postIds.length,
+        purged,
+      },
+    });
   } catch (err) {
+    if (client) {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
+    console.error('[admin/obliterate-user]', err);
     return res.status(500).json({ error: err.message });
   }
 });

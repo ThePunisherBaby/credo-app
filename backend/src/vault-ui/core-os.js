@@ -2524,6 +2524,92 @@ async function impersonateUser(userId) {
   }
 }
 
+function openObliterateUserModal(user, onDeleted) {
+  if (!user) return;
+  if (user.is_cto || user.is_ceo || Number(user.id) === Number(state.admin?.id)) {
+    toast('No puedes eliminar cuentas ejecutivas ni tu propia cuenta.', 'err');
+    return;
+  }
+  const uname = String(user.username || '').trim();
+  openModal(
+    'Eliminar Usuario y Toda su Existencia',
+    `
+    <form id="obliterateUserForm" class="core-form">
+      <div class="core-alert core-alert--err">
+        <strong>Acción irreversible (borrado total):</strong> Vas a eliminar permanentemente a
+        <strong>@${esc(uname)}</strong> (${esc(user.full_name || 'Sin nombre')}, #${user.id}${user.email ? ` · ${esc(user.email)}` : ''}).
+      </div>
+      <div style="font-size:12.5px;color:var(--c-ink-2);line-height:1.5">
+        Se borrarán de raíz y sin recuperación posible:
+        <ul style="margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
+          <li>Cuenta, perfil, seguidores, asignaciones y sesiones activas.</li>
+          <li>Publicaciones, historias, comentarios, reacciones, oraciones y mensajes privados.</li>
+          <li>Archivos multimedia en el almacenamiento 4TB Edge (avatar, portada, videos, fotos).</li>
+          <li>Foto de cédula, selfie y registros biométricos de verificación.</li>
+          <li>Firmas T&amp;C, códigos OTP, solicitudes de registro, organizaciones, campañas e historial de IPs.</li>
+        </ul>
+      </div>
+      <div class="core-field">
+        <label for="obliterateConfirmInput">Escribe <strong class="mono">ELIMINAR</strong> o <strong class="mono">@${esc(uname)}</strong> para confirmar</label>
+        <input id="obliterateConfirmInput" name="confirm" type="text" required autocomplete="off" spellcheck="false" placeholder="ELIMINAR" />
+      </div>
+      <div id="obliterateErr" class="core-alert core-alert--err" hidden role="alert"></div>
+      <div class="core-actions-row" style="justify-content:flex-end">
+        <button type="button" class="btn-ghost" id="obliterateCancelBtn">Cancelar</button>
+        <button type="submit" class="btn-danger" id="obliterateSubmitBtn">Eliminar Existencia Permanentemente</button>
+      </div>
+    </form>
+  `,
+    (body) => {
+      body.querySelector('#obliterateCancelBtn')?.addEventListener('click', closeModal);
+      body.querySelector('#obliterateUserForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const rawVal = String(body.querySelector('#obliterateConfirmInput')?.value || '').trim();
+        const norm = rawVal.toLowerCase();
+        const errEl = body.querySelector('#obliterateErr');
+        const subBtn = body.querySelector('#obliterateSubmitBtn');
+        if (errEl) errEl.hidden = true;
+
+        const validMatch =
+          rawVal.toUpperCase() === 'ELIMINAR' ||
+          norm === uname.toLowerCase() ||
+          norm === `@${uname.toLowerCase()}`;
+        if (!validMatch) {
+          if (errEl) {
+            errEl.textContent = `Debes escribir exactamente ELIMINAR o @${uname}.`;
+            errEl.hidden = false;
+          }
+          return;
+        }
+
+        if (subBtn) {
+          subBtn.disabled = true;
+          subBtn.textContent = 'Eliminando existencia completa…';
+        }
+        try {
+          const res = await api(`/users/${user.id}`, { method: 'DELETE' });
+          closeModal();
+          toast(
+            `✓ @${uname} eliminado por completo (${res.stats?.edge_files_deleted || 0} archivos Edge borrados).`,
+            'ok'
+          );
+          if (onDeleted) onDeleted(res);
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err.message || 'No se pudo eliminar al usuario.';
+            errEl.hidden = false;
+          }
+          if (subBtn) {
+            subBtn.disabled = false;
+            subBtn.textContent = 'Eliminar Existencia Permanentemente';
+          }
+        }
+      });
+      body.querySelector('#obliterateConfirmInput')?.focus();
+    }
+  );
+}
+
 async function renderUsersView(vp) {
   const tab = state.activeTabs.users || 'directory';
   const f = state.userFilters;
@@ -2623,6 +2709,11 @@ async function renderUsersView(vp) {
                         <button type="button" class="action-pill action-pill--gold" data-u-plan="${u.id}">Plan/Credo</button>
                         <button type="button" class="action-pill action-pill--danger" data-u-mod="${u.id}">Sanción</button>
                         <button type="button" class="action-pill" data-u-imp="${u.id}">Impersonar</button>
+                        ${
+                          !u.is_cto && !u.is_ceo && Number(u.id) !== Number(state.admin?.id)
+                            ? `<button type="button" class="action-pill action-pill--danger" data-u-nuke="${u.id}" title="Eliminar usuario y borrar toda su existencia">Eliminar todo</button>`
+                            : ''
+                        }
                       </div>
                     </td>
                   </tr>`;
@@ -2782,6 +2873,12 @@ async function renderUsersView(vp) {
   vp.querySelectorAll('[data-u-imp]').forEach((b) =>
     b.addEventListener('click', () => impersonateUser(Number(b.dataset.uImp)))
   );
+  vp.querySelectorAll('[data-u-nuke]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const u = users.find((x) => x.id === Number(b.dataset.uNuke));
+      if (u) openObliterateUserModal(u, () => renderUsersView(vp));
+    })
+  );
   vp.querySelectorAll('[data-req-approve]').forEach((b) =>
     b.addEventListener('click', async () => {
       try {
@@ -2894,7 +2991,7 @@ async function renderUserDossierView(vp, userId) {
           <div class="core-field"><label>Biografía</label><textarea name="bio" rows="3">${esc(u.bio || '')}</textarea></div>
           <div class="core-field"><label>Lema / Motto</label><input name="motto" value="${esc(u.motto || '')}" /></div>
           <div class="core-actions-row" style="justify-content:space-between">
-            <button type="button" class="btn-danger" id="dosDeleteUserBtn">Eliminar Cuenta Definitivamente</button>
+            <button type="button" class="btn-danger" id="dosDeleteUserBtn">Eliminar Usuario y Toda su Existencia</button>
             <button type="submit" class="btn-primary">Guardar Cambios del Perfil</button>
           </div>
         </form>`
@@ -3098,15 +3195,8 @@ async function renderUserDossierView(vp, userId) {
     }
   });
 
-  $('dosDeleteUserBtn')?.addEventListener('click', async () => {
-    if (!confirm(`¿ELIMINAR PERMANENTEMENTE a @${u.username}? Esta acción no se puede deshacer.`)) return;
-    try {
-      await api(`/users/${u.id}`, { method: 'DELETE' });
-      toast('Cuenta eliminada', 'ok');
-      navigate('/diosesmiguia/users');
-    } catch (err) {
-      toast(err.message, 'err');
-    }
+  $('dosDeleteUserBtn')?.addEventListener('click', () => {
+    openObliterateUserModal(u, () => navigate('/diosesmiguia/users'));
   });
 
   vp.querySelectorAll('[data-del-post]').forEach((b) =>
