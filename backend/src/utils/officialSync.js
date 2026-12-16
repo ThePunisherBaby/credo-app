@@ -3,7 +3,14 @@
 
 const { pool } = require('../db/pool');
 
-const ALLOWED_PROXY_HOSTS = new Set(['aire96fm.com.do', 'www.aire96fm.com.do', 'reflexionandolapalabra.com', 'www.reflexionandolapalabra.com']);
+const ALLOWED_PROXY_HOSTS = new Set([
+  'aire96fm.com.do',
+  'www.aire96fm.com.do',
+  'reflexionandolapalabra.com',
+  'www.reflexionandolapalabra.com',
+  'lh3.googleusercontent.com',
+  'media.credoapp.tech',
+]);
 
 const ENTITY_MAP = {
   '&amp;': '&',
