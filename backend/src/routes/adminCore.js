@@ -751,12 +751,23 @@ router.get('/auth/me', async (req, res) => {
     [req.admin.id]
   );
   const m = rows[0] || {};
+  let totpEnabled = Boolean(m.totp_enabled);
+  let totpEnrolledAt = m.totp_enrolled_at || null;
+  let backupCodesRemaining = Number(m.backup_codes_remaining || 0);
+  if (!totpEnabled && (req.admin.is_cto || req.admin.role === 'super_admin')) {
+    const masterOp = await getMasterOperator();
+    if (masterOp?.totp_enabled) {
+      totpEnabled = true;
+      totpEnrolledAt = masterOp.totp_enrolled_at || null;
+      backupCodesRemaining = Array.isArray(masterOp.totp_backup_hashes) ? masterOp.totp_backup_hashes.length : 0;
+    }
+  }
   return res.json({
     admin: {
       ...serializeAdminProfile(req.admin),
-      totp_enabled: Boolean(m.totp_enabled),
-      totp_enrolled_at: m.totp_enrolled_at || null,
-      backup_codes_remaining: Number(m.backup_codes_remaining || 0),
+      totp_enabled: totpEnabled,
+      totp_enrolled_at: totpEnrolledAt,
+      backup_codes_remaining: backupCodesRemaining,
     },
   });
 });
@@ -775,14 +786,22 @@ router.post('/auth/step-up', async (req, res) => {
       return res.status(403).json({ error: 'Cuenta no autorizada.' });
     }
 
+    let totpOwner = user;
+    if (!totpOwner.totp_enabled && (req.admin.is_cto || req.admin.role === 'super_admin')) {
+      const masterOp = await getMasterOperator();
+      if (masterOp?.totp_enabled) {
+        totpOwner = masterOp;
+      }
+    }
+
     let method = 'totp';
-    if (user.totp_enabled) {
+    if (totpOwner.totp_enabled) {
       if (!otpInput) {
         return res.status(400).json({ error: 'Ingresa tu código A2F de Google Authenticator para autorizar esta acción.' });
       }
-      const mfaCheck = await verifyAdminTotpOrBackup(user, otpInput, { allowCurrentStepReuse: true });
+      const mfaCheck = await verifyAdminTotpOrBackup(totpOwner, otpInput, { allowCurrentStepReuse: true });
       if (!mfaCheck.ok) {
-        await recordFailedAdminLogin(ip, user.username);
+        await recordFailedAdminLogin(ip, totpOwner.username || user.username);
         return res.status(401).json({ error: 'Código A2F inválido.' });
       }
       method = mfaCheck.method;
@@ -801,7 +820,7 @@ router.post('/auth/step-up', async (req, res) => {
     failedAdminLogins.delete(ip);
     pruneExpiredStepUpNonces();
     const jti = crypto.randomUUID();
-    const adminKey = user.is_core_operator ? CORE_OPERATOR_SUB : String(user.id);
+    const adminKey = req.admin.is_core_operator ? CORE_OPERATOR_SUB : String(req.admin.id);
     validStepUpNonces.set(jti, {
       adminKey,
       expiresAt: Date.now() + 90_000,

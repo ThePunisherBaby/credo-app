@@ -249,7 +249,10 @@ function promptHighImpactStepUp(actionLabel) {
 
     dlg.innerHTML = `
       <div class="core-dlg-head">
-        <h3 id="coreStepUpTitle">🛡 Autorización Nivel 0 (Alto Impacto)</h3>
+        <h3 id="coreStepUpTitle" style="display:inline-flex;align-items:center;gap:8px">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Autorización Nivel 0 (Alto Impacto)</span>
+        </h3>
         <button type="button" class="action-pill" id="coreStepUpCancelTop">Cancelar</button>
       </div>
       <div class="core-dlg-body">
@@ -268,7 +271,7 @@ function promptHighImpactStepUp(actionLabel) {
           <div class="core-field">
             <label for="stepUpOtpInput">Código A2F (Google Authenticator)</label>
             <span id="stepUpOtpHint" class="core-field-hint">Ingresa los 6 dígitos de tu autenticador de VOXON (o un código de respaldo).</span>
-            <input id="stepUpOtpInput" name="otp" type="text" class="core-otp-input" autocomplete="one-time-code" maxlength="12" required aria-describedby="stepUpOtpHint" placeholder="000000" />
+            <input id="stepUpOtpInput" name="otp" type="text" inputmode="numeric" class="core-otp-input" autocomplete="one-time-code" maxlength="12" required aria-describedby="stepUpOtpHint" placeholder="000000" />
           </div>`
               : `
           <div class="core-field">
@@ -325,7 +328,7 @@ function promptHighImpactStepUp(actionLabel) {
     });
 
     if (!dlg.open) dlg.showModal();
-    dlg.querySelector(a2fOnly ? '#stepUpOtpInput' : '#stepUpPassInput')?.focus();
+    setTimeout(() => dlg.querySelector(a2fOnly ? '#stepUpOtpInput' : '#stepUpPassInput')?.focus(), 40);
   });
 }
 

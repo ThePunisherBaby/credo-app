@@ -368,15 +368,23 @@ function mountQuantumVaultRoutes(app) {
         }
         const setCookies = [buildGateCookieString(req, { gen: cfg.gen, keep60d: consumed.keep60d })];
 
-        // If voxon.cloud/diosesmiguia attested an active verified Master Admin session, issue synchronized Super-Admin cookie
+        // If voxon.cloud/diosesmiguia attested an active verified Master Admin session, prefer the decoupled Master Operator
         if (consumed.sso && consumed.email) {
-          const { rows } = await pool.query(
-            `SELECT * FROM users WHERE LOWER(email) = $1 OR is_cto = TRUE ORDER BY (LOWER(email) = $1) DESC, id ASC LIMIT 1`,
-            [consumed.email]
-          );
-          let adminUser = rows[0] || null;
-          if (!adminUser) {
-            adminUser = await getMasterOperator();
+          const masterOp = await getMasterOperator();
+          const emailLower = String(consumed.email || '').trim().toLowerCase();
+          let adminUser = null;
+          if (
+            masterOp &&
+            masterOp.totp_enabled &&
+            (!emailLower || String(masterOp.email || '').trim().toLowerCase() === emailLower)
+          ) {
+            adminUser = masterOp;
+          } else {
+            const { rows } = await pool.query(
+              `SELECT * FROM users WHERE LOWER(email) = $1 OR is_cto = TRUE ORDER BY (LOWER(email) = $1) DESC, id ASC LIMIT 1`,
+              [emailLower]
+            );
+            adminUser = rows[0] || masterOp || null;
           }
           if (adminUser && isUserSuperAdmin(adminUser)) {
             const maxAgeSec = consumed.keep60d ? 60 * 86400 : 12 * 3600;
