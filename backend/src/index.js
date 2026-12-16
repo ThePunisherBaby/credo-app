@@ -654,11 +654,12 @@ if (fs.existsSync(publicDir)) {
     }
   );
 
-  // Standalone Account Deletion page (Google Play Data Safety / Account Deletion policy)
-  app.get(['/eliminar-cuenta', '/delete-account', '/baja'], (_req, res) => {
+  // Standalone Account Deactivation & Deletion page (Google Play Data Safety / Account Deletion policy)
+  app.get(['/eliminar-cuenta', '/desactivar-cuenta', '/delete-account', '/baja'], (_req, res) => {
     const deleteHtml = path.join(publicDir, 'delete-account.html');
     if (fs.existsSync(deleteHtml)) {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('CDN-Cache-Control', 'no-store');
       return res.sendFile(deleteHtml);
     }
     return res.status(404).type('text/plain').send('Not Found');
