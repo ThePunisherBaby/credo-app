@@ -608,7 +608,8 @@ if (fs.existsSync(publicDir)) {
       etag: true,
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
-          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+          res.setHeader('CDN-Cache-Control', 'no-store');
         } else if (
           filePath.endsWith('.js') ||
           filePath.endsWith('.mjs') ||
@@ -671,7 +672,8 @@ if (fs.existsSync(publicDir)) {
     }
     const indexHtml = path.join(publicDir, 'index.html');
     if (fs.existsSync(indexHtml)) {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('CDN-Cache-Control', 'no-store');
       return res.sendFile(indexHtml);
     }
     return res.status(200).send('Credo API is running.');
