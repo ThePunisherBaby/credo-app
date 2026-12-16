@@ -517,23 +517,83 @@ router.post('/', requireAuth, requireClergy, async (req, res) => {
   }
 });
 
-router.delete('/:id', requireAuth, async (req, res) => {
+function canModeratePosts(user) {
+  return Boolean(
+    user &&
+    (user.is_admin || user.is_ceo || user.is_cto || user.role === 'super_admin')
+  );
+}
+
+function invalidatePostCaches() {
+  apiCache.invalidate('posts:');
+  apiCache.invalidate('vids:');
+  apiCache.invalidate('users:');
+  apiCache.invalidate('stats:');
+}
+
+// Edit own post (title, text, scripture reference). Media is immutable after publishing.
+router.patch('/:id', requireAuth, async (req, res) => {
   try {
     const postId = Number(req.params.id);
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Publicación inválida' });
     const { rows } = await pool.query('SELECT author_id FROM posts WHERE id = $1', [postId]);
-    if (rows.length === 0) return res.status(404).json({ error: 'Post not found' });
-    if (rows[0].author_id !== req.user.id && !req.user.is_admin) {
-      return res.status(403).json({ error: 'Not allowed to delete this post' });
+    if (rows.length === 0) return res.status(404).json({ error: 'La publicación ya no existe' });
+    if (rows[0].author_id !== req.user.id && !canModeratePosts(req.user)) {
+      return res.status(403).json({ error: 'Solo puedes editar tus propias publicaciones' });
     }
-    await pool.query('DELETE FROM posts WHERE id = $1', [postId]);
-    apiCache.invalidate('posts:');
-    apiCache.invalidate('vids:');
-    apiCache.invalidate('users:');
-    apiCache.invalidate('stats:');
+
+    const body = req.body || {};
+    const cleanTitle = String(body.title ?? '').trim().slice(0, 200);
+    const cleanContent = String(body.content ?? '').trim().slice(0, 8000);
+    const cleanScripture = String(body.scripture_ref ?? '').trim().slice(0, 120);
+    if (!cleanContent) {
+      return res.status(400).json({ error: 'El texto de la publicación no puede quedar vacío' });
+    }
+
+    const { containsBannedWord } = require('../services/systemState');
+    const badWord = containsBannedWord(`${cleanTitle} ${cleanContent}`);
+    if (badWord) {
+      return res.status(400).json({ error: `Tu publicación contiene un término no permitido (${badWord}).` });
+    }
+
+    await pool.query(
+      'UPDATE posts SET title = $1, content = $2, scripture_ref = $3 WHERE id = $4',
+      [cleanTitle, cleanContent, cleanScripture, postId]
+    );
+    invalidatePostCaches();
+
+    const fullRes = await pool.query(`${POST_SELECT} WHERE p.id = $1`, [postId]);
+    const [post] = await hydratePosts(fullRes.rows, req.user.id);
+    return res.json({ post });
+  } catch (err) {
+    console.error('[posts/edit]', err);
+    return res.status(500).json({ error: 'No se pudo editar la publicación' });
+  }
+});
+
+router.delete('/:id', requireAuth, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Publicación inválida' });
+    const { rows } = await client.query('SELECT author_id FROM posts WHERE id = $1', [postId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'La publicación ya no existe' });
+    if (rows[0].author_id !== req.user.id && !canModeratePosts(req.user)) {
+      return res.status(403).json({ error: 'Solo puedes eliminar tus propias publicaciones' });
+    }
+    await client.query('BEGIN');
+    // campaigns.post_id has no ON DELETE action: detach promoted posts so deletion never fails
+    await client.query('UPDATE campaigns SET post_id = NULL WHERE post_id = $1', [postId]);
+    await client.query('DELETE FROM posts WHERE id = $1', [postId]);
+    await client.query('COMMIT');
+    invalidatePostCaches();
     return res.json({ deleted: true });
   } catch (err) {
+    try { await client.query('ROLLBACK'); } catch {}
     console.error('[posts/delete]', err);
-    return res.status(500).json({ error: 'Failed to delete post' });
+    return res.status(500).json({ error: 'No se pudo eliminar la publicación' });
+  } finally {
+    client.release();
   }
 });
 
