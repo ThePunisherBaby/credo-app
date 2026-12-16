@@ -244,6 +244,7 @@ async function sendMail({
   securityNote = '',
   inReplyTo = '',
   references = '',
+  attachments = [],
   returnRawMime = false,
   rawHtml = false,
 }) {
@@ -279,6 +280,9 @@ async function sendMail({
   if (String(cc || '').trim()) mailOptions.cc = String(cc).trim();
   if (String(inReplyTo || '').trim()) mailOptions.inReplyTo = String(inReplyTo).trim();
   if (String(references || '').trim()) mailOptions.references = String(references).trim();
+  if (Array.isArray(attachments) && attachments.length > 0) {
+    mailOptions.attachments = attachments;
+  }
 
   let rawMime = null;
   if (returnRawMime) {
@@ -466,6 +470,113 @@ async function sendAccountLifecycleDoneEmail({ to, action = 'deactivate', recipi
   return sendMail({ to, subject: title, html, text });
 }
 
+async function sendInvoicePdfEmail({ to, invoice, pdfBuffer, isOwnerCopy = false }) {
+  const num = String(invoice.invoice_number || `CREDO-${invoice.id || ''}`).trim();
+  const currency = String(invoice.currency || 'USD').toUpperCase();
+  const totalFormatted = (Number(invoice.total_cents || 0) / 100).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const customerName = String(invoice.customer_name || invoice.customer_username || 'Cliente Credo').trim();
+  const customerEmail = String(invoice.customer_email || '').trim();
+  const concept = String(invoice.concept || invoice.plan_sku || 'Servicio Credo').trim();
+  const providerRef = String(invoice.provider_reference || '—').trim();
+  const issuedDate = invoice.issued_at
+    ? new Date(invoice.issued_at).toLocaleString('es-DO', {
+        timeZone: 'America/Santo_Domingo',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : new Date().toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', dateStyle: 'medium', timeStyle: 'short' });
+
+  const eyebrow = isOwnerCopy ? 'Copia Administrativa · Factura PDF' : 'Comprobante de Pago · Factura PDF';
+  const title = isOwnerCopy
+    ? `Nueva factura emitida: ${num}`
+    : `Tu factura de Credo (${num})`;
+
+  const summaryRows = [
+    ['Número de factura', num],
+    ['Fecha de emisión', issuedDate],
+    ['Cliente', `${customerName}${customerEmail ? ` (${customerEmail})` : ''}`],
+    ['Concepto', concept],
+    ['Referencia de pago', providerRef],
+    ['Total pagado', `$${totalFormatted} ${currency}`],
+  ];
+  if (isOwnerCopy && invoice.ssd_path) {
+    summaryRows.push(['Archivo en SSD Hostinger', invoice.ssd_path]);
+  }
+
+  const tableRowsHtml = summaryRows
+    .map(
+      ([k, v]) => `
+        <tr>
+          <td style="padding:9px 12px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#475569;font-weight:600;width:40%;">${escapeHtml(k)}</td>
+          <td style="padding:9px 12px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#0F172A;font-weight:700;word-break:break-word;">${escapeHtml(v)}</td>
+        </tr>`
+    )
+    .join('');
+
+  const introLine = isOwnerCopy
+    ? `Hola Daniel,<br />Se ha generado y archivado en el SSD de Hostinger la factura <strong>${escapeHtml(num)}</strong> por <strong>$${escapeHtml(totalFormatted)} ${escapeHtml(currency)}</strong>. El documento PDF oficial va adjunto en este correo.`
+    : `Hola ${escapeHtml(customerName)},<br />Gracias por tu pago en Credo. Adjuntamos tu factura oficial <strong>${escapeHtml(num)}</strong> en formato PDF para tus registros.`;
+
+  const leadHtml = `
+    <p style="margin:0 0 18px 0;">${introLine}</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">
+      ${tableRowsHtml}
+    </table>
+  `;
+
+  const html = wrapEmailShell({
+    preheader: `Factura ${num} · $${totalFormatted} ${currency} · ${concept}`,
+    eyebrow,
+    title,
+    leadHtml,
+    ctaUrl: isOwnerCopy ? 'https://credoapp.tech/diosesmiguia/invoices' : 'https://credoapp.tech/#/profile',
+    ctaLabel: isOwnerCopy ? 'Abrir Tabla de Facturas en Credo OS' : 'Ver mi cuenta en Credo',
+    securityNote: invoice.pdf_sha256
+      ? `Integridad verificada · SHA-256: ${String(invoice.pdf_sha256).slice(0, 24)}… · Archivo adjunto: ${num}.pdf`
+      : `Archivo PDF adjunto: ${num}.pdf`,
+  });
+
+  const subject = isOwnerCopy
+    ? `Factura ${num} · $${totalFormatted} ${currency} · ${customerName}`
+    : `Tu factura de Credo ${num} · $${totalFormatted} ${currency}`;
+
+  const text = [
+    `Credo - ${eyebrow}`,
+    `Factura: ${num}`,
+    `Fecha: ${issuedDate}`,
+    `Cliente: ${customerName}${customerEmail ? ` <${customerEmail}>` : ''}`,
+    `Concepto: ${concept}`,
+    `Referencia: ${providerRef}`,
+    `Total: $${totalFormatted} ${currency}`,
+    isOwnerCopy && invoice.ssd_path ? `SSD Hostinger: ${invoice.ssd_path}` : '',
+    '',
+    `Se adjunta el documento PDF oficial (${num}.pdf).`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const attachments = pdfBuffer
+    ? [
+        {
+          filename: `${num}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ]
+    : [];
+
+  return sendMail({
+    to,
+    subject,
+    html,
+    text,
+    attachments,
+  });
+}
+
 async function sendTestEmail({ to }) {
   const html = wrapEmailShell({
     preheader: 'Prueba de conexión del sistema de correo institucional de Credo.',
@@ -499,6 +610,7 @@ module.exports = {
   sendPasswordChangedNoticeEmail,
   sendAccountLifecycleCodeEmail,
   sendAccountLifecycleDoneEmail,
+  sendInvoicePdfEmail,
   sendWelcomeEmail,
   sendTestEmail,
 };

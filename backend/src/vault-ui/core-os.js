@@ -44,6 +44,7 @@ const ROUTE_TITLES = {
   '/diosesmiguia/live': 'Transmisiones En Vivo',
   '/diosesmiguia/moderation': 'Moderación & Reportes',
   '/diosesmiguia/finance': 'Contabilidad & PayPal',
+  '/diosesmiguia/invoices': 'Facturas PDF',
   '/diosesmiguia/mail': 'Correo Institucional',
   '/diosesmiguia/broadcast': 'Broadcasts Push',
   '/diosesmiguia/settings': 'Kill Switches',
@@ -677,6 +678,9 @@ async function renderCurrentView() {
         break;
       case '/diosesmiguia/finance':
         await renderFinanceView(vp);
+        break;
+      case '/diosesmiguia/invoices':
+        await renderInvoicesView(vp);
         break;
       case '/diosesmiguia/mail':
         await renderMailView(vp);
@@ -4250,6 +4254,7 @@ async function renderFinanceView(vp) {
         <p>MRR/ARR en vivo, libro contable exportable, campañas pagas ($1/día = 500 alcance), webhooks PayPal/Whop y CRM Enterprise.</p>
       </div>
       <div class="core-actions-row">
+        <a href="/diosesmiguia/invoices" data-route="/diosesmiguia/invoices" class="btn-primary">Tabla de Facturas PDF →</a>
         <a href="/api/admin/finance/export.csv" class="btn-gold" download>Exportar CSV Contable</a>
       </div>
     </div>
@@ -4628,6 +4633,352 @@ async function renderFinanceView(vp) {
       }
     })
   );
+}
+
+/* ==================== MODULE 5B: PDF INVOICES TABLE (HOSTINGER SSD + EMAIL) ==================== */
+
+const invoiceViewState = { q: '', status: 'all' };
+
+function invoiceStatusBadge(st) {
+  const s = String(st || 'paid').toLowerCase();
+  if (s === 'paid') return `<span class="led-badge led-badge--green"><i class="led led--green"></i> Pagada</span>`;
+  if (s === 'refunded') return `<span class="led-badge led-badge--amber"><i class="led led--amber"></i> Reembolsada</span>`;
+  if (s === 'void') return `<span class="led-badge led-badge--red"><i class="led led--red"></i> Anulada</span>`;
+  return `<span class="led-badge led-badge--blue"><i class="led led--gold"></i> Pendiente</span>`;
+}
+
+async function renderInvoicesView(vp) {
+  const qs = new URLSearchParams();
+  if (invoiceViewState.q) qs.set('q', invoiceViewState.q);
+  if (invoiceViewState.status && invoiceViewState.status !== 'all') qs.set('status', invoiceViewState.status);
+  const data = await api(`/invoices?${qs.toString()}`);
+  const k = data.kpis || {};
+  const stg = data.storage || {};
+  const ownerEmail = data.owner_email || 'paulinosstudios@gmail.com';
+  const rows = data.invoices || [];
+
+  vp.innerHTML = `
+    <div class="core-page-head">
+      <div>
+        <h2>Facturas PDF · Archivo SSD Hostinger</h2>
+        <p>Cada pago genera su factura PDF numerada, se archiva permanentemente en el SSD de Hostinger (<span class="mono">${esc(stg.host_ssd_dir || '/srv/credo-invoices')}</span>) y se envía desde <span class="mono">sends@credoapp.tech</span> a <span class="mono">${esc(ownerEmail)}</span>.</p>
+      </div>
+      <div class="core-actions-row">
+        <a href="/api/admin/invoices/export.csv" class="btn-ghost" download>Exportar CSV</a>
+        <button type="button" class="btn-gold" id="newInvoiceBtn">+ Emitir Factura PDF</button>
+      </div>
+    </div>
+
+    <div class="core-kpi-grid">
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>Facturas Emitidas</span><i class="led led--green"></i></div>
+        <div class="core-kpi-val mono">${fmtNum(k.total_count)}</div>
+        <div class="core-kpi-sub mono">${fmtNum(k.paid_count)} pagadas</div>
+      </div>
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>Total Facturado</span><i class="led led--gold"></i></div>
+        <div class="core-kpi-val mono">${fmtUsd(k.paid_usd)}</div>
+        <div class="core-kpi-sub mono">Este mes: ${fmtUsd(k.month_usd)}</div>
+      </div>
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>SSD Hostinger</span><i class="led ${stg.ssd_persistent_mounted ? 'led--green led--pulse' : 'led--amber'}"></i></div>
+        <div class="core-kpi-val mono">${fmtNum(stg.pdf_files_on_ssd)} PDF</div>
+        <div class="core-kpi-sub mono">${fmtBytes(stg.total_bytes_on_ssd)} · ${stg.ssd_persistent_mounted ? 'SSD Persistente OK' : esc(stg.ssd_dir || 'temporal')}</div>
+      </div>
+      <div class="core-kpi">
+        <div class="core-kpi-lbl"><span>Enviadas a CEO</span></div>
+        <div class="core-kpi-val mono">${fmtNum(k.emailed_owner_count)}</div>
+        <div class="core-kpi-sub mono">${esc(ownerEmail)}</div>
+      </div>
+    </div>
+
+    <div class="core-panel">
+      <div class="core-toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:14px">
+        <form id="invSearchForm" style="display:flex;gap:8px;flex-wrap:wrap;flex:1;min-width:240px">
+          <input id="invSearchInp" type="search" value="${esc(invoiceViewState.q)}" placeholder="Buscar por CREDO-2026-, cliente, email, @usuario o referencia…" style="flex:1;min-width:200px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--c-border);background:var(--c-bg);color:var(--c-ink)" />
+          <select id="invStatusSel" style="min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--c-border);background:var(--c-bg);color:var(--c-ink)">
+            <option value="all" ${invoiceViewState.status === 'all' ? 'selected' : ''}>Todos los estados</option>
+            <option value="paid" ${invoiceViewState.status === 'paid' ? 'selected' : ''}>Pagadas</option>
+            <option value="refunded" ${invoiceViewState.status === 'refunded' ? 'selected' : ''}>Reembolsadas</option>
+            <option value="void" ${invoiceViewState.status === 'void' ? 'selected' : ''}>Anuladas</option>
+            <option value="pending" ${invoiceViewState.status === 'pending' ? 'selected' : ''}>Pendientes</option>
+          </select>
+          <button type="submit" class="btn-primary">Filtrar</button>
+        </form>
+        <button type="button" class="btn-ghost" id="invRefreshBtn">Actualizar</button>
+      </div>
+
+      <div class="core-table-wrap">
+        <table class="core-table">
+          <thead>
+            <tr>
+              <th>Factura #</th>
+              <th>Cliente</th>
+              <th>Concepto / Plan</th>
+              <th>Total &amp; Estado</th>
+              <th>Archivo SSD</th>
+              <th>Correo (${esc(ownerEmail)})</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              rows.length
+                ? rows
+                    .map(
+                      (inv) => `
+                <tr>
+                  <th scope="row">
+                    <div class="mono" style="font-weight:700;color:var(--c-ink)">${esc(inv.invoice_number)}</div>
+                    <div class="mono" style="font-size:11px;color:var(--c-muted)">${esc(fmtDate(inv.issued_at))}</div>
+                  </th>
+                  <td data-label="Cliente">
+                    <div style="font-weight:600">${esc(inv.customer_name || '—')}</div>
+                    <div class="mono" style="font-size:11px;color:var(--c-muted)">${inv.customer_username ? `@${esc(inv.customer_username)} · ` : ''}${esc(inv.customer_email || 'Sin correo')}</div>
+                  </td>
+                  <td data-label="Concepto">
+                    <div>${esc(inv.concept || '—')}</div>
+                    <div class="mono" style="font-size:11px;color:var(--c-muted)">${esc(PLAN_LABELS[inv.plan_sku] || inv.plan_sku || 'Servicio')}${inv.provider_reference ? ` · Ref: ${esc(inv.provider_reference)}` : ''}</div>
+                  </td>
+                  <td data-label="Total">
+                    <div class="mono" style="font-weight:700;font-size:13px">${fmtUsd(Number(inv.total_cents || 0) / 100)} <span style="font-size:11px;color:var(--c-muted)">${esc(inv.currency || 'USD')}</span></div>
+                    <div style="margin-top:4px">${invoiceStatusBadge(inv.status)}</div>
+                  </td>
+                  <td data-label="SSD">
+                    <div class="mono" style="font-size:11px;color:var(--c-green)">● ${fmtBytes(inv.pdf_size_bytes)}</div>
+                    <div class="mono" style="font-size:10.5px;color:var(--c-muted);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(inv.ssd_path || '')}">${esc(String(inv.ssd_path || '').replace('/app/data/invoices', '/srv/credo-invoices'))}</div>
+                  </td>
+                  <td data-label="Correo CEO">
+                    ${
+                      inv.emailed_owner_at
+                        ? `<span class="led-badge led-badge--green"><i class="led led--green"></i> Enviada</span><div class="mono" style="font-size:10.5px;color:var(--c-muted);margin-top:3px">${esc(fmtDate(inv.emailed_owner_at))}</div>`
+                        : `<span class="led-badge led-badge--amber"><i class="led led--amber"></i> Pendiente</span>${inv.email_last_error ? `<div style="font-size:10.5px;color:var(--c-red);margin-top:3px">${esc(inv.email_last_error.slice(0, 60))}</div>` : ''}`
+                    }
+                  </td>
+                  <td data-label="Acciones">
+                    <div class="core-table-actions">
+                      <a href="/api/admin/invoices/${inv.id}/pdf" target="_blank" rel="noopener noreferrer" class="action-pill action-pill--primary">Ver PDF</a>
+                      <a href="/api/admin/invoices/${inv.id}/pdf?download=1" download class="action-pill">Descargar</a>
+                      <button type="button" class="action-pill action-pill--gold" data-inv-resend-owner="${inv.id}">Enviar a CEO</button>
+                      ${inv.customer_email ? `<button type="button" class="action-pill" data-inv-resend-cust="${inv.id}">Al cliente</button>` : ''}
+                      <button type="button" class="action-pill" data-inv-status="${inv.id}">Estado</button>
+                    </div>
+                  </td>
+                </tr>`
+                    )
+                    .join('')
+                : `<tr><td colspan="7" style="text-align:center;color:var(--c-muted);padding:26px">Aún no hay facturas emitidas. Pulsa <strong>+ Emitir Factura PDF</strong> o realiza un pago para generar la primera automáticamente.</td></tr>`
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  vp.querySelector('#invSearchForm')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    invoiceViewState.q = String(vp.querySelector('#invSearchInp')?.value || '').trim();
+    invoiceViewState.status = String(vp.querySelector('#invStatusSel')?.value || 'all');
+    renderInvoicesView(vp);
+  });
+  vp.querySelector('#invStatusSel')?.addEventListener('change', () => {
+    invoiceViewState.q = String(vp.querySelector('#invSearchInp')?.value || '').trim();
+    invoiceViewState.status = String(vp.querySelector('#invStatusSel')?.value || 'all');
+    renderInvoicesView(vp);
+  });
+  vp.querySelector('#invRefreshBtn')?.addEventListener('click', () => renderInvoicesView(vp));
+
+  vp.querySelectorAll('[data-inv-resend-owner]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.invResendOwner);
+      btn.disabled = true;
+      btn.textContent = 'Enviando…';
+      try {
+        const res = await api(`/invoices/${id}/resend`, { method: 'POST', body: { target: 'owner' } });
+        toast(`PDF ${res.invoice_number} enviado a ${res.sent_to}`, 'ok');
+        renderInvoicesView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+        btn.disabled = false;
+        btn.textContent = 'Enviar a CEO';
+      }
+    });
+  });
+
+  vp.querySelectorAll('[data-inv-resend-cust]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.invResendCust);
+      btn.disabled = true;
+      btn.textContent = 'Enviando…';
+      try {
+        const res = await api(`/invoices/${id}/resend`, { method: 'POST', body: { target: 'customer' } });
+        toast(`PDF ${res.invoice_number} enviado a ${res.sent_to}`, 'ok');
+        renderInvoicesView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+        btn.disabled = false;
+        btn.textContent = 'Al cliente';
+      }
+    });
+  });
+
+  vp.querySelectorAll('[data-inv-status]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const inv = rows.find((x) => x.id === Number(btn.dataset.invStatus));
+      if (!inv) return;
+      openModal(
+        `Estado de Factura ${inv.invoice_number}`,
+        `
+        <form id="invStatusForm" class="core-form">
+          <div class="core-field">
+            <label for="invNextStatus">Nuevo estado (regenera el PDF en SSD Hostinger)</label>
+            <select id="invNextStatus" name="status">
+              <option value="paid" ${inv.status === 'paid' ? 'selected' : ''}>Pagada</option>
+              <option value="pending" ${inv.status === 'pending' ? 'selected' : ''}>Pendiente</option>
+              <option value="refunded" ${inv.status === 'refunded' ? 'selected' : ''}>Reembolsada</option>
+              <option value="void" ${inv.status === 'void' ? 'selected' : ''}>Anulada</option>
+            </select>
+          </div>
+          <div class="core-actions-row" style="justify-content:flex-end">
+            <button type="button" class="btn-ghost" data-close-modal>Cancelar</button>
+            <button type="submit" class="btn-gold">Actualizar PDF</button>
+          </div>
+        </form>
+        `
+      );
+      $('invStatusForm')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.currentTarget);
+        try {
+          await api(`/invoices/${inv.id}/status`, { method: 'POST', body: { status: fd.get('status') } });
+          closeModal();
+          toast(`Factura ${inv.invoice_number} actualizada en SSD`, 'ok');
+          renderInvoicesView(vp);
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+    });
+  });
+
+  vp.querySelector('#newInvoiceBtn')?.addEventListener('click', () => {
+    openModal(
+      'Emitir Nueva Factura PDF',
+      `
+      <form id="createInvoiceForm" class="core-form">
+        <div class="core-form-grid">
+          <div class="core-field">
+            <label for="ciCustName">Nombre del cliente *</label>
+            <input id="ciCustName" name="customer_name" required placeholder="Ej. Parroquia San Ramón" />
+          </div>
+          <div class="core-field">
+            <label for="ciCustEmail">Correo del cliente</label>
+            <input id="ciCustEmail" name="customer_email" type="email" placeholder="cliente@correo.com" />
+          </div>
+        </div>
+        <div class="core-form-grid">
+          <div class="core-field">
+            <label for="ciCustUser">@usuario en Credo (opcional)</label>
+            <input id="ciCustUser" name="customer_username" placeholder="sin @" />
+          </div>
+          <div class="core-field">
+            <label for="ciPlanSku">Plan / Categoría</label>
+            <select id="ciPlanSku" name="plan_sku">
+              <option value="user_one_plus">Credo One+</option>
+              <option value="user_one_pro">Credo One Pro</option>
+              <option value="biz_one_plus">Business One+</option>
+              <option value="biz_one_pro">Business One Pro</option>
+              <option value="biz_one_enterprise">Credo Enterprise</option>
+              <option value="campaign_reach">Campaña Studio</option>
+              <option value="custom" selected>Servicio / Acuerdo Personalizado</option>
+            </select>
+          </div>
+        </div>
+        <div class="core-field">
+          <label for="ciConcept">Concepto / Descripción *</label>
+          <input id="ciConcept" name="concept" required placeholder="Ej. Suscripción mensual Credo One Pro" />
+        </div>
+        <div class="core-form-grid">
+          <div class="core-field">
+            <label for="ciAmount">Subtotal USD *</label>
+            <input id="ciAmount" name="amount_usd" type="number" step="0.01" min="0" required placeholder="9.99" class="mono" />
+          </div>
+          <div class="core-field">
+            <label for="ciTax">Impuesto USD (opcional)</label>
+            <input id="ciTax" name="tax_usd" type="number" step="0.01" min="0" value="0" class="mono" />
+          </div>
+        </div>
+        <div class="core-form-grid">
+          <div class="core-field">
+            <label for="ciRef">Referencia de pago</label>
+            <input id="ciRef" name="provider_reference" placeholder="Ej. PAY-001 o Transferencia" class="mono" />
+          </div>
+          <div class="core-field">
+            <label for="ciStatus">Estado</label>
+            <select id="ciStatus" name="status">
+              <option value="paid" selected>Pagada</option>
+              <option value="pending">Pendiente</option>
+            </select>
+          </div>
+        </div>
+        <div class="core-field">
+          <label for="ciNotes">Notas en el PDF (opcional)</label>
+          <textarea id="ciNotes" name="notes" rows="2" placeholder="Observaciones adicionales que aparecerán en el PDF…"></textarea>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;background:var(--c-card-2);border:1px solid var(--c-border)">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0">
+            <input type="checkbox" name="send_to_owner" checked />
+            <span>Enviar PDF automáticamente desde <strong class="mono">sends@credoapp.tech</strong> a <strong class="mono">${esc(ownerEmail)}</strong></span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0">
+            <input type="checkbox" name="send_to_customer" />
+            <span>Enviar también una copia PDF al correo del cliente</span>
+          </label>
+        </div>
+        <div class="core-actions-row" style="justify-content:flex-end">
+          <button type="button" class="btn-ghost" data-close-modal>Cancelar</button>
+          <button type="submit" class="btn-gold" id="ciSubmitBtn">Generar PDF, Guardar en SSD y Enviar</button>
+        </div>
+      </form>
+      `
+    );
+
+    $('createInvoiceForm')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const form = ev.currentTarget;
+      const btn = $('ciSubmitBtn');
+      const fd = new FormData(form);
+      btn.disabled = true;
+      btn.textContent = 'Generando PDF y enviando…';
+      try {
+        const res = await api('/invoices', {
+          method: 'POST',
+          body: {
+            customer_name: fd.get('customer_name'),
+            customer_email: fd.get('customer_email'),
+            customer_username: fd.get('customer_username'),
+            plan_sku: fd.get('plan_sku'),
+            concept: fd.get('concept'),
+            amount_usd: Number(fd.get('amount_usd')),
+            tax_usd: Number(fd.get('tax_usd') || 0),
+            provider_reference: fd.get('provider_reference'),
+            status: fd.get('status'),
+            notes: fd.get('notes'),
+            send_to_owner: form.querySelector('[name="send_to_owner"]').checked,
+            send_to_customer: form.querySelector('[name="send_to_customer"]').checked,
+          },
+        });
+        closeModal();
+        const extra = res.email_errors?.length ? ` (aviso correo: ${res.email_errors.join('; ')})` : ' y enviada por correo';
+        toast(`Factura ${res.invoice.invoice_number} guardada en SSD${extra}`, res.email_errors?.length ? 'err' : 'ok');
+        renderInvoicesView(vp);
+      } catch (err) {
+        toast(err.message, 'err');
+        btn.disabled = false;
+        btn.textContent = 'Generar PDF, Guardar en SSD y Enviar';
+      }
+    });
+  });
 }
 
 /* ==================== MODULE 6: BROADCASTS, KILL SWITCHES & AUDIT LOGS ==================== */

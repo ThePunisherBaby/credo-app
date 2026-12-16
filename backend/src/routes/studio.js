@@ -10,6 +10,7 @@ const {
 } = require('../middleware/rbac');
 const { apiCache } = require('../utils/fastCache');
 const fsharpKernel = require('../services/fsharpKernel');
+const { issueInvoiceForTransaction } = require('../services/invoiceService');
 
 const router = express.Router();
 
@@ -652,12 +653,13 @@ router.post('/campaigns/:id/paypal-capture', requireAuth, requireOrgRole(['owner
     );
     try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
 
-    await pool.query(
+    const txIns = await pool.query(
       `INSERT INTO billing_transactions (
          user_id, organization_id, paypal_event_id, paypal_sale_id,
          plan_sku, amount_cents, currency, status, description
        ) VALUES ($1,$2,$3,$4,'campaign_reach',$5,'USD','completed',$6)
-       ON CONFLICT (paypal_event_id) DO NOTHING`,
+       ON CONFLICT (paypal_event_id) DO NOTHING
+       RETURNING id`,
       [
         req.user.id,
         req.org.id,
@@ -667,6 +669,9 @@ router.post('/campaigns/:id/paypal-capture', requireAuth, requireOrgRole(['owner
         `Campaña Publicitaria #${camp.id} · ${camp.title.slice(0, 60)} (${camp.impressions_allocated.toLocaleString('es-DO')} alcance)`,
       ]
     );
+    if (txIns.rows[0]?.id) {
+      issueInvoiceForTransaction(txIns.rows[0].id).catch(() => {});
+    }
 
     apiCache.invalidate('posts:');
     return res.json({ ok: true, campaign: upd.rows[0] });
@@ -815,12 +820,13 @@ router.post('/campaigns/:id/whop-confirm', requireAuth, requireOrgRole(['owner',
     );
     try { require('../services/liveTelemetry').invalidateInventoryCache?.(); } catch {}
 
-    await pool.query(
+    const txIns = await pool.query(
       `INSERT INTO billing_transactions (
          user_id, organization_id, paypal_event_id, paypal_sale_id,
          plan_sku, amount_cents, currency, status, description
        ) VALUES ($1,$2,$3,$4,'campaign_reach',$5,'USD','completed',$6)
-       ON CONFLICT (paypal_event_id) DO NOTHING`,
+       ON CONFLICT (paypal_event_id) DO NOTHING
+       RETURNING id`,
       [
         req.user.id,
         req.org.id,
@@ -830,6 +836,9 @@ router.post('/campaigns/:id/whop-confirm', requireAuth, requireOrgRole(['owner',
         `Campaña Publicitaria #${camp.id} · ${camp.title.slice(0, 60)} (${camp.impressions_allocated.toLocaleString('es-DO')} alcance)`,
       ]
     );
+    if (txIns.rows[0]?.id) {
+      issueInvoiceForTransaction(txIns.rows[0].id).catch(() => {});
+    }
 
     apiCache.invalidate('posts:');
     return res.json({ ok: true, campaign: upd.rows[0] });

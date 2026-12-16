@@ -55,6 +55,15 @@ const {
   getMasterOperator,
   saveMasterOperator,
 } = require('../services/coreOperator');
+const {
+  OWNER_INVOICE_EMAIL,
+  ensureInvoicesSchema,
+  createAndDispatchInvoice,
+  readInvoicePdf,
+  resendInvoiceEmail,
+  updateInvoiceStatus,
+  getInvoicesStorageHealth,
+} = require('../services/invoiceService');
 
 const router = express.Router();
 
@@ -3121,6 +3130,278 @@ router.get('/finance/export.csv', async (_req, res) => {
     return res.send([header, ...lines].join('\n'));
   } catch (err) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// PDF INVOICES SYSTEM (Hostinger SSD Archive + sends@credoapp.tech -> paulinosstudios@gmail.com)
+// ============================================================================
+router.get('/invoices', async (req, res) => {
+  try {
+    await ensureInvoicesSchema();
+    const q = String(req.query?.q || '').trim();
+    const status = String(req.query?.status || 'all').trim().toLowerCase();
+    const limit = Math.min(Math.max(Number(req.query?.limit || 100), 1), 250);
+
+    const clauses = [];
+    const params = [];
+    if (['paid', 'refunded', 'void', 'pending'].includes(status)) {
+      params.push(status);
+      clauses.push(`i.status = $${params.length}`);
+    }
+    if (q) {
+      params.push(`%${q}%`);
+      const idx = params.length;
+      clauses.push(
+        `(i.invoice_number ILIKE $${idx} OR i.customer_name ILIKE $${idx} OR i.customer_email ILIKE $${idx} OR i.customer_username ILIKE $${idx} OR i.concept ILIKE $${idx} OR i.provider_reference ILIKE $${idx})`
+      );
+    }
+    const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    params.push(limit);
+
+    const [listRes, kpiRes] = await Promise.all([
+      pool.query(
+        `SELECT i.id, i.invoice_number, i.billing_transaction_id, i.user_id, i.organization_id,
+                i.customer_name, i.customer_email, i.customer_username, i.organization_name,
+                i.plan_sku, i.concept, i.line_items, i.subtotal_cents, i.tax_cents, i.total_cents,
+                i.currency, i.status, i.provider, i.provider_reference,
+                i.ssd_path, i.ssd_json_path, i.pdf_size_bytes, i.pdf_sha256,
+                i.emailed_owner_at, i.emailed_owner_to, i.emailed_customer_at, i.emailed_customer_to,
+                i.email_last_error, i.notes, i.issued_at, i.created_at
+           FROM invoices i
+           ${whereSql}
+          ORDER BY i.issued_at DESC, i.id DESC
+          LIMIT $${params.length}`,
+        params
+      ),
+      pool.query(`
+        SELECT
+          COUNT(*)::int AS total_count,
+          COUNT(*) FILTER (WHERE status = 'paid')::int AS paid_count,
+          COALESCE(SUM(total_cents) FILTER (WHERE status = 'paid'), 0)::bigint AS paid_cents,
+          COALESCE(SUM(total_cents) FILTER (WHERE status = 'paid' AND date_trunc('month', issued_at) = date_trunc('month', NOW())), 0)::bigint AS month_cents,
+          COUNT(*) FILTER (WHERE emailed_owner_at IS NOT NULL)::int AS emailed_owner_count
+        FROM invoices
+      `),
+    ]);
+
+    const k = kpiRes.rows[0] || {};
+    return res.json({
+      kpis: {
+        total_count: Number(k.total_count || 0),
+        paid_count: Number(k.paid_count || 0),
+        paid_usd: Number((Number(k.paid_cents || 0) / 100).toFixed(2)),
+        month_usd: Number((Number(k.month_cents || 0) / 100).toFixed(2)),
+        emailed_owner_count: Number(k.emailed_owner_count || 0),
+      },
+      storage: getInvoicesStorageHealth(),
+      owner_email: OWNER_INVOICE_EMAIL,
+      invoices: listRes.rows,
+    });
+  } catch (err) {
+    console.error('[admin/invoices/list]', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/invoices/export.csv', async (_req, res) => {
+  try {
+    await ensureInvoicesSchema();
+    const { rows } = await pool.query(
+      `SELECT invoice_number, issued_at, customer_name, customer_email, customer_username,
+              plan_sku, concept, subtotal_cents, tax_cents, total_cents, currency, status,
+              provider, provider_reference, ssd_path, emailed_owner_to, emailed_owner_at
+         FROM invoices
+        ORDER BY issued_at DESC, id DESC
+        LIMIT 5000`
+    );
+    const header =
+      'numero,fecha,cliente,email,usuario,plan,concepto,subtotal_usd,impuesto_usd,total_usd,moneda,estado,proveedor,referencia,archivo_ssd,correo_ceo,enviado_ceo_en';
+    const lines = rows.map((r) =>
+      [
+        r.invoice_number,
+        r.issued_at?.toISOString?.() || r.issued_at,
+        r.customer_name,
+        r.customer_email,
+        r.customer_username,
+        r.plan_sku,
+        r.concept,
+        (Number(r.subtotal_cents || 0) / 100).toFixed(2),
+        (Number(r.tax_cents || 0) / 100).toFixed(2),
+        (Number(r.total_cents || 0) / 100).toFixed(2),
+        r.currency,
+        r.status,
+        r.provider,
+        r.provider_reference,
+        r.ssd_path,
+        r.emailed_owner_to,
+        r.emailed_owner_at?.toISOString?.() || r.emailed_owner_at || '',
+      ]
+        .map(CSV_ESCAPE)
+        .join(',')
+    );
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="credo-facturas.csv"');
+    return res.send([header, ...lines].join('\n'));
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/invoices', async (req, res) => {
+  try {
+    await ensureInvoicesSchema();
+    const body = req.body || {};
+    const amountUsd = Number(body.amount_usd);
+    const taxUsd = Math.max(0, Number(body.tax_usd || 0));
+    if (!Number.isFinite(amountUsd) || amountUsd < 0) {
+      return res.status(400).json({ error: 'Ingresa un monto USD válido.' });
+    }
+    const concept = String(body.concept || '').trim();
+    if (!concept) {
+      return res.status(400).json({ error: 'El concepto o descripción de la factura es obligatorio.' });
+    }
+
+    let userId = body.user_id ? Number(body.user_id) : null;
+    let customerName = String(body.customer_name || '').trim();
+    let customerEmail = String(body.customer_email || '').trim().toLowerCase();
+    let customerUsername = String(body.customer_username || '').replace(/^@/, '').trim();
+
+    if (userId || customerUsername || (!customerName && customerEmail)) {
+      const lookup = await pool.query(
+        `SELECT id, full_name, email, username
+           FROM users
+          WHERE ($1::int IS NOT NULL AND id = $1)
+             OR ($2 <> '' AND LOWER(username) = LOWER($2))
+             OR ($3 <> '' AND LOWER(email) = LOWER($3))
+          LIMIT 1`,
+        [Number.isInteger(userId) ? userId : null, customerUsername, customerEmail]
+      );
+      if (lookup.rows[0]) {
+        const u = lookup.rows[0];
+        userId = u.id;
+        if (!customerName) customerName = u.full_name || u.username;
+        if (!customerEmail && u.email && !/@prereg\.credoapp\.tech$/i.test(u.email)) customerEmail = u.email;
+        if (!customerUsername) customerUsername = u.username || '';
+      }
+    }
+
+    if (!customerName) {
+      return res.status(400).json({ error: 'Ingresa el nombre del cliente o un @usuario válido.' });
+    }
+
+    const subtotalCents = Math.round(amountUsd * 100);
+    const taxCents = Math.round(taxUsd * 100);
+    const totalCents = subtotalCents + taxCents;
+
+    const result = await createAndDispatchInvoice({
+      userId,
+      customerName,
+      customerEmail,
+      customerUsername,
+      organizationName: String(body.organization_name || '').trim(),
+      planSku: String(body.plan_sku || 'custom').trim(),
+      concept,
+      subtotalCents,
+      taxCents,
+      totalCents,
+      currency: String(body.currency || 'USD').trim().toUpperCase(),
+      status: ['paid', 'pending', 'refunded', 'void'].includes(String(body.status || 'paid'))
+        ? String(body.status || 'paid')
+        : 'paid',
+      provider: String(body.provider || 'Facturación Credo').trim(),
+      providerReference: String(body.provider_reference || '').trim(),
+      notes: String(body.notes || '').trim(),
+      sendToOwner: body.send_to_owner !== false,
+      sendToCustomer: Boolean(body.send_to_customer),
+    });
+
+    const inv = result.invoice;
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'invoice.issued',
+      targetType: 'invoice',
+      targetId: String(inv.id),
+      after: {
+        invoice_number: inv.invoice_number,
+        total_cents: inv.total_cents,
+        customer_name: inv.customer_name,
+        ssd_path: inv.ssd_path,
+        emailed_owner_to: inv.emailed_owner_to,
+      },
+      ip: getClientIp(req),
+    });
+
+    const { pdf_data: _omit, ...safeInvoice } = inv;
+    return res.status(201).json({
+      ok: true,
+      invoice: safeInvoice,
+      email_errors: result.email_errors || [],
+    });
+  } catch (err) {
+    console.error('[admin/invoices/create]', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/invoices/:id/pdf', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const loaded = await readInvoicePdf(id);
+    if (!loaded) return res.status(404).json({ error: 'Factura no encontrada.' });
+    const filename = `${loaded.invoice.invoice_number}.pdf`;
+    const disp = req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${disp}; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Credo-Invoice-Source', loaded.source);
+    return res.send(loaded.pdfBuffer);
+  } catch (err) {
+    console.error('[admin/invoices/pdf]', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/invoices/:id/resend', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const target = String(req.body?.target || 'owner').trim().toLowerCase();
+    const customEmail = String(req.body?.email || '').trim();
+    const out = await resendInvoiceEmail(id, { target, customEmail });
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'invoice.resent_email',
+      targetType: 'invoice',
+      targetId: String(id),
+      after: out,
+      ip: getClientIp(req),
+    });
+    return res.json(out);
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/invoices/:id/status', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const nextStatus = String(req.body?.status || '').trim().toLowerCase();
+    const updated = await updateInvoiceStatus(id, nextStatus);
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'invoice.status_updated',
+      targetType: 'invoice',
+      targetId: String(id),
+      after: { invoice_number: updated.invoice_number, status: updated.status },
+      ip: getClientIp(req),
+    });
+    const { pdf_data: _omit, ...safeInvoice } = updated;
+    return res.json({ ok: true, invoice: safeInvoice });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
   }
 });
 
