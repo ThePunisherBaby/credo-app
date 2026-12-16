@@ -39,7 +39,9 @@ jobs:
         run: |
           VER_NAME=$(grep '^VERSION_NAME=' android-app/version.properties | cut -d= -f2 | tr -d '\r')
           VER_CODE=$(grep '^VERSION_CODE=' android-app/version.properties | cut -d= -f2 | tr -d '\r')
-          AAB_SRC=$(ls android-app/app/build/outputs/bundle/play/release/*.aab | head -n 1)
+          AAB_SRC=$(find android-app/app/build/outputs/bundle -name '*.aab' | head -n 1)
+          echo "Found AAB: $AAB_SRC"
+          test -f "$AAB_SRC"
           mkdir -p dist
           cp "$AAB_SRC" "dist/Credo-v${VER_NAME}-c${VER_CODE}-play.aab"
           sha256sum "dist/Credo-v${VER_NAME}-c${VER_CODE}-play.aab" > "dist/Credo-v${VER_NAME}-c${VER_CODE}-play.aab.sha256"

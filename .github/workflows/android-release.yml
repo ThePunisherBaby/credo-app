@@ -51,8 +51,12 @@ jobs:
           if [ -n "${{ github.event.inputs.tag }}" ]; then
             TAG_NAME="${{ github.event.inputs.tag }}"
           fi
-          APK_SRC=$(ls android-app/app/build/outputs/apk/direct/release/*.apk | head -n 1)
-          AAB_SRC=$(ls android-app/app/build/outputs/bundle/play/release/*.aab | head -n 1)
+          APK_SRC=$(find android-app/app/build/outputs/apk -name '*.apk' | head -n 1)
+          AAB_SRC=$(find android-app/app/build/outputs/bundle -name '*.aab' | head -n 1)
+          echo "Found APK: $APK_SRC"
+          echo "Found AAB: $AAB_SRC"
+          test -f "$APK_SRC"
+          test -f "$AAB_SRC"
           mkdir -p dist
           cp "$APK_SRC" "dist/Credo-${TAG_NAME}.apk"
           sha256sum "dist/Credo-${TAG_NAME}.apk" > "dist/Credo-${TAG_NAME}.apk.sha256"
