@@ -33,6 +33,26 @@ android {
         buildConfigField("String", "GITHUB_REPO", "\"ThePunisherBaby/credo-app\"")
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_STORE", "true")
+            buildConfigField("boolean", "ENABLE_GITHUB_OTA", "false")
+        }
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_STORE", "false")
+            buildConfigField("boolean", "ENABLE_GITHUB_OTA", "true")
+        }
+    }
+
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     signingConfigs {
         if (keystoreFile.exists()) {
             create("release") {

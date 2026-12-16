@@ -1,4 +1,4 @@
-name: Credo Android APK Release
+name: Credo Android APK & Play AAB Release
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version tag (e.g. v1.0.1)'
+        description: 'Version tag (e.g. v1.0.15)'
         required: true
 
 permissions:
@@ -27,12 +27,15 @@ jobs:
           java-version: '17'
 
       - name: Decode release keystore (if configured in secrets)
-        if: ${{ secrets.CREDO_KEYSTORE_BASE64 != '' }}
+        env:
+          CREDO_KEYSTORE_BASE64: ${{ secrets.CREDO_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.CREDO_KEYSTORE_BASE64 }}" | base64 -d > /tmp/credo-release.jks
-          echo "CREDO_KEYSTORE_PATH=/tmp/credo-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$CREDO_KEYSTORE_BASE64" ]; then
+            echo "$CREDO_KEYSTORE_BASE64" | base64 -d > /tmp/credo-release.jks
+            echo "CREDO_KEYSTORE_PATH=/tmp/credo-release.jks" >> "$GITHUB_ENV"
+          fi
 
-      - name: Build Signed Release APK
+      - name: Build Signed Direct APK & Play Store AAB
         working-directory: android-app
         env:
           CREDO_KEYSTORE_PASS: ${{ secrets.CREDO_KEYSTORE_PASS }}
@@ -40,19 +43,31 @@ jobs:
           CREDO_KEY_PASS: ${{ secrets.CREDO_KEY_PASS }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleDirectRelease bundlePlayRelease --no-daemon
 
-      - name: Prepare APK artifact
+      - name: Prepare APK and AAB artifacts
         run: |
           TAG_NAME="${GITHUB_REF_NAME}"
           if [ -n "${{ github.event.inputs.tag }}" ]; then
             TAG_NAME="${{ github.event.inputs.tag }}"
           fi
-          APK_SRC=$(ls android-app/app/build/outputs/apk/release/*.apk | head -n 1)
+          APK_SRC=$(ls android-app/app/build/outputs/apk/direct/release/*.apk | head -n 1)
+          AAB_SRC=$(ls android-app/app/build/outputs/bundle/play/release/*.aab | head -n 1)
           mkdir -p dist
           cp "$APK_SRC" "dist/Credo-${TAG_NAME}.apk"
           sha256sum "dist/Credo-${TAG_NAME}.apk" > "dist/Credo-${TAG_NAME}.apk.sha256"
+          cp "$AAB_SRC" "dist/Credo-${TAG_NAME}-play.aab"
+          sha256sum "dist/Credo-${TAG_NAME}-play.aab" > "dist/Credo-${TAG_NAME}-play.aab.sha256"
           echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
+
+      - name: Upload Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: credo-play-aab
+          path: |
+            dist/Credo-${{ env.TAG_NAME }}-play.aab
+            dist/Credo-${{ env.TAG_NAME }}-play.aab.sha256
+          retention-days: 90
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -63,3 +78,5 @@ jobs:
           files: |
             dist/Credo-${{ env.TAG_NAME }}.apk
             dist/Credo-${{ env.TAG_NAME }}.apk.sha256
+            dist/Credo-${{ env.TAG_NAME }}-play.aab
+            dist/Credo-${{ env.TAG_NAME }}-play.aab.sha256

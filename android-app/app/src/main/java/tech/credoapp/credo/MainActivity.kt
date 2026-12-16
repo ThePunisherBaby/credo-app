@@ -2,6 +2,7 @@ package tech.credoapp.credo
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
@@ -38,7 +39,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootLayout: FrameLayout
     private lateinit var webView: WebView
     private lateinit var offlineBox: LinearLayout
-    private lateinit var updateEngine: GitHubUpdateEngine
+    private lateinit var updateEngine: AppUpdateManager
     private lateinit var mediaNotifier: CredoMediaNotifier
     private var popupContainer: LinearLayout? = null
     private var popupWebView: WebView? = null
@@ -78,6 +79,25 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getGitHubRepo(): String = BuildConfig.GITHUB_REPO
+
+        @JavascriptInterface
+        fun isPlayStore(): Boolean = BuildConfig.IS_PLAY_STORE
+
+        @JavascriptInterface
+        fun getDistributionChannel(): String = if (BuildConfig.IS_PLAY_STORE) "play" else "direct"
+
+        @JavascriptInterface
+        fun isNativeApp(): Boolean = true
+
+        @JavascriptInterface
+        fun openExternalBrowser(url: String): Boolean {
+            val clean = url.trim()
+            if (!clean.startsWith("https://") && !clean.startsWith("http://")) return false
+            runOnUiThread {
+                openInExternalBrowser(Uri.parse(clean))
+            }
+            return true
+        }
 
         @JavascriptInterface
         fun checkForUpdates() {
@@ -185,7 +205,7 @@ class MainActivity : AppCompatActivity() {
 
         val osDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         lastIsDark = osDark
-        updateEngine = GitHubUpdateEngine(this)
+        updateEngine = UpdateManagerFactory.create(this)
         mediaNotifier = CredoMediaNotifier(this) { action ->
             runOnUiThread {
                 if (::webView.isInitialized) {
@@ -219,7 +239,8 @@ class MainActivity : AppCompatActivity() {
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 textZoom = textZoom.coerceIn(90, 115)
-                userAgentString = "$userAgentString CredoAndroid/${BuildConfig.VERSION_NAME}"
+                userAgentString = "$userAgentString CredoAndroid/${BuildConfig.VERSION_NAME}" +
+                    if (BuildConfig.IS_PLAY_STORE) " CredoPlay" else ""
             }
 
             addJavascriptInterface(CredoJsBridge(), "CredoNative")
@@ -228,12 +249,11 @@ class MainActivity : AppCompatActivity() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
                     val host = uri.host?.lowercase() ?: ""
-                    if (isInAppCheckoutHost(host)) {
+                    val urlStr = uri.toString()
+                    if (isCredoHost(host) && !urlStr.contains("handoff=")) {
                         return false
                     }
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    } catch (_: Exception) {}
+                    openInExternalBrowser(uri)
                     return true
                 }
 
@@ -381,22 +401,73 @@ class MainActivity : AppCompatActivity() {
             ?: BuildConfig.CREDO_URL
         webView.loadUrl(startUrl)
 
-        // Check GitHub Releases automatically on launch (silent autonomous background download)
-        updateEngine.checkForUpdate(silent = true)
+        if (BuildConfig.ENABLE_GITHUB_OTA) {
+            // Check GitHub Releases automatically on launch (silent autonomous background download)
+            updateEngine.checkForUpdate(silent = true)
+        }
     }
 
-    private fun isInAppCheckoutHost(host: String): Boolean {
+    private fun isCredoHost(host: String): Boolean {
         if (host.isEmpty()) return true
-        return host == "credoapp.tech" ||
-            host == "www.credoapp.tech" ||
-            host == "paypal.com" ||
-            host.endsWith(".paypal.com") ||
-            host == "paypalobjects.com" ||
-            host.endsWith(".paypalobjects.com") ||
-            host.endsWith(".braintree-api.com") ||
-            host.endsWith(".cardinalcommerce.com") ||
-            host == "venmo.com" ||
-            host.endsWith(".venmo.com")
+        return host == "credoapp.tech" || host == "www.credoapp.tech"
+    }
+
+    private fun resolveExternalBrowserPackage(): String? {
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val defaultResolve = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.resolveActivity(probe, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        val defaultPkg = defaultResolve?.activityInfo?.packageName
+        if (!defaultPkg.isNullOrBlank() && defaultPkg != packageName && defaultPkg != "android") {
+            return defaultPkg
+        }
+
+        val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.queryIntentActivities(probe, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(probe, PackageManager.MATCH_ALL)
+        }
+        val preferredOrder = listOf(
+            "com.android.chrome",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.opera.browser"
+        )
+        val availablePkgs = candidates
+            .mapNotNull { it.activityInfo?.packageName }
+            .filter { it.isNotBlank() && it != packageName && it != "android" }
+            .distinct()
+        return preferredOrder.firstOrNull { availablePkgs.contains(it) } ?: availablePkgs.firstOrNull()
+    }
+
+    private fun openInExternalBrowser(uri: Uri) {
+        val browserPkg = try { resolveExternalBrowserPackage() } catch (_: Exception) { null }
+        if (!browserPkg.isNullOrBlank()) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    setPackage(browserPkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                return
+            } catch (_: Exception) {}
+        }
+        try {
+            val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(Intent.createChooser(fallback, "Abrir en el navegador"))
+        } catch (_: Exception) {}
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -408,7 +479,7 @@ class MainActivity : AppCompatActivity() {
         val padV = (10 * density).toInt()
 
         val titleView = TextView(this).apply {
-            text = "🔒 Pago seguro · PayPal"
+            text = "Credo · Inicio de sesión"
             textSize = 14f
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -444,7 +515,7 @@ class MainActivity : AppCompatActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                // Clean Chrome mobile UA (strip "; wv") so PayPal checkout & 3DS never block Android WebView
+                // Clean Chrome mobile UA (strip "; wv") for Google Sign-In OAuth popups
                 userAgentString = userAgentString.replace("; wv)", ")")
             }
             webViewClient = object : WebViewClient() {
@@ -452,10 +523,9 @@ class MainActivity : AppCompatActivity() {
                     val uri = request?.url ?: return false
                     val host = uri.host?.lowercase() ?: ""
                     if (host == "credoapp.tech" || host == "www.credoapp.tech") {
-                        val urlStr = uri.toString()
-                        if (urlStr.contains("paypal_return=1") || urlStr.contains("paypal_sub_return=1") || urlStr.contains("paypal_cancel=1")) {
+                        if (uri.toString().contains("handoff=")) {
                             closeInAppPopupWebView()
-                            webView.loadUrl(urlStr)
+                            openInExternalBrowser(uri)
                             return true
                         }
                     }
@@ -465,7 +535,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     val h = try { Uri.parse(url).host } catch (_: Exception) { null }
                     if (!h.isNullOrBlank()) {
-                        titleView.text = "🔒 $h"
+                        titleView.text = h
                     }
                 }
             }
@@ -516,10 +586,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateEngine.resumePendingInstallIfPermitted()
-        val now = System.currentTimeMillis()
-        if (now - lastAutoUpdateCheckMs > 15 * 60 * 1000L) {
-            lastAutoUpdateCheckMs = now
-            updateEngine.checkForUpdate(silent = true)
+        if (BuildConfig.ENABLE_GITHUB_OTA) {
+            val now = System.currentTimeMillis()
+            if (now - lastAutoUpdateCheckMs > 15 * 60 * 1000L) {
+                lastAutoUpdateCheckMs = now
+                updateEngine.checkForUpdate(silent = true)
+            }
         }
     }
 

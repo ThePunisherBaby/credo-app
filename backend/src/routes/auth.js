@@ -2391,6 +2391,135 @@ router.post('/account/delete-data', requireAuth, async (req, res) => {
   }
 });
 
+// ============================================================================
+// SINGLE-USE ENCRYPTED APP -> WEB SESSION HANDOFF (for external web purchases)
+// ============================================================================
+let webHandoffSchemaPromise = null;
+function ensureWebHandoffSchema() {
+  if (!webHandoffSchemaPromise) {
+    webHandoffSchemaPromise = pool
+      .query(
+        `CREATE TABLE IF NOT EXISTS web_handoff_tokens (
+           id SERIAL PRIMARY KEY,
+           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           token_hash TEXT NOT NULL UNIQUE,
+           payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+           expires_at TIMESTAMPTZ NOT NULL,
+           used_at TIMESTAMPTZ,
+           created_ip TEXT NOT NULL DEFAULT '',
+           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+         );
+         CREATE INDEX IF NOT EXISTS idx_web_handoff_exp ON web_handoff_tokens(expires_at);`
+      )
+      .catch((err) => {
+        webHandoffSchemaPromise = null;
+        console.warn('[auth/ensureWebHandoffSchema]', err.message);
+      });
+  }
+  return webHandoffSchemaPromise;
+}
+
+router.post('/web-handoff', requireAuth, async (req, res) => {
+  try {
+    await ensureWebHandoffSchema();
+    const b = req.body || {};
+    const allowedNext = ['checkout', 'plans', 'ads', 'studio_campaign', 'billing', 'feed'];
+    const next = allowedNext.includes(String(b.next || '').trim()) ? String(b.next).trim() : 'plans';
+    const planSku = String(b.plan_sku || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 64);
+    const cycle = String(b.cycle || '').trim().toLowerCase() === 'annual' ? 'annual' : 'monthly';
+    const audienceRaw = String(b.audience || '').trim().toLowerCase();
+    const audience = ['user', 'business', 'ads'].includes(audienceRaw) ? audienceRaw : 'user';
+    const budget = Math.max(1, Math.min(10000, Math.round(Number(b.budget) || 25)));
+    const days = Math.max(1, Math.min(90, Math.round(Number(b.days) || 3)));
+    const campaignId = Number.isInteger(Number(b.campaign_id)) && Number(b.campaign_id) > 0 ? Number(b.campaign_id) : null;
+    const orgId = Number.isInteger(Number(b.org_id)) && Number(b.org_id) > 0 ? Number(b.org_id) : null;
+
+    const safePayload = {
+      next,
+      ...(planSku ? { plan_sku: planSku } : {}),
+      cycle,
+      audience,
+      ...(next === 'ads' ? { budget, days } : {}),
+      ...(campaignId ? { campaign_id: campaignId } : {}),
+      ...(orgId ? { org_id: orgId } : {}),
+    };
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const clientIp = String(getClientIp(req) || '').slice(0, 64);
+
+    await pool.query(
+      `INSERT INTO web_handoff_tokens (user_id, token_hash, payload_json, expires_at, created_ip)
+       VALUES ($1, $2, $3::jsonb, NOW() + INTERVAL '3 minutes', $4)`,
+      [req.user.id, tokenHash, JSON.stringify(safePayload), clientIp]
+    );
+
+    pool
+      .query(`DELETE FROM web_handoff_tokens WHERE expires_at < NOW() - INTERVAL '1 hour'`)
+      .catch(() => {});
+
+    return res.json({
+      ok: true,
+      url: `https://credoapp.tech/?handoff=${rawToken}`,
+      expires_in: 180,
+    });
+  } catch (err) {
+    console.error('[auth/web-handoff]', err);
+    return res.status(500).json({ error: 'No se pudo generar el acceso seguro a la versión web.' });
+  }
+});
+
+router.post('/web-handoff/exchange', async (req, res) => {
+  try {
+    await ensureWebHandoffSchema();
+    const rawToken = String(req.body?.token || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(rawToken)) {
+      return res.status(400).json({ error: 'Enlace de sesión web inválido.' });
+    }
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    const consumed = await pool.query(
+      `UPDATE web_handoff_tokens
+          SET used_at = NOW()
+        WHERE token_hash = $1
+          AND used_at IS NULL
+          AND expires_at > NOW()
+        RETURNING user_id, payload_json`,
+      [tokenHash]
+    );
+    const row = consumed.rows[0];
+    if (!row) {
+      return res.status(410).json({
+        error: 'Este enlace seguro expiró o ya fue utilizado. Vuelve a abrirlo desde la aplicación móvil.',
+      });
+    }
+
+    const uRes = await pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [row.user_id]);
+    const user = uRes.rows[0];
+    if (
+      !user ||
+      (user.account_status && user.account_status !== 'active') ||
+      user.moderation_status === 'banned' ||
+      (user.moderation_status === 'suspended' &&
+        (!user.suspended_until || new Date(user.suspended_until).getTime() > Date.now()))
+    ) {
+      return res.status(403).json({ error: 'Esta cuenta no está activa.' });
+    }
+
+    const token = signToken(user);
+    const enriched = await enrichUser(user);
+    return res.json({
+      ok: true,
+      token,
+      user: { ...enriched, role: user.role || 'user' },
+      payload: row.payload_json || {},
+    });
+  } catch (err) {
+    console.error('[auth/web-handoff/exchange]', err);
+    return res.status(500).json({ error: 'No se pudo iniciar tu sesión en la versión web.' });
+  }
+});
+
 function hashClaimToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken || '').trim()).digest('hex');
 }

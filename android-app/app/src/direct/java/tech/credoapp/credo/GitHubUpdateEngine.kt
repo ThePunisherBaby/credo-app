@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
  * compara SemVer con BuildConfig.VERSION_NAME, descarga el APK con progreso
  * en tiempo real y lanza el instalador seguro vía FileProvider.
  */
-class GitHubUpdateEngine(private val activity: Activity) {
+class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
 
     data class ReleaseInfo(
         val version: String,
@@ -44,7 +44,7 @@ class GitHubUpdateEngine(private val activity: Activity) {
     private var pendingApkFile: File? = null
     @Volatile private var isDownloading = false
 
-    fun checkForUpdate(silent: Boolean = true) {
+    override fun checkForUpdate(silent: Boolean) {
         executor.execute {
             try {
                 val apiUrl = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases/latest"
@@ -295,7 +295,7 @@ class GitHubUpdateEngine(private val activity: Activity) {
         throw IllegalStateException("Demasiadas redirecciones al descargar APK")
     }
 
-    fun resumePendingInstallIfPermitted() {
+    override fun resumePendingInstallIfPermitted() {
         val file = pendingApkFile ?: return
         if (!file.exists()) {
             pendingApkFile = null
