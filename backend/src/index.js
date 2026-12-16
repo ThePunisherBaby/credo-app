@@ -388,8 +388,10 @@ app.post('/api/webhooks/paypal', credoOneRoutes.handlePayPalWebhook);
 app.post('/api/v1/webhooks/paypal', credoOneRoutes.handlePayPalWebhook);
 app.post('/api/webhooks/whop', credoOneRoutes.handleWhopWebhook);
 app.post('/api/v1/webhooks/whop', credoOneRoutes.handleWhopWebhook);
-app.post('/api/webhooks/google-play', credoOneRoutes.handleGooglePlayWebhook);
-app.post('/api/v1/webhooks/google-play', credoOneRoutes.handleGooglePlayWebhook);
+if (typeof credoOneRoutes.handleGooglePlayWebhook === 'function') {
+  app.post('/api/webhooks/google-play', credoOneRoutes.handleGooglePlayWebhook);
+  app.post('/api/v1/webhooks/google-play', credoOneRoutes.handleGooglePlayWebhook);
+}
 
 const clientErrorLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
