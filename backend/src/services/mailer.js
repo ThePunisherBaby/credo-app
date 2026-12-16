@@ -409,6 +409,63 @@ async function sendWelcomeEmail({ to, recipientName = '', isPending = false }) {
   });
 }
 
+async function sendAccountLifecycleCodeEmail({
+  to,
+  code,
+  action = 'deactivate',
+  expiresMinutes = 10,
+  recipientName = '',
+  ip = '',
+}) {
+  const isDelete = action === 'delete';
+  const greeting = recipientName ? `Hola ${escapeHtml(recipientName)},` : 'Hola,';
+  const ipHint = ip ? ` Solicitud recibida desde la dirección IP ${ip}.` : '';
+  const eyebrow = isDelete ? 'Eliminación de Cuenta' : 'Desactivación de Cuenta';
+  const title = isDelete ? 'Confirma la eliminación de tu cuenta' : 'Confirma la desactivación de tu cuenta';
+  const leadHtml = isDelete
+    ? `${greeting}<br />Recibimos una solicitud para <strong>eliminar permanentemente</strong> tu cuenta de Credo junto con tus publicaciones, mensajes y datos. Ingresa este código en la aplicación para continuar al siguiente paso de verificación.`
+    : `${greeting}<br />Recibimos una solicitud para <strong>desactivar temporalmente</strong> tu cuenta de Credo. Tu perfil y publicaciones quedarán ocultos hasta que vuelvas a iniciar sesión. Ingresa este código en la aplicación para continuar.`;
+  const securityNote = isDelete
+    ? `Atención: eliminar tu cuenta es irreversible. Si no solicitaste esta acción, no compartas este código y cambia tu contraseña de inmediato.${ipHint}`
+    : `Si no solicitaste desactivar tu cuenta, no compartas este código e ignora este mensaje; tu cuenta permanecerá activa.${ipHint}`;
+  const subject = isDelete
+    ? `${code} es tu código para eliminar tu cuenta en Credo`
+    : `${code} es tu código para desactivar tu cuenta en Credo`;
+  const html = wrapEmailShell({
+    preheader: `${title}: código ${formatCodeSpaced(code)}.`,
+    eyebrow,
+    title,
+    leadHtml,
+    code,
+    metaNote: `Válido durante ${expiresMinutes} minutos · Uso único.`,
+    securityNote,
+  });
+  const text = `Credo - ${eyebrow}\n\nTu código de confirmación es: ${code}\nVálido durante ${expiresMinutes} minutos.\nNo compartas este código con nadie.\n\n${securityNote}`;
+  return sendMail({ to, subject, html, text });
+}
+
+async function sendAccountLifecycleDoneEmail({ to, action = 'deactivate', recipientName = '' }) {
+  const isDelete = action === 'delete';
+  const greeting = recipientName ? `Hola ${escapeHtml(recipientName)},` : 'Hola,';
+  const eyebrow = isDelete ? 'Cuenta Eliminada' : 'Cuenta Desactivada';
+  const title = isDelete ? 'Tu cuenta de Credo fue eliminada' : 'Tu cuenta de Credo fue desactivada';
+  const leadHtml = isDelete
+    ? `${greeting}<br />Te confirmamos que tu cuenta de Credo y todos los datos asociados han sido eliminados de forma permanente según tu solicitud. Gracias por haber sido parte de nuestra comunidad.`
+    : `${greeting}<br />Te confirmamos que tu cuenta de Credo ha sido desactivada temporalmente y tus sesiones fueron cerradas. Tu perfil y publicaciones permanecerán ocultos mientras esté desactivada.<br /><br />Cuando quieras volver, solo inicia sesión nuevamente con tu correo o Google y tu cuenta se reactivará automáticamente.`;
+  const html = wrapEmailShell({
+    preheader: title,
+    eyebrow,
+    title,
+    leadHtml,
+    ...(isDelete ? {} : { ctaUrl: 'https://credoapp.tech/#/profile', ctaLabel: 'Volver a iniciar sesión' }),
+    securityNote: 'Si no realizaste esta acción, escribe de inmediato a sends@credoapp.tech.',
+  });
+  const text = isDelete
+    ? `Credo - Cuenta eliminada\n\nTu cuenta y datos asociados fueron eliminados permanentemente según tu solicitud.`
+    : `Credo - Cuenta desactivada\n\nTu cuenta fue desactivada temporalmente. Puedes reactivarla en cualquier momento volviendo a iniciar sesión en https://credoapp.tech.`;
+  return sendMail({ to, subject: title, html, text });
+}
+
 async function sendTestEmail({ to }) {
   const html = wrapEmailShell({
     preheader: 'Prueba de conexión del sistema de correo institucional de Credo.',
@@ -440,6 +497,8 @@ module.exports = {
   sendVerificationCodeEmail,
   sendPasswordResetCodeEmail,
   sendPasswordChangedNoticeEmail,
+  sendAccountLifecycleCodeEmail,
+  sendAccountLifecycleDoneEmail,
   sendWelcomeEmail,
   sendTestEmail,
 };

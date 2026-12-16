@@ -156,7 +156,10 @@ router.get('/', optionalAuth, async (req, res) => {
     }
 
     const runFeedQuery = async () => {
-      const clauses = ['COALESCE(p.is_hidden, FALSE) = FALSE'];
+      const clauses = [
+        'COALESCE(p.is_hidden, FALSE) = FALSE',
+        `COALESCE(u.account_status, 'active') = 'active'`,
+      ];
       const params = [];
 
       if (viewerId) {
@@ -391,7 +394,10 @@ router.get('/:id', optionalAuth, async (req, res) => {
     if (!Number.isInteger(postId)) {
       return res.status(400).json({ error: 'Invalid post id' });
     }
-    const { rows } = await pool.query(`${POST_SELECT} WHERE p.id = $1`, [postId]);
+    const { rows } = await pool.query(
+      `${POST_SELECT} WHERE p.id = $1 AND COALESCE(u.account_status, 'active') = 'active'`,
+      [postId]
+    );
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Post not found' });
     }

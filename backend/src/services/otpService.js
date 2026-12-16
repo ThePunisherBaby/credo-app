@@ -9,7 +9,31 @@ const OTP_MAX_PER_EMAIL_HOUR = 6;
 const OTP_MAX_PER_IP_HOUR = 20;
 const OTP_MAX_ATTEMPTS = 5;
 
-const VALID_PURPOSES = new Set(['register', 'password_reset', 'login_2fa']);
+const VALID_PURPOSES = new Set([
+  'register',
+  'password_reset',
+  'login_2fa',
+  'account_deactivate',
+  'account_delete',
+]);
+
+let otpPurposeSchemaReady = null;
+function ensureOtpPurposeSchema() {
+  if (!otpPurposeSchemaReady) {
+    otpPurposeSchemaReady = pool
+      .query(
+        `ALTER TABLE email_otp_codes DROP CONSTRAINT IF EXISTS email_otp_codes_purpose_check;
+         ALTER TABLE email_otp_codes ADD CONSTRAINT email_otp_codes_purpose_check
+           CHECK (purpose IN ('register', 'password_reset', 'login_2fa', 'account_deactivate', 'account_delete'));`
+      )
+      .catch((err) => {
+        otpPurposeSchemaReady = null;
+        console.warn('[otpService/ensureOtpPurposeSchema]', err.message);
+      });
+  }
+  return otpPurposeSchemaReady;
+}
+ensureOtpPurposeSchema();
 
 function normalizeEmail(raw) {
   return String(raw || '').trim().toLowerCase();
@@ -31,6 +55,7 @@ function createOtpError(status, code, message, extra = {}) {
 }
 
 async function issueOtp({ email, purpose, ip = '', userAgent = '' }) {
+  await ensureOtpPurposeSchema();
   const cleanEmail = normalizeEmail(email);
   if (!VALID_PURPOSES.has(purpose)) {
     throw createOtpError(400, 'INVALID_OTP_PURPOSE', 'Propósito de código no válido.');
@@ -141,6 +166,7 @@ function signEmailProofToken({ email, purpose, otpId }) {
 }
 
 async function verifyOtp({ email, purpose, code, consume = false }) {
+  await ensureOtpPurposeSchema();
   const cleanEmail = normalizeEmail(email);
   const cleanCode = String(code || '').replace(/\D/g, '');
   if (!VALID_PURPOSES.has(purpose)) {
@@ -259,6 +285,7 @@ async function consumeEmailProof(otpId) {
 module.exports = {
   OTP_TTL_MINUTES,
   OTP_COOLDOWN_SECONDS,
+  ensureOtpPurposeSchema,
   issueOtp,
   verifyOtp,
   verifyEmailProofToken,

@@ -29,6 +29,7 @@ router.get('/', async (_req, res) => {
            FROM stories s
            JOIN users u ON u.id = s.author_id
           WHERE s.expires_at > NOW()
+            AND COALESCE(u.account_status, 'active') = 'active'
           ORDER BY COALESCE(u.is_ceo, FALSE) DESC, COALESCE(u.is_cto, FALSE) DESC, s.created_at DESC
           LIMIT 25`
       );

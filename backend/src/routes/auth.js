@@ -1,8 +1,9 @@
 const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const { pool } = require('../db/pool');
-const { ALL_RANKS, isClergyRank } = require('../config');
+const { ALL_RANKS, JWT_SECRET, isClergyRank } = require('../config');
 const { requireAuth, signToken } = require('../middleware/auth');
 const { serializeUserSummary } = require('../utils/hierarchy');
 const { classifyAge, AGE_GROUP_BACKFILL_SQL } = require('../utils/ageGroups');
@@ -87,6 +88,8 @@ const {
   sendVerificationCodeEmail,
   sendPasswordResetCodeEmail,
   sendPasswordChangedNoticeEmail,
+  sendAccountLifecycleCodeEmail,
+  sendAccountLifecycleDoneEmail,
   sendWelcomeEmail,
 } = require('../services/mailer');
 const {
@@ -95,6 +98,11 @@ const {
   verifyEmailProofToken,
   consumeEmailProof,
 } = require('../services/otpService');
+const {
+  deactivateUserAccount,
+  purgeUserCompletely,
+  invalidateAccountCaches,
+} = require('../services/userAccountService');
 
 // Ranks that MUST go through administrative approval in Credo Core OS (never auto-activated!)
 const APPROVAL_REQUIRED_RANKS = new Set([
@@ -801,7 +809,8 @@ router.post('/password/forgot', async (req, res) => {
       !user.email.includes('@') ||
       user.email.endsWith('@credo.org') ||
       user.email.endsWith('@credo.local') ||
-      (user.account_status && user.account_status !== 'active') ||
+      user.email.endsWith('@prereg.credoapp.tech') ||
+      (user.account_status && !['active', 'deactivated'].includes(user.account_status)) ||
       user.moderation_status === 'banned';
 
     if (isPlaceholder) {
@@ -916,7 +925,7 @@ router.post('/password/reset', async (req, res) => {
     if (
       !user ||
       !user.email ||
-      (user.account_status && user.account_status !== 'active') ||
+      (user.account_status && !['active', 'deactivated'].includes(user.account_status)) ||
       user.moderation_status === 'banned'
     ) {
       return res.status(400).json({ error: 'El código expiró o no es válido. Solicita uno nuevo.' });
@@ -1509,8 +1518,11 @@ router.post('/login', async (req, res) => {
       }
     }
 
+    const isSelfDeactivated =
+      user.account_status === 'deactivated' && (user.moderation_status || 'active') === 'active';
+
     if (
-      (user.account_status && user.account_status !== 'active') ||
+      (!isSelfDeactivated && user.account_status && user.account_status !== 'active') ||
       user.moderation_status === 'banned' ||
       (user.moderation_status === 'suspended' &&
         (!user.suspended_until || new Date(user.suspended_until).getTime() > Date.now()))
@@ -1524,13 +1536,22 @@ router.post('/login', async (req, res) => {
       });
     }
 
+    if (isSelfDeactivated) {
+      await pool.query(
+        `UPDATE users SET account_status = 'active', updated_at = NOW() WHERE id = $1`,
+        [user.id]
+      );
+      user.account_status = 'active';
+      invalidateAccountCaches();
+    }
+
     const { getClientIp } = require('../services/systemState');
     const sigRecord = await recordLegalAcceptance({
       req,
       userId: user.id,
       email: user.email || '',
       actionType: 'login',
-      metadata: { login_identifier: loginId },
+      metadata: { login_identifier: loginId, reactivated: isSelfDeactivated },
     });
     pool
       .query(`UPDATE users SET last_ip = $2, last_user_agent = $3, last_seen_at = NOW() WHERE id = $1`, [
@@ -1544,6 +1565,7 @@ router.post('/login', async (req, res) => {
     const enriched = await enrichUser(user);
     return res.json({
       token,
+      reactivated: isSelfDeactivated,
       terms_signature_hash: sigRecord?.signature_hash || '',
       user: { ...enriched, role: user.role || 'user' },
     });
@@ -1596,8 +1618,11 @@ router.post('/google', async (req, res) => {
     const userAgent = String(req.headers['user-agent'] || '').slice(0, 220);
 
     if (existing) {
+      const isSelfDeactivated =
+        existing.account_status === 'deactivated' && (existing.moderation_status || 'active') === 'active';
+
       if (
-        (existing.account_status && existing.account_status !== 'active') ||
+        (!isSelfDeactivated && existing.account_status && existing.account_status !== 'active') ||
         existing.moderation_status === 'banned' ||
         (existing.moderation_status === 'suspended' &&
           (!existing.suspended_until || new Date(existing.suspended_until).getTime() > Date.now()))
@@ -1646,6 +1671,15 @@ router.post('/google', async (req, res) => {
         }
       }
 
+      if (isSelfDeactivated) {
+        await pool.query(
+          `UPDATE users SET account_status = 'active', updated_at = NOW() WHERE id = $1`,
+          [existing.id]
+        );
+        existing.account_status = 'active';
+        invalidateAccountCaches();
+      }
+
       await pool
         .query(
           `UPDATE users
@@ -1666,7 +1700,7 @@ router.post('/google', async (req, res) => {
         userId: existing.id,
         email: existing.email || fbUser.email,
         actionType: 'google_login',
-        metadata: { provider: fbUser.signInProvider, firebase_uid: fbUser.uid },
+        metadata: { provider: fbUser.signInProvider, firebase_uid: fbUser.uid, reactivated: isSelfDeactivated },
       });
 
       const refreshed = await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [existing.id]);
@@ -1675,6 +1709,7 @@ router.post('/google', async (req, res) => {
       const enriched = await enrichUser(userRow);
       return res.json({
         token,
+        reactivated: isSelfDeactivated,
         terms_signature_hash: sigRecord?.signature_hash || '',
         user: { ...enriched, role: userRow.role || 'user' },
         is_new_user: false,
@@ -1795,7 +1830,8 @@ router.get('/2fa/status', requireAuth, async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT id, email, phone, full_name, totp_enabled, totp_enrolled_at,
-              totp_backup_hashes, security_tier, cedula_verified, is_cto
+              totp_backup_hashes, security_tier, cedula_verified, is_cto, is_ceo,
+              COALESCE(firebase_uid, '') AS firebase_uid
          FROM users WHERE id = $1 LIMIT 1`,
       [req.user.id]
     );
@@ -1813,6 +1849,8 @@ router.get('/2fa/status', requireAuth, async (req, res) => {
       phone: u.phone || '',
       cedula_verified: Boolean(u.cedula_verified),
       is_cto: Boolean(u.is_cto),
+      is_ceo: Boolean(u.is_ceo),
+      has_google: Boolean(u.firebase_uid),
     });
   } catch (err) {
     console.error('[auth/2fa/status]', err);
@@ -1982,6 +2020,314 @@ router.post('/upgrade-prereg', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[auth/upgrade-prereg]', err);
     return res.status(500).json({ error: 'No se pudieron guardar tus credenciales.' });
+  }
+});
+
+// ============================================================================
+// SELF-SERVICE ACCOUNT LIFECYCLE: DEACTIVATE & PERMANENT DELETE (3-STEP FLOW)
+// Step 1: Email 6-digit confirmation code -> Step 2: Password (or Google re-auth) -> Step 3: Type ELIMINAR / DESACTIVAR
+// ============================================================================
+function resolveLifecycleAction(raw) {
+  const action = String(raw || '').trim().toLowerCase();
+  if (action === 'delete') {
+    return { action: 'delete', purpose: 'account_delete', requiredPhrase: 'ELIMINAR' };
+  }
+  if (action === 'deactivate') {
+    return { action: 'deactivate', purpose: 'account_deactivate', requiredPhrase: 'DESACTIVAR' };
+  }
+  return null;
+}
+
+function isUsableRealEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!e || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return false;
+  if (/@(prereg\.credoapp\.tech|credo\.org|credo\.local)$/i.test(e)) return false;
+  return true;
+}
+
+async function loadLifecycleUser(userId) {
+  const { rows } = await pool.query(
+    `SELECT id, email, username, full_name, password_hash, is_ceo, is_cto,
+            account_status, security_tier, COALESCE(firebase_uid, '') AS firebase_uid
+       FROM users
+      WHERE id = $1
+      LIMIT 1`,
+    [userId]
+  );
+  return rows[0] || null;
+}
+
+router.post('/account/lifecycle/send-code', requireAuth, async (req, res) => {
+  try {
+    const spec = resolveLifecycleAction(req.body?.action);
+    if (!spec) {
+      return res.status(400).json({ error: 'Acción inválida. Usa delete o deactivate.' });
+    }
+    const u = await loadLifecycleUser(req.user.id);
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (u.is_ceo || u.is_cto) {
+      return res.status(403).json({
+        error: 'Las cuentas ejecutivas de Credo no pueden desactivarse ni eliminarse desde Configuración.',
+      });
+    }
+    if (!isUsableRealEmail(u.email)) {
+      return res.status(400).json({
+        code: 'EMAIL_REQUIRED',
+        error: 'Primero agrega tu correo electrónico y contraseña en «Continuar pre-registro» para recibir el código de confirmación.',
+      });
+    }
+    if (!isSmtpConfigured()) {
+      return res.status(503).json({
+        error: 'El servicio de correo de verificación no está disponible en este momento.',
+      });
+    }
+
+    const clientIp = getClientIp(req);
+    const issued = await issueOtp({
+      email: u.email,
+      purpose: spec.purpose,
+      ip: clientIp,
+      userAgent: req.headers['user-agent'] || '',
+    });
+
+    await sendAccountLifecycleCodeEmail({
+      to: u.email,
+      code: issued.code,
+      action: spec.action,
+      expiresMinutes: issued.expiresMinutes,
+      recipientName: u.full_name || '',
+      ip: clientIp,
+    });
+
+    return res.json({
+      ok: true,
+      action: spec.action,
+      masked_email: maskEmail(u.email),
+      cooldown_seconds: issued.cooldownSeconds,
+      expires_in_minutes: issued.expiresMinutes,
+    });
+  } catch (err) {
+    if (err?.status && err?.code) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        cooldown_seconds: err.cooldown_seconds,
+      });
+    }
+    console.error('[auth/account/lifecycle/send-code]', err);
+    return res.status(500).json({ error: 'No se pudo enviar el código de confirmación a tu correo.' });
+  }
+});
+
+router.post('/account/lifecycle/verify-code', requireAuth, async (req, res) => {
+  try {
+    const spec = resolveLifecycleAction(req.body?.action);
+    if (!spec) return res.status(400).json({ error: 'Acción inválida.' });
+    const u = await loadLifecycleUser(req.user.id);
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (u.is_ceo || u.is_cto) {
+      return res.status(403).json({ error: 'Las cuentas ejecutivas están protegidas.' });
+    }
+    if (!isUsableRealEmail(u.email)) {
+      return res.status(400).json({ error: 'Tu cuenta no tiene un correo válido configurado.' });
+    }
+
+    const verified = await verifyOtp({
+      email: u.email,
+      purpose: spec.purpose,
+      code: req.body?.code || '',
+      consume: false,
+    });
+
+    return res.json({
+      ok: true,
+      action: spec.action,
+      email_proof_token: verified.proofToken,
+      has_google: Boolean(u.firebase_uid),
+    });
+  } catch (err) {
+    if (err?.status && err?.code) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        remaining_attempts: err.remaining_attempts,
+      });
+    }
+    console.error('[auth/account/lifecycle/verify-code]', err);
+    return res.status(500).json({ error: 'No se pudo verificar el código.' });
+  }
+});
+
+router.post('/account/lifecycle/verify-password', requireAuth, async (req, res) => {
+  try {
+    const spec = resolveLifecycleAction(req.body?.action);
+    if (!spec) return res.status(400).json({ error: 'Acción inválida.' });
+    const u = await loadLifecycleUser(req.user.id);
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (u.is_ceo || u.is_cto) {
+      return res.status(403).json({ error: 'Las cuentas ejecutivas están protegidas.' });
+    }
+
+    const emailProofToken = String(req.body?.email_proof_token || '').trim();
+    const proofCheck = await verifyEmailProofToken(emailProofToken, u.email, spec.purpose);
+    if (!proofCheck.ok) {
+      return res.status(400).json({
+        code: 'EMAIL_PROOF_EXPIRED',
+        error: 'La verificación del correo expiró. Solicita un nuevo código.',
+      });
+    }
+
+    const password = String(req.body?.password || '');
+    const googleIdToken = String(req.body?.google_id_token || '').trim();
+    let identityVerified = false;
+
+    if (password) {
+      identityVerified = Boolean(u.password_hash) && (await bcrypt.compare(password, u.password_hash));
+      if (!identityVerified) {
+        return res.status(401).json({ error: 'Contraseña incorrecta. Verifica tu contraseña e inténtalo de nuevo.' });
+      }
+    } else if (googleIdToken && u.firebase_uid) {
+      let fbUser;
+      try {
+        fbUser = await verifyFirebaseIdToken(googleIdToken);
+      } catch {
+        return res.status(401).json({ error: 'La verificación con Google expiró o no es válida.' });
+      }
+      const matchesUid = fbUser.uid && fbUser.uid === u.firebase_uid;
+      const matchesEmail = fbUser.email && fbUser.email.toLowerCase() === String(u.email || '').trim().toLowerCase();
+      if (!matchesUid && !matchesEmail) {
+        return res.status(403).json({ error: 'La cuenta de Google seleccionada no coincide con tu cuenta actual.' });
+      }
+      identityVerified = true;
+    } else {
+      return res.status(400).json({ error: 'Ingresa tu contraseña actual para continuar.' });
+    }
+
+    if (!identityVerified) {
+      return res.status(401).json({ error: 'No se pudo verificar tu identidad.' });
+    }
+
+    const confirmToken = jwt.sign(
+      {
+        kind: 'account_lifecycle_confirm',
+        sub: u.id,
+        action: spec.action,
+        purpose: spec.purpose,
+        otpId: proofCheck.otpId,
+      },
+      JWT_SECRET,
+      { expiresIn: '10m' }
+    );
+
+    return res.json({
+      ok: true,
+      action: spec.action,
+      confirm_token: confirmToken,
+      required_phrase: spec.requiredPhrase,
+    });
+  } catch (err) {
+    console.error('[auth/account/lifecycle/verify-password]', err);
+    return res.status(500).json({ error: 'No se pudo verificar tu contraseña.' });
+  }
+});
+
+router.post('/account/lifecycle/execute', requireAuth, async (req, res) => {
+  try {
+    const spec = resolveLifecycleAction(req.body?.action);
+    if (!spec) return res.status(400).json({ error: 'Acción inválida.' });
+
+    const confirmToken = String(req.body?.confirm_token || '').trim();
+    const confirmationText = String(req.body?.confirmation_text || '').trim();
+
+    if (!confirmToken) {
+      return res.status(400).json({ error: 'Falta completar los pasos de verificación previos.' });
+    }
+
+    let payload;
+    try {
+      payload = jwt.verify(confirmToken, JWT_SECRET);
+    } catch {
+      return res.status(400).json({
+        code: 'CONFIRM_TOKEN_EXPIRED',
+        error: 'Tu sesión de confirmación expiró. Inicia el proceso nuevamente.',
+      });
+    }
+
+    if (
+      payload.kind !== 'account_lifecycle_confirm' ||
+      Number(payload.sub) !== Number(req.user.id) ||
+      payload.action !== spec.action ||
+      payload.purpose !== spec.purpose
+    ) {
+      return res.status(403).json({ error: 'Token de confirmación inválido.' });
+    }
+
+    if (confirmationText !== spec.requiredPhrase) {
+      return res.status(400).json({
+        error: `Debes escribir exactamente ${spec.requiredPhrase} en mayúsculas para confirmar.`,
+      });
+    }
+
+    const u = await loadLifecycleUser(req.user.id);
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (u.is_ceo || u.is_cto) {
+      return res.status(403).json({
+        error: 'Las cuentas ejecutivas de Credo no pueden desactivarse ni eliminarse.',
+      });
+    }
+
+    // Re-check single-use OTP record hasn't already been consumed
+    const otpCheck = await pool.query(
+      `SELECT id, verified_at, consumed_at FROM email_otp_codes
+        WHERE id = $1 AND LOWER(email) = LOWER($2) AND purpose = $3 LIMIT 1`,
+      [Number(payload.otpId), u.email, spec.purpose]
+    );
+    const otpRow = otpCheck.rows[0];
+    if (!otpRow || !otpRow.verified_at || otpRow.consumed_at) {
+      return res.status(400).json({
+        code: 'CONFIRM_TOKEN_USED',
+        error: 'Esta confirmación ya fue utilizada o expiró. Solicita un nuevo código.',
+      });
+    }
+
+    await consumeEmailProof(otpRow.id);
+    const savedEmail = String(u.email || '').trim();
+    const savedName = String(u.full_name || '').trim();
+
+    if (spec.action === 'deactivate') {
+      await deactivateUserAccount(u.id);
+      if (isSmtpConfigured() && isUsableRealEmail(savedEmail)) {
+        sendAccountLifecycleDoneEmail({
+          to: savedEmail,
+          action: 'deactivate',
+          recipientName: savedName,
+        }).catch(() => {});
+      }
+      return res.json({
+        ok: true,
+        action: 'deactivate',
+        deactivated: true,
+        message: 'Tu cuenta ha sido desactivada. Puedes reactivarla en cualquier momento volviendo a iniciar sesión.',
+      });
+    }
+
+    await purgeUserCompletely(u.id);
+    if (isSmtpConfigured() && isUsableRealEmail(savedEmail)) {
+      sendAccountLifecycleDoneEmail({
+        to: savedEmail,
+        action: 'delete',
+        recipientName: savedName,
+      }).catch(() => {});
+    }
+    return res.json({
+      ok: true,
+      action: 'delete',
+      deleted: true,
+      message: 'Tu cuenta y todos tus datos han sido eliminados permanentemente.',
+    });
+  } catch (err) {
+    console.error('[auth/account/lifecycle/execute]', err);
+    return res.status(500).json({ error: 'No se pudo completar la operación en este momento.' });
   }
 });
 
