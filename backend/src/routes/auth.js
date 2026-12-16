@@ -6,7 +6,8 @@ const { ALL_RANKS, isClergyRank } = require('../config');
 const { requireAuth, signToken } = require('../middleware/auth');
 const { serializeUserSummary } = require('../utils/hierarchy');
 const { classifyAge, AGE_GROUP_BACKFILL_SQL } = require('../utils/ageGroups');
-const { getSetting } = require('../services/systemState');
+const { getSetting, getClientIp } = require('../services/systemState');
+const { getFirebasePublicConfig, verifyFirebaseIdToken } = require('../services/firebaseAuth');
 const { apiCache } = require('../utils/fastCache');
 const {
   generateTotpSecretBase32,
@@ -134,7 +135,9 @@ function ensurePreregSchema() {
          ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_hash TEXT NOT NULL DEFAULT '';
          ALTER TABLE users ADD COLUMN IF NOT EXISTS face_points_count INTEGER NOT NULL DEFAULT 0;
          ALTER TABLE users ADD COLUMN IF NOT EXISTS face_mesh_created_at TIMESTAMPTZ;
+         ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_uid TEXT NOT NULL DEFAULT '';
          CREATE INDEX IF NOT EXISTS idx_users_face_mesh_hash ON users(face_mesh_hash) WHERE face_mesh_hash <> '';
+         CREATE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid) WHERE firebase_uid <> '';
          CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';
          CREATE INDEX IF NOT EXISTS idx_users_age_group ON users(age_group);
          UPDATE users
@@ -1547,6 +1550,223 @@ router.post('/login', async (req, res) => {
   } catch (err) {
     console.error('[auth/login]', err);
     return res.status(500).json({ error: 'No se pudo iniciar sesión en este momento.' });
+  }
+});
+
+// GET /api/v1/auth/google/config — Public Firebase Web SDK client identifiers for Google OAuth
+router.get('/google/config', (_req, res) => {
+  return res.json(getFirebasePublicConfig());
+});
+
+// POST /api/v1/auth/google — Verify Firebase Google ID token, sign in or create active lay account
+router.post('/google', async (req, res) => {
+  try {
+    await ensurePreregSchema();
+    const { id_token = '', totp_code = '' } = req.body || {};
+    const rawIdToken = String(id_token || '').trim();
+    if (!rawIdToken) {
+      return res.status(400).json({ error: 'Falta el token de autenticación de Google.' });
+    }
+
+    if (
+      !requireTermsAccepted(
+        req,
+        res,
+        'Debes aceptar los Términos y Condiciones para continuar con Google.'
+      )
+    ) {
+      return;
+    }
+
+    let fbUser;
+    try {
+      fbUser = await verifyFirebaseIdToken(rawIdToken);
+    } catch (verifyErr) {
+      console.warn('[auth/google] invalid token:', verifyErr.message);
+      return res.status(401).json({ error: 'La sesión de Google no es válida o expiró. Intenta nuevamente.' });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT * FROM users WHERE (firebase_uid <> '' AND firebase_uid = $1) OR LOWER(email) = $2 LIMIT 1`,
+      [fbUser.uid, fbUser.email]
+    );
+    const existing = rows[0];
+    const safePicture = /^https:\/\//i.test(fbUser.picture) ? fbUser.picture.slice(0, 500) : '';
+    const clientIp = String(getClientIp(req) || '').slice(0, 64);
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 220);
+
+    if (existing) {
+      if (
+        (existing.account_status && existing.account_status !== 'active') ||
+        existing.moderation_status === 'banned' ||
+        (existing.moderation_status === 'suspended' &&
+          (!existing.suspended_until || new Date(existing.suspended_until).getTime() > Date.now()))
+      ) {
+        return res.status(403).json({
+          error:
+            existing.moderation_reason ||
+            (existing.account_status === 'pending'
+              ? 'Tu cuenta está pendiente de confirmación administrativa.'
+              : 'Esta cuenta ha sido suspendida o bloqueada por la administración de Credo.'),
+        });
+      }
+
+      if (existing.totp_enabled && !existing.is_cto) {
+        const cleanOtp = String(totp_code || '').replace(/[\s-]+/g, '').trim();
+        if (!cleanOtp) {
+          return res.status(200).json({
+            requires_2fa: true,
+            message: 'Ingresa el código de 6 dígitos de tu Google Authenticator.',
+          });
+        }
+        let otpValid = false;
+        if (/^\d{6}$/.test(cleanOtp)) {
+          const secB32 = decryptTotpSecret(existing.totp_secret_encrypted);
+          const check = verifyTotpCode(secB32, cleanOtp, existing.totp_last_used_step);
+          if (check.valid) {
+            otpValid = true;
+            await pool.query(`UPDATE users SET totp_last_used_step = $2 WHERE id = $1`, [existing.id, check.matchedStep]);
+          }
+        } else {
+          const cleanAlpha = cleanOtp.toUpperCase().replace(/[^A-Z0-9]/g, '');
+          if (cleanAlpha.length === 8 && Array.isArray(existing.totp_backup_hashes) && existing.totp_backup_hashes.length > 0) {
+            const candidateHash = hashBackupCode(cleanAlpha);
+            if (existing.totp_backup_hashes.includes(candidateHash)) {
+              otpValid = true;
+              const remaining = existing.totp_backup_hashes.filter((h) => h !== candidateHash);
+              await pool.query(`UPDATE users SET totp_backup_hashes = $2 WHERE id = $1`, [existing.id, remaining]);
+            }
+          }
+        }
+        if (!otpValid) {
+          return res.status(401).json({
+            requires_2fa: true,
+            error: 'Código A2F inválido o expirado. Intenta con el código actual.',
+          });
+        }
+      }
+
+      await pool
+        .query(
+          `UPDATE users
+              SET firebase_uid = CASE WHEN COALESCE(firebase_uid, '') = '' THEN $2 ELSE firebase_uid END,
+                  avatar_url = CASE WHEN COALESCE(avatar_url, '') = '' THEN $3 ELSE avatar_url END,
+                  email_verified = TRUE,
+                  email_verified_at = COALESCE(email_verified_at, NOW()),
+                  last_ip = $4,
+                  last_user_agent = $5,
+                  last_seen_at = NOW()
+            WHERE id = $1`,
+          [existing.id, fbUser.uid, safePicture, clientIp, userAgent]
+        )
+        .catch(() => {});
+
+      const sigRecord = await recordLegalAcceptance({
+        req,
+        userId: existing.id,
+        email: existing.email || fbUser.email,
+        actionType: 'google_login',
+        metadata: { provider: fbUser.signInProvider, firebase_uid: fbUser.uid },
+      });
+
+      const refreshed = await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [existing.id]);
+      const userRow = refreshed.rows[0] || existing;
+      const token = signToken(userRow);
+      const enriched = await enrichUser(userRow);
+      return res.json({
+        token,
+        terms_signature_hash: sigRecord?.signature_hash || '',
+        user: { ...enriched, role: userRow.role || 'user' },
+        is_new_user: false,
+      });
+    }
+
+    const pendingCheck = await pool.query(
+      `SELECT status FROM registration_requests WHERE LOWER(email) = $1 ORDER BY created_at DESC LIMIT 1`,
+      [fbUser.email]
+    );
+    if (pendingCheck.rows[0]?.status === 'pending') {
+      return res.status(403).json({
+        pending_approval: true,
+        error: 'Tu solicitud de cuenta está en revisión por la administración de Credo.',
+      });
+    }
+    if (pendingCheck.rows[0]?.status === 'rejected') {
+      return res.status(403).json({
+        error: 'Tu solicitud de registro no fue aprobada.',
+      });
+    }
+
+    const emailLocal = fbUser.email.split('@')[0] || 'fiel';
+    const rawDisplay = (fbUser.name || emailLocal).replace(/\s+/g, ' ').trim();
+    const cleanName = (rawDisplay.length >= 2 ? rawDisplay : emailLocal).slice(0, 120);
+
+    let candidateUsername = buildPreregUsernameSlug(cleanName);
+    const existsU = await pool.query(`SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1`, [candidateUsername]);
+    if (existsU.rows[0]) {
+      candidateUsername = `${candidateUsername.slice(0, 20)}_${crypto.randomBytes(2).toString('hex')}`;
+    }
+
+    const randomPassHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    const ins = await pool.query(
+      `INSERT INTO users (
+         email, password_hash, username, full_name,
+         ecclesiastical_rank, country_code, languages, preferred_locale,
+         avatar_color, avatar_url, verification_status, verification_note,
+         is_admin, account_status, moderation_status, security_tier,
+         firebase_uid, email_verified, email_verified_at,
+         terms_accepted_version, terms_accepted_at,
+         last_ip, last_user_agent, last_seen_at
+       ) VALUES (
+         $1, $2, $3, $4,
+         'lay', 'DO', ARRAY['es'], 'es',
+         '#007AFF', $5, 'verified', 'Verificado vía Google OAuth',
+         FALSE, 'active', 'active', 'standard',
+         $6, TRUE, NOW(),
+         $7, NOW(),
+         $8, $9, NOW()
+       )
+       RETURNING *`,
+      [
+        fbUser.email,
+        randomPassHash,
+        candidateUsername,
+        cleanName,
+        safePicture,
+        fbUser.uid,
+        CURRENT_TERMS_VERSION,
+        clientIp,
+        userAgent,
+      ]
+    );
+
+    const newUser = ins.rows[0];
+    const sigRecord = await recordLegalAcceptance({
+      req,
+      userId: newUser.id,
+      email: fbUser.email,
+      actionType: 'google_register',
+      metadata: { provider: fbUser.signInProvider, firebase_uid: fbUser.uid },
+    });
+
+    if (isSmtpConfigured()) {
+      sendWelcomeEmail({ to: fbUser.email, recipientName: cleanName, isPending: false }).catch(() => {});
+    }
+
+    apiCache.invalidate('users:');
+    apiCache.invalidate('stats:');
+
+    const token = signToken(newUser);
+    const enriched = await enrichUser(newUser);
+    return res.status(201).json({
+      token,
+      terms_signature_hash: sigRecord?.signature_hash || '',
+      user: { ...enriched, role: newUser.role || 'user' },
+      is_new_user: true,
+    });
+  } catch (err) {
+    console.error('[auth/google]', err);
+    return res.status(500).json({ error: 'No se pudo completar el acceso con Google en este momento.' });
   }
 });
 

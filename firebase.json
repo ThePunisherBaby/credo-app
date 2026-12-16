@@ -1,0 +1,16 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Credo",
+        "supportEmail": "paulinosstudios@gmail.com",
+        "authorizedRedirectUris": [
+          "https://credoapp-fe8cb.firebaseapp.com/__/auth/handler",
+          "https://credoapp.tech",
+          "http://localhost:8080"
+        ]
+      }
+    }
+  }
+}
