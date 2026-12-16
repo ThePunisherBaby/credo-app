@@ -326,7 +326,7 @@ async function renderInvoicePdfBuffer(invoice) {
     }
 
     // Verification & QR Footer Block
-    const footY = Math.max(y + 18, doc.page.height - 155);
+    const footY = Math.max(y + 18, doc.page.height - 164);
     doc.moveTo(M, footY - 12).lineTo(W - M, footY - 12).lineWidth(0.75).strokeColor('#E2E8F0').stroke();
 
     if (qrPng) {
@@ -346,8 +346,8 @@ async function renderInvoicePdfBuffer(invoice) {
       .text(
         `© ${new Date().getUTCFullYear()} Credo · Plataforma Católica Universal · Documento generado automáticamente.`,
         M,
-        doc.page.height - 36,
-        { width: CW, align: 'center' }
+        doc.page.height - 58,
+        { width: CW, align: 'center', lineBreak: false }
       );
 
     doc.end();

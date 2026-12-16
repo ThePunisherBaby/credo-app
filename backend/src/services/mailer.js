@@ -532,8 +532,8 @@ async function sendInvoicePdfEmail({ to, invoice, pdfBuffer, isOwnerCopy = false
     eyebrow,
     title,
     leadHtml,
-    ctaUrl: isOwnerCopy ? 'https://credoapp.tech/diosesmiguia/invoices' : 'https://credoapp.tech/#/profile',
-    ctaLabel: isOwnerCopy ? 'Abrir Tabla de Facturas en Credo OS' : 'Ver mi cuenta en Credo',
+    ctaUrl: isOwnerCopy ? 'https://voxon.cloud/diosesmiguia' : 'https://credoapp.tech/#/profile',
+    ctaLabel: isOwnerCopy ? 'Abrir Facturas en Credo Core OS' : 'Ver mi cuenta en Credo',
     securityNote: invoice.pdf_sha256
       ? `Integridad verificada · SHA-256: ${String(invoice.pdf_sha256).slice(0, 24)}… · Archivo adjunto: ${num}.pdf`
       : `Archivo PDF adjunto: ${num}.pdf`,
