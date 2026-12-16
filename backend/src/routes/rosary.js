@@ -82,8 +82,7 @@ router.get('/status', async (_req, res) => {
 router.get('/audio/:slot', async (req, res) => {
   try {
     const requestedSlot = String(req.params.slot || '').replace(/\.mp3$/i, '');
-    const youtubeId = String(req.query.yt || '');
-    const { filePath } = await resolveActiveAudioSource({ requestedSlot, youtubeId });
+    const { filePath } = await resolveActiveAudioSource({ requestedSlot });
     if (!filePath || !fs.existsSync(filePath)) {
       return res.status(503).json({ error: 'Preparando audio del Santo Rosario' });
     }
@@ -101,8 +100,7 @@ router.get('/audio/:slot', async (req, res) => {
 router.get('/stream', async (req, res) => {
   try {
     const requestedSlot = String(req.query.slot || '');
-    const youtubeId = String(req.query.yt || '');
-    const { filePath, isOnDemand } = await resolveActiveAudioSource({ requestedSlot, youtubeId });
+    const { filePath, isOnDemand } = await resolveActiveAudioSource({ requestedSlot });
 
     if (!filePath || !fs.existsSync(filePath)) {
       return res.status(503).json({ error: 'Rosary stream preparing audio' });
