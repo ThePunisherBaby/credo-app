@@ -153,15 +153,22 @@ async function buildEnrollmentQr({ accountLabel, secretBase32 }) {
   const label = encodeURIComponent(`${ISSUER_NAME}:${accountLabel}`);
   const issuer = encodeURIComponent(ISSUER_NAME);
   const otpauthUrl = `otpauth://totp/${label}?secret=${encodeURIComponent(secretBase32)}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
-  const qrSvg = await QRCode.toString(otpauthUrl, {
+  const rawSvg = await QRCode.toString(otpauthUrl, {
     type: 'svg',
-    margin: 1,
-    width: 196,
+    margin: 2,
     color: {
       dark: '#09090B',
       light: '#FFFFFF',
     },
   });
+  const qrSvg = rawSvg.replace(
+    /<svg\b([^>]*)>/i,
+    (_m, attrs) => {
+      const cleaned = attrs
+        .replace(/\s+(?:width|height|style)=["'][^"']*["']/gi, '');
+      return `<svg${cleaned} width="100%" height="100%" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%">`;
+    }
+  );
   return { otpauthUrl, qrSvg };
 }
 
