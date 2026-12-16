@@ -1,5 +1,5 @@
-// invoiceService.js — Executive PDF Invoice Generator, Hostinger SSD Archiver & Auto-Emailer
-// Stores every PDF + JSON metadata snapshot permanently on Hostinger SSD (/app/data/invoices -> /srv/credo-invoices)
+// invoiceService.js — Executive PDF Invoice Generator, Local Archiver & Auto-Emailer
+// Stores every PDF + JSON metadata snapshot permanently in Credo persistent storage (/app/data/invoices)
 // + PostgreSQL `invoices` table, and dispatches PDF copies from sends@credoapp.tech to paulinosstudios@gmail.com.
 
 const fs = require('fs');
@@ -196,7 +196,7 @@ async function renderInvoicePdfBuffer(invoice) {
     // Invoice Number & Status Badge (right)
     const statusMap = {
       paid: { label: 'PAGADA', bg: '#DCFCE7', fg: '#15803D' },
-      refunded: { label: 'REEMBOLSADA', bg: '#FEF3C7', fg: '#B45309' },
+      refunded: { label: 'ANULADA', bg: '#FEE2E2', fg: '#B91C1C' },
       void: { label: 'ANULADA', bg: '#FEE2E2', fg: '#B91C1C' },
       pending: { label: 'PENDIENTE', bg: '#E0F2FE', fg: '#0369A1' },
     };
@@ -338,8 +338,8 @@ async function renderInvoicePdfBuffer(invoice) {
     doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(9)
       .text('Comprobante digital emitido por Credo', metaX, footY + 2);
     doc.fillColor('#64748B').font('Helvetica').fontSize(8.2)
-      .text(`Documento archivado permanentemente en el servidor oficial de Credo (${num}.pdf).`, metaX, footY + 16, { width: CW - 84 })
-      .text('Soporte y facturación: sends@credoapp.tech · https://credoapp.tech/reembolsos', metaX, footY + 30, { width: CW - 84 })
+      .text('Todas las ventas y pagos digitales son definitivos y no reembolsables.', metaX, footY + 16, { width: CW - 84 })
+      .text('Soporte y términos: sends@credoapp.tech · https://credoapp.tech/terminos', metaX, footY + 30, { width: CW - 84 })
       .text(`Huella de verificación: ${crypto.createHash('sha256').update(qrPayload).digest('hex').slice(0, 32).toUpperCase()}`, metaX, footY + 44, { width: CW - 84 });
 
     doc.fillColor('#94A3B8').font('Helvetica').fontSize(8)

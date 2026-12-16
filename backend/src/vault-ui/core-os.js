@@ -4635,15 +4635,14 @@ async function renderFinanceView(vp) {
   );
 }
 
-/* ==================== MODULE 5B: PDF INVOICES TABLE (HOSTINGER SSD + EMAIL) ==================== */
+/* ==================== MODULE 5B: PDF INVOICES TABLE (PERSISTENT STORAGE + EMAIL) ==================== */
 
 const invoiceViewState = { q: '', status: 'all' };
 
 function invoiceStatusBadge(st) {
   const s = String(st || 'paid').toLowerCase();
   if (s === 'paid') return `<span class="led-badge led-badge--green"><i class="led led--green"></i> Pagada</span>`;
-  if (s === 'refunded') return `<span class="led-badge led-badge--amber"><i class="led led--amber"></i> Reembolsada</span>`;
-  if (s === 'void') return `<span class="led-badge led-badge--red"><i class="led led--red"></i> Anulada</span>`;
+  if (s === 'refunded' || s === 'void') return `<span class="led-badge led-badge--red"><i class="led led--red"></i> Anulada</span>`;
   return `<span class="led-badge led-badge--blue"><i class="led led--gold"></i> Pendiente</span>`;
 }
 
@@ -4660,8 +4659,8 @@ async function renderInvoicesView(vp) {
   vp.innerHTML = `
     <div class="core-page-head">
       <div>
-        <h2>Facturas PDF · Archivo SSD Hostinger</h2>
-        <p>Cada pago genera su factura PDF numerada, se archiva permanentemente en el SSD de Hostinger (<span class="mono">${esc(stg.host_ssd_dir || '/srv/credo-invoices')}</span>) y se envía desde <span class="mono">sends@credoapp.tech</span> a <span class="mono">${esc(ownerEmail)}</span>.</p>
+        <h2>Facturas PDF · Archivo Oficial</h2>
+        <p>Cada pago genera su factura PDF numerada, se archiva permanentemente en el servidor oficial de Credo y se envía desde <span class="mono">sends@credoapp.tech</span> a <span class="mono">${esc(ownerEmail)}</span>.</p>
       </div>
       <div class="core-actions-row">
         <a href="/api/admin/invoices/export.csv" class="btn-ghost" download>Exportar CSV</a>
@@ -4681,9 +4680,9 @@ async function renderInvoicesView(vp) {
         <div class="core-kpi-sub mono">Este mes: ${fmtUsd(k.month_usd)}</div>
       </div>
       <div class="core-kpi">
-        <div class="core-kpi-lbl"><span>SSD Hostinger</span><i class="led ${stg.ssd_persistent_mounted ? 'led--green led--pulse' : 'led--amber'}"></i></div>
+        <div class="core-kpi-lbl"><span>Archivo Persistente</span><i class="led ${stg.ssd_persistent_mounted ? 'led--green led--pulse' : 'led--amber'}"></i></div>
         <div class="core-kpi-val mono">${fmtNum(stg.pdf_files_on_ssd)} PDF</div>
-        <div class="core-kpi-sub mono">${fmtBytes(stg.total_bytes_on_ssd)} · ${stg.ssd_persistent_mounted ? 'SSD Persistente OK' : esc(stg.ssd_dir || 'temporal')}</div>
+        <div class="core-kpi-sub mono">${fmtBytes(stg.total_bytes_on_ssd)} · ${stg.ssd_persistent_mounted ? 'Volumen Persistente OK' : 'Temporal'}</div>
       </div>
       <div class="core-kpi">
         <div class="core-kpi-lbl"><span>Enviadas a CEO</span></div>
@@ -4699,7 +4698,6 @@ async function renderInvoicesView(vp) {
           <select id="invStatusSel" style="min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--c-border);background:var(--c-bg);color:var(--c-ink)">
             <option value="all" ${invoiceViewState.status === 'all' ? 'selected' : ''}>Todos los estados</option>
             <option value="paid" ${invoiceViewState.status === 'paid' ? 'selected' : ''}>Pagadas</option>
-            <option value="refunded" ${invoiceViewState.status === 'refunded' ? 'selected' : ''}>Reembolsadas</option>
             <option value="void" ${invoiceViewState.status === 'void' ? 'selected' : ''}>Anuladas</option>
             <option value="pending" ${invoiceViewState.status === 'pending' ? 'selected' : ''}>Pendientes</option>
           </select>
@@ -4716,7 +4714,7 @@ async function renderInvoicesView(vp) {
               <th>Cliente</th>
               <th>Concepto / Plan</th>
               <th>Total &amp; Estado</th>
-              <th>Archivo SSD</th>
+              <th>Archivo PDF</th>
               <th>Correo (${esc(ownerEmail)})</th>
               <th>Acciones</th>
             </tr>
@@ -4744,9 +4742,9 @@ async function renderInvoicesView(vp) {
                     <div class="mono" style="font-weight:700;font-size:13px">${fmtUsd(Number(inv.total_cents || 0) / 100)} <span style="font-size:11px;color:var(--c-muted)">${esc(inv.currency || 'USD')}</span></div>
                     <div style="margin-top:4px">${invoiceStatusBadge(inv.status)}</div>
                   </td>
-                  <td data-label="SSD">
+                  <td data-label="Archivo">
                     <div class="mono" style="font-size:11px;color:var(--c-green)">● ${fmtBytes(inv.pdf_size_bytes)}</div>
-                    <div class="mono" style="font-size:10.5px;color:var(--c-muted);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(inv.ssd_path || '')}">${esc(String(inv.ssd_path || '').replace('/app/data/invoices', '/srv/credo-invoices'))}</div>
+                    <div class="mono" style="font-size:10.5px;color:var(--c-muted);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(inv.invoice_number)}.pdf</div>
                   </td>
                   <td data-label="Correo CEO">
                     ${
@@ -4831,12 +4829,11 @@ async function renderInvoicesView(vp) {
         `
         <form id="invStatusForm" class="core-form">
           <div class="core-field">
-            <label for="invNextStatus">Nuevo estado (regenera el PDF en SSD Hostinger)</label>
+            <label for="invNextStatus">Nuevo estado (regenera el PDF archivado)</label>
             <select id="invNextStatus" name="status">
               <option value="paid" ${inv.status === 'paid' ? 'selected' : ''}>Pagada</option>
               <option value="pending" ${inv.status === 'pending' ? 'selected' : ''}>Pendiente</option>
-              <option value="refunded" ${inv.status === 'refunded' ? 'selected' : ''}>Reembolsada</option>
-              <option value="void" ${inv.status === 'void' ? 'selected' : ''}>Anulada</option>
+              <option value="void" ${inv.status === 'void' || inv.status === 'refunded' ? 'selected' : ''}>Anulada</option>
             </select>
           </div>
           <div class="core-actions-row" style="justify-content:flex-end">
@@ -4852,7 +4849,7 @@ async function renderInvoicesView(vp) {
         try {
           await api(`/invoices/${inv.id}/status`, { method: 'POST', body: { status: fd.get('status') } });
           closeModal();
-          toast(`Factura ${inv.invoice_number} actualizada en SSD`, 'ok');
+          toast(`Factura ${inv.invoice_number} actualizada`, 'ok');
           renderInvoicesView(vp);
         } catch (err) {
           toast(err.message, 'err');
@@ -4937,7 +4934,7 @@ async function renderInvoicesView(vp) {
         </div>
         <div class="core-actions-row" style="justify-content:flex-end">
           <button type="button" class="btn-ghost" data-close-modal>Cancelar</button>
-          <button type="submit" class="btn-gold" id="ciSubmitBtn">Generar PDF, Guardar en SSD y Enviar</button>
+          <button type="submit" class="btn-gold" id="ciSubmitBtn">Generar PDF y Enviar</button>
         </div>
       </form>
       `
@@ -4970,12 +4967,12 @@ async function renderInvoicesView(vp) {
         });
         closeModal();
         const extra = res.email_errors?.length ? ` (aviso correo: ${res.email_errors.join('; ')})` : ' y enviada por correo';
-        toast(`Factura ${res.invoice.invoice_number} guardada en SSD${extra}`, res.email_errors?.length ? 'err' : 'ok');
+        toast(`Factura ${res.invoice.invoice_number} archivada${extra}`, res.email_errors?.length ? 'err' : 'ok');
         renderInvoicesView(vp);
       } catch (err) {
         toast(err.message, 'err');
         btn.disabled = false;
-        btn.textContent = 'Generar PDF, Guardar en SSD y Enviar';
+        btn.textContent = 'Generar PDF y Enviar';
       }
     });
   });

@@ -502,9 +502,6 @@ async function sendInvoicePdfEmail({ to, invoice, pdfBuffer, isOwnerCopy = false
     ['Referencia de pago', providerRef],
     ['Total pagado', `$${totalFormatted} ${currency}`],
   ];
-  if (isOwnerCopy && invoice.ssd_path) {
-    summaryRows.push(['Archivo en SSD Hostinger', invoice.ssd_path]);
-  }
 
   const tableRowsHtml = summaryRows
     .map(
@@ -517,7 +514,7 @@ async function sendInvoicePdfEmail({ to, invoice, pdfBuffer, isOwnerCopy = false
     .join('');
 
   const introLine = isOwnerCopy
-    ? `Hola Daniel,<br />Se ha generado y archivado en el SSD de Hostinger la factura <strong>${escapeHtml(num)}</strong> por <strong>$${escapeHtml(totalFormatted)} ${escapeHtml(currency)}</strong>. El documento PDF oficial va adjunto en este correo.`
+    ? `Hola Daniel,<br />Se ha generado y archivado la factura oficial <strong>${escapeHtml(num)}</strong> por <strong>$${escapeHtml(totalFormatted)} ${escapeHtml(currency)}</strong>. El documento PDF oficial va adjunto en este correo.`
     : `Hola ${escapeHtml(customerName)},<br />Gracias por tu pago en Credo. Adjuntamos tu factura oficial <strong>${escapeHtml(num)}</strong> en formato PDF para tus registros.`;
 
   const leadHtml = `
@@ -525,6 +522,7 @@ async function sendInvoicePdfEmail({ to, invoice, pdfBuffer, isOwnerCopy = false
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">
       ${tableRowsHtml}
     </table>
+    <p style="margin:14px 0 0 0;font-size:12px;color:#64748B;">Todas las ventas y pagos digitales en Credo son definitivos y no reembolsables conforme a nuestros <a href="https://credoapp.tech/terminos" style="color:#0A84FF;text-decoration:underline;">Términos y Condiciones</a>.</p>
   `;
 
   const html = wrapEmailShell({
@@ -551,11 +549,11 @@ async function sendInvoicePdfEmail({ to, invoice, pdfBuffer, isOwnerCopy = false
     `Concepto: ${concept}`,
     `Referencia: ${providerRef}`,
     `Total: $${totalFormatted} ${currency}`,
-    isOwnerCopy && invoice.ssd_path ? `SSD Hostinger: ${invoice.ssd_path}` : '',
     '',
+    'Todas las ventas y pagos digitales son definitivos y no reembolsables (https://credoapp.tech/terminos).',
     `Se adjunta el documento PDF oficial (${num}.pdf).`,
   ]
-    .filter(Boolean)
+    .filter((line) => line !== null && line !== undefined)
     .join('\n');
 
   const attachments = pdfBuffer
@@ -574,6 +572,55 @@ async function sendInvoicePdfEmail({ to, invoice, pdfBuffer, isOwnerCopy = false
     html,
     text,
     attachments,
+  });
+}
+
+async function sendDataDeletionReceiptEmail({
+  to,
+  recipientName = '',
+  categoryLabels = [],
+  totalDeleted = 0,
+  requestId = '',
+}) {
+  const greeting = recipientName ? `Hola ${escapeHtml(recipientName)},` : 'Hola,';
+  const itemsHtml = (Array.isArray(categoryLabels) ? categoryLabels : [])
+    .map(
+      (lbl) =>
+        `<tr><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#0F172A;font-weight:600;">✓ ${escapeHtml(lbl)}</td></tr>`
+    )
+    .join('');
+
+  const leadHtml = `
+    <p style="margin:0 0 14px 0;">${greeting}<br />Te confirmamos que ejecutamos tu <strong>solicitud de eliminación selectiva de datos</strong> en Credo (folio <strong>#${escapeHtml(String(requestId || '—'))}</strong>). Tu cuenta sigue activa y únicamente se borraron las categorías que seleccionaste (${Number(totalDeleted || 0)} registros procesados):</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;">
+      ${itemsHtml}
+    </table>
+  `;
+
+  const html = wrapEmailShell({
+    preheader: 'Confirmación de tu solicitud de eliminación selectiva de datos en Credo.',
+    eyebrow: 'Privacidad y Control de Datos',
+    title: 'Eliminación de datos completada',
+    leadHtml,
+    ctaUrl: 'https://credoapp.tech/#/profile',
+    ctaLabel: 'Ir a mi perfil',
+    securityNote: 'Si no realizaste esta solicitud, cambia tu contraseña de inmediato y escríbenos a sends@credoapp.tech.',
+  });
+
+  const text = [
+    'Credo - Confirmación de eliminación selectiva de datos',
+    `Folio: #${requestId || '—'}`,
+    `Categorías eliminadas: ${(categoryLabels || []).join(', ')}`,
+    `Registros procesados: ${Number(totalDeleted || 0)}`,
+    '',
+    'Tu cuenta sigue activa. Si no realizaste esta solicitud, escribe a sends@credoapp.tech.',
+  ].join('\n');
+
+  return sendMail({
+    to,
+    subject: `Confirmación de eliminación de datos (#${requestId || 'Credo'})`,
+    html,
+    text,
   });
 }
 
@@ -611,6 +658,7 @@ module.exports = {
   sendAccountLifecycleCodeEmail,
   sendAccountLifecycleDoneEmail,
   sendInvoicePdfEmail,
+  sendDataDeletionReceiptEmail,
   sendWelcomeEmail,
   sendTestEmail,
 };

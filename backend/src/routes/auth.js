@@ -90,6 +90,7 @@ const {
   sendPasswordChangedNoticeEmail,
   sendAccountLifecycleCodeEmail,
   sendAccountLifecycleDoneEmail,
+  sendDataDeletionReceiptEmail,
   sendWelcomeEmail,
 } = require('../services/mailer');
 const {
@@ -99,8 +100,11 @@ const {
   consumeEmailProof,
 } = require('../services/otpService');
 const {
+  DATA_DELETION_CATEGORIES,
   deactivateUserAccount,
   purgeUserCompletely,
+  deleteSelectedUserData,
+  listUserDataDeletionRequests,
   invalidateAccountCaches,
 } = require('../services/userAccountService');
 
@@ -2328,6 +2332,62 @@ router.post('/account/lifecycle/execute', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[auth/account/lifecycle/execute]', err);
     return res.status(500).json({ error: 'No se pudo completar la operación en este momento.' });
+  }
+});
+
+// ============================================================================
+// SELECTIVE DATA DELETION REQUEST (WITHOUT DELETING ACCOUNT)
+// ============================================================================
+router.get('/account/delete-data/history', requireAuth, async (req, res) => {
+  try {
+    const requests = await listUserDataDeletionRequests(req.user.id);
+    return res.json({
+      categories: Object.values(DATA_DELETION_CATEGORIES),
+      requests,
+    });
+  } catch (err) {
+    console.error('[auth/account/delete-data/history]', err);
+    return res.status(500).json({ error: 'No se pudo consultar el historial de solicitudes.' });
+  }
+});
+
+router.post('/account/delete-data', requireAuth, async (req, res) => {
+  try {
+    const rawCategories = Array.isArray(req.body?.categories) ? req.body.categories : [];
+    const reason = String(req.body?.reason || '').trim().slice(0, 400);
+    if (rawCategories.length === 0) {
+      return res.status(400).json({ error: 'Activa al menos un interruptor para seleccionar los datos a eliminar.' });
+    }
+
+    const result = await deleteSelectedUserData(req.user.id, rawCategories, {
+      reason,
+      ip: getClientIp(req),
+    });
+
+    if (isSmtpConfigured() && isUsableRealEmail(result.user?.email)) {
+      sendDataDeletionReceiptEmail({
+        to: result.user.email,
+        recipientName: result.user.full_name || result.user.username || '',
+        categoryLabels: result.category_labels,
+        totalDeleted: result.total_deleted,
+        requestId: result.request?.id || '',
+      }).catch(() => {});
+    }
+
+    return res.json({
+      ok: true,
+      request: result.request,
+      categories: result.categories,
+      category_labels: result.category_labels,
+      deleted_counts: result.deleted_counts,
+      total_deleted: result.total_deleted,
+      edge_files_deleted: result.edge_files_deleted,
+      message: 'Tu solicitud de eliminación de datos fue procesada correctamente.',
+    });
+  } catch (err) {
+    const status = /selecciona|inválido/i.test(err.message) ? 400 : 500;
+    console.error('[auth/account/delete-data]', err);
+    return res.status(status).json({ error: err.message || 'No se pudo procesar tu solicitud de eliminación de datos.' });
   }
 });
 

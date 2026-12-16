@@ -665,6 +665,11 @@ if (fs.existsSync(publicDir)) {
     return res.status(404).type('text/plain').send('Not Found');
   });
 
+  // Direct link to selective Data Deletion Request inside Profile
+  app.get(['/eliminar-datos', '/solicitud-eliminacion-datos', '/data-deletion'], (_req, res) => {
+    res.redirect(302, '/#/profile?deleteData=1');
+  });
+
   // SPA fallback (strictly return 404 for missing static/config files with extensions so scanners never see 200 OK)
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();

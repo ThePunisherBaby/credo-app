@@ -3,7 +3,7 @@ const { pool } = require('../db/pool');
 const { JWT_SECRET } = require('../config');
 const { getClientIp } = require('./systemState');
 
-const CURRENT_TERMS_VERSION = '2026-12-12.v3';
+const CURRENT_TERMS_VERSION = '2026-12-16.v4';
 
 function getLegalHmacKey() {
   return String(JWT_SECRET || 'credo-legal-hmac-v1');
