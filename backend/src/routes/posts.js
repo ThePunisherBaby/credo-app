@@ -7,6 +7,28 @@ const { apiCache } = require('../utils/fastCache');
 
 const router = express.Router();
 
+let userBlocksReadyPromise = null;
+function ensureUserBlocksSchema() {
+  if (!userBlocksReadyPromise) {
+    userBlocksReadyPromise = pool
+      .query(
+        `CREATE TABLE IF NOT EXISTS user_blocks (
+           blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           blocked_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+           PRIMARY KEY (blocker_id, blocked_user_id)
+         );
+         CREATE INDEX IF NOT EXISTS idx_user_blocks_blocker ON user_blocks(blocker_id);`
+      )
+      .catch((err) => {
+        userBlocksReadyPromise = null;
+        console.warn('[posts/ensureUserBlocksSchema]', err.message);
+      });
+  }
+  return userBlocksReadyPromise;
+}
+ensureUserBlocksSchema();
+
 async function hydratePosts(rows, viewerId) {
   if (rows.length === 0) return [];
 
@@ -129,6 +151,9 @@ router.get('/', optionalAuth, async (req, res) => {
     const safeLimit = Math.min(Math.max(Number(limit) || 40, 1), 100);
     const safeOffset = Math.max(Number(offset) || 0, 0);
     const viewerId = req.user ? req.user.id : null;
+    if (viewerId) {
+      await ensureUserBlocksSchema();
+    }
 
     const runFeedQuery = async () => {
       const clauses = ['COALESCE(p.is_hidden, FALSE) = FALSE'];
@@ -637,6 +662,7 @@ router.get('/:id/comments', optionalAuth, async (req, res) => {
 
     let comments = allComments;
     if (req.user && comments.length > 0) {
+      await ensureUserBlocksSchema();
       const bRes = await pool.query(
         'SELECT blocked_user_id FROM user_blocks WHERE blocker_id = $1',
         [req.user.id]
