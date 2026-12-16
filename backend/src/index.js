@@ -342,6 +342,8 @@ const globalApiLimiter = rateLimit({
     req.path.startsWith('/api/v1/webhooks/paypal') ||
     req.path.startsWith('/api/webhooks/whop') ||
     req.path.startsWith('/api/v1/webhooks/whop') ||
+    req.path.startsWith('/api/webhooks/google-play') ||
+    req.path.startsWith('/api/v1/webhooks/google-play') ||
     req.path.startsWith('/api/admin/telemetry/stream'),
   message: { error: 'Límite de peticiones por minuto excedido. Espera unos segundos.' },
 });
@@ -386,6 +388,34 @@ app.post('/api/webhooks/paypal', credoOneRoutes.handlePayPalWebhook);
 app.post('/api/v1/webhooks/paypal', credoOneRoutes.handlePayPalWebhook);
 app.post('/api/webhooks/whop', credoOneRoutes.handleWhopWebhook);
 app.post('/api/v1/webhooks/whop', credoOneRoutes.handleWhopWebhook);
+app.post('/api/webhooks/google-play', credoOneRoutes.handleGooglePlayWebhook);
+app.post('/api/v1/webhooks/google-play', credoOneRoutes.handleGooglePlayWebhook);
+
+const clientErrorLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 45,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => require('./services/systemState').getClientIp(req) || req.ip,
+});
+
+app.post('/api/v1/telemetry/client-error', clientErrorLimiter, async (req, res) => {
+  try {
+    const { recordClientError } = require('./services/errorTelemetry');
+    const b = req.body || {};
+    await recordClientError({
+      message: b.message,
+      stack: b.stack,
+      route: b.route,
+      appVersion: b.app_version,
+      userAgent: req.headers['user-agent'] || '',
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    console.warn('[telemetry/client-error]', err.message);
+    return res.status(200).json({ ok: false });
+  }
+});
 
 // Credo Official Video Reels endpoint (internal clergy/church videos only — zero external EWTN/Vatican feeds)
 app.get(['/api/v1/vids', '/api/v1/reels'], optionalAuth, async (_req, res) => {
@@ -556,6 +586,10 @@ app.get('/whop-elements/elements/*', async (req, res) => {
   }
 });
 
+// Mount Open Graph share pages (/p/:id, /v/:id, /u/:username) before SPA static fallback
+const { mountOgShareRoutes } = require('./services/ogSharePages');
+mountOgShareRoutes(app);
+
 // Serve ultra-fast Apple-grade Credo PWA from ./public
 const publicDir = path.join(__dirname, '..', 'public');
 if (fs.existsSync(publicDir)) {
@@ -596,6 +630,9 @@ if (fs.existsSync(publicDir)) {
       '/pagos',
       '/comunidad',
       '/normas',
+      '/seguridad-infantil',
+      '/csae',
+      '/child-safety',
     ],
     (_req, res) => {
       const legalHtml = path.join(publicDir, 'legal.html');
@@ -606,6 +643,16 @@ if (fs.existsSync(publicDir)) {
       return res.status(404).type('text/plain').send('Not Found');
     }
   );
+
+  // Standalone Account Deletion page (Google Play Data Safety / Account Deletion policy)
+  app.get(['/eliminar-cuenta', '/delete-account', '/baja'], (_req, res) => {
+    const deleteHtml = path.join(publicDir, 'delete-account.html');
+    if (fs.existsSync(deleteHtml)) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      return res.sendFile(deleteHtml);
+    }
+    return res.status(404).type('text/plain').send('Not Found');
+  });
 
   // SPA fallback (strictly return 404 for missing static/config files with extensions so scanners never see 200 OK)
   app.get('*', (req, res, next) => {

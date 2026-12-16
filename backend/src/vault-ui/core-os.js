@@ -1491,11 +1491,15 @@ async function renderSecurityView(vp) {
 }
 
 async function renderSystemHealthView(vp) {
-  const data = await api('/system-health');
+  const [data, errRes] = await Promise.all([
+    api('/system-health'),
+    api('/telemetry/client-errors').catch(() => ({ errors: [] })),
+  ]);
   const h = data.health || {};
   const net = data.network || {};
   const inv = data.inventory || {};
   const disk = h.disk || {};
+  const clientErrors = errRes?.errors || [];
 
   vp.innerHTML = `
     <div class="core-page-head">
@@ -1578,8 +1582,56 @@ async function renderSystemHealthView(vp) {
         </div>
       </div>
     </div>
+
+    <div class="core-panel" style="margin-top:16px">
+      <div class="core-panel-head">
+        <div>
+          <h3 class="core-panel-title">Monitor de Errores de Usuarios (Sentry Local)</h3>
+          <p class="core-panel-sub">Errores JavaScript y promesas no capturadas reportadas en tiempo real desde navegadores y móviles.</p>
+        </div>
+        <div class="core-actions-row">
+          <span class="led-badge ${clientErrors.length > 0 ? 'led-badge--amber' : 'led-badge--green'}">
+            <i class="led ${clientErrors.length > 0 ? 'led--amber' : 'led--green'}"></i>
+            ${clientErrors.length} GRUPOS
+          </span>
+          <button type="button" class="action-pill" id="clearClientErrorsBtn" ${clientErrors.length === 0 ? 'disabled' : ''}>Limpiar errores</button>
+        </div>
+      </div>
+      <div class="core-table-wrap" style="margin-top:8px">
+        <table class="core-table">
+          <thead><tr><th>Error</th><th>Ruta</th><th>Ocurrencias</th><th>Versión</th><th>Último</th></tr></thead>
+          <tbody>
+            ${
+              clientErrors.length > 0
+                ? clientErrors
+                    .map(
+                      (e) => `
+                <tr>
+                  <th scope="row" title="${esc(e.stack || e.message)}">${esc(String(e.message || '').slice(0, 120))}</th>
+                  <td data-label="Ruta" class="mono">${esc(e.route || '—')}</td>
+                  <td data-label="Ocurrencias" class="mono">${fmtNum(e.occurrences || 1)}</td>
+                  <td data-label="Versión" class="mono">${esc(e.app_version || '—')}</td>
+                  <td data-label="Último" class="mono">${e.last_seen_at ? esc(new Date(e.last_seen_at).toLocaleString('es-DO')) : '—'}</td>
+                </tr>`
+                    )
+                    .join('')
+                : `<tr><td colspan="5" style="color:var(--c-muted);text-align:center">Cero errores reportados desde clientes en producción.</td></tr>`
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
   `;
   $('healthRefreshBtn')?.addEventListener('click', () => renderSystemHealthView(vp));
+  $('clearClientErrorsBtn')?.addEventListener('click', async () => {
+    try {
+      await api('/telemetry/client-errors', { method: 'DELETE' });
+      toast('Registro de errores limpiado', 'ok');
+      renderSystemHealthView(vp);
+    } catch (err) {
+      toast(err.message || 'No se pudo limpiar el registro.', 'err');
+    }
+  });
 }
 
 /* ==================== MODULE 2: PLATFORM-IMPOSED AD SERVER ==================== */

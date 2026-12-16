@@ -137,6 +137,7 @@ router.get('/', optionalAuth, async (req, res) => {
       if (viewerId) {
         params.push(viewerId);
         clauses.push(`(COALESCE(u.moderation_status, 'active') <> 'shadowbanned' OR p.author_id = $${params.length})`);
+        clauses.push(`p.author_id NOT IN (SELECT blocked_user_id FROM user_blocks WHERE blocker_id = $${params.length})`);
       } else {
         clauses.push(`COALESCE(u.moderation_status, 'active') <> 'shadowbanned'`);
       }
@@ -414,6 +415,25 @@ router.post('/', requireAuth, requireClergy, async (req, res) => {
       return res.status(400).json({ error: 'Invalid post_type' });
     }
 
+    const { containsBannedWord } = require('../services/systemState');
+    const cleanTitleStr = String(title || '').trim();
+    const cleanContentStr = String(content).trim();
+    const badWord = containsBannedWord(`${cleanTitleStr} ${cleanContentStr}`);
+    if (badWord) {
+      return res.status(400).json({ error: `Tu publicación contiene un término no permitido (${badWord}).` });
+    }
+    const dupRes = await pool.query(
+      `SELECT id FROM posts
+        WHERE author_id = $1
+          AND LOWER(TRIM(content)) = LOWER(TRIM($2))
+          AND created_at >= NOW() - INTERVAL '60 seconds'
+        LIMIT 1`,
+      [req.user.id, cleanContentStr]
+    );
+    if (dupRes.rows[0]) {
+      return res.status(429).json({ error: 'Ya publicaste exactamente este mismo mensaje hace un momento. Espera 60 segundos.' });
+    }
+
     const ytId = extractYouTubeId(youtube_url || youtube_id);
     const cleanVideoUrl = String(video_url || '').trim().slice(0, 1000);
     const hasNativeVideo = /^https:\/\/(media\.credoapp\.tech|st91130\.ispot\.cc)\//i.test(cleanVideoUrl);
@@ -432,8 +452,8 @@ router.post('/', requireAuth, requireClergy, async (req, res) => {
       [
         req.user.id,
         post_type,
-        String(title).trim().slice(0, 200),
-        String(content).trim().slice(0, 8000),
+        cleanTitleStr.slice(0, 200),
+        cleanContentStr.slice(0, 8000),
         resolvedImage.slice(0, 1000),
         safeVideoUrl,
         String(visual_theme).trim().slice(0, 120),
@@ -453,6 +473,15 @@ router.post('/', requireAuth, requireClergy, async (req, res) => {
     apiCache.invalidate('vids:');
     apiCache.invalidate('users:');
     apiCache.invalidate('stats:');
+
+    if (safeVideoUrl) {
+      const { enqueueVideoOptimization } = require('../services/mediaOptimizer');
+      enqueueVideoOptimization({
+        postId: createdId,
+        videoUrl: safeVideoUrl,
+        imageUrl: resolvedImage,
+      });
+    }
 
     const fullRes = await pool.query(`${POST_SELECT} WHERE p.id = $1`, [createdId]);
     const hydrated = await hydratePosts(fullRes.rows, req.user.id);
@@ -561,10 +590,10 @@ router.post('/:id/react', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/:id/comments', async (req, res) => {
+router.get('/:id/comments', optionalAuth, async (req, res) => {
   try {
     const postId = Number(req.params.id);
-    const comments = await apiCache.getOrLoad(`comments:${postId}`, 10000, async () => {
+    const allComments = await apiCache.getOrLoad(`comments:${postId}`, 10000, async () => {
       const { rows } = await pool.query(
         `SELECT c.id, c.post_id, c.content, c.created_at,
                 u.id AS author_id, u.username, u.full_name, u.title_prefix,
@@ -605,6 +634,18 @@ router.get('/:id/comments', async (req, res) => {
         ),
       }));
     });
+
+    let comments = allComments;
+    if (req.user && comments.length > 0) {
+      const bRes = await pool.query(
+        'SELECT blocked_user_id FROM user_blocks WHERE blocker_id = $1',
+        [req.user.id]
+      );
+      if (bRes.rows.length > 0) {
+        const blockedIds = new Set(bRes.rows.map((b) => Number(b.blocked_user_id)));
+        comments = comments.filter((c) => !blockedIds.has(Number(c.author?.id)));
+      }
+    }
 
     return res.json({ comments });
   } catch (err) {

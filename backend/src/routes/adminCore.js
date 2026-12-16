@@ -4220,4 +4220,31 @@ router.get('/security/posture', async (_req, res) => {
   }
 });
 
+router.get('/telemetry/client-errors', async (req, res) => {
+  try {
+    const { listClientErrors } = require('../services/errorTelemetry');
+    const errors = await listClientErrors(req.query.limit || 50);
+    return res.json({ errors });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'No se pudieron consultar los errores.' });
+  }
+});
+
+router.delete('/telemetry/client-errors', async (req, res) => {
+  try {
+    const { clearClientErrors } = require('../services/errorTelemetry');
+    const deleted = await clearClientErrors();
+    await writeAdminAudit({
+      admin: req.admin,
+      action: 'telemetry.errors_cleared',
+      targetType: 'client_error_logs',
+      targetId: String(deleted),
+      ip: getClientIp(req),
+    });
+    return res.json({ ok: true, deleted });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'No se pudieron limpiar los errores.' });
+  }
+});
+
 module.exports = router;

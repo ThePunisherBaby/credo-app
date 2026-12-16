@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { pool } = require('../db/pool');
 const { MEDIA_STORAGE_URL, MEDIA_STORAGE_SECRET } = require('../config');
+const { encryptSettingsObject, decryptSettingsObject } = require('./secretCrypto');
 
 const DEFAULT_SETTINGS = {
   maintenance_mode: { enabled: false, message: 'Credo está en mantenimiento programado. Volveremos en unos minutos.' },
@@ -181,7 +182,7 @@ async function refreshSystemState() {
     ]);
     const nextSettings = { ...DEFAULT_SETTINGS };
     for (const row of setRes.rows) {
-      nextSettings[row.key] = row.value_json;
+      nextSettings[row.key] = decryptSettingsObject(row.key, row.value_json);
     }
     settingsCache = nextSettings;
     ipBansCache = banRes.rows;
@@ -208,6 +209,8 @@ function getSetting(key) {
 }
 
 async function setSetting(key, valueObj, adminUser) {
+  const persistedObj = encryptSettingsObject(key, valueObj);
+  const cachedObj = decryptSettingsObject(key, persistedObj);
   await pool.query(
     `INSERT INTO system_settings (key, value_json, updated_by, updated_at)
      VALUES ($1, $2::jsonb, $3, NOW())
@@ -215,10 +218,10 @@ async function setSetting(key, valueObj, adminUser) {
        value_json = EXCLUDED.value_json,
        updated_by = EXCLUDED.updated_by,
        updated_at = NOW()`,
-    [key, JSON.stringify(valueObj), adminUser?.id || null]
+    [key, JSON.stringify(persistedObj), adminUser?.id || null]
   );
-  settingsCache = { ...settingsCache, [key]: valueObj };
-  return valueObj;
+  settingsCache = { ...settingsCache, [key]: cachedObj };
+  return cachedObj;
 }
 
 function findActiveIpBan(ip) {
