@@ -18,6 +18,8 @@ val keystorePasswordVal = System.getenv("CREDO_KEYSTORE_PASS") ?: "CredoRelease2
 val keyAliasVal = System.getenv("CREDO_KEY_ALIAS") ?: "credo"
 val keyPasswordVal = System.getenv("CREDO_KEY_PASS") ?: "CredoRelease2026!"
 
+val generatedCredoAssetsDir = layout.buildDirectory.dir("generated/credoAssets").get().asFile
+
 android {
     namespace = "tech.credoapp.credo"
     compileSdk = 36
@@ -59,7 +61,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDirs("src/main/assets", layout.buildDirectory.dir("generated/credoAssets"))
+            assets.directories.add(generatedCredoAssetsDir.path)
         }
     }
 
@@ -116,7 +118,7 @@ dependencies {
 
 val syncBundledRosaryAssets by tasks.registering(Copy::class) {
     from(rootProject.file("../backend/src/assets/rosary"))
-    into(layout.buildDirectory.dir("generated/credoAssets/rosary"))
+    into(File(generatedCredoAssetsDir, "rosary"))
 }
 
 tasks.named("preBuild") {
