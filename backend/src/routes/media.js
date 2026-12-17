@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 const express = require('express');
 const { pool } = require('../db/pool');
 const { requireAuth } = require('../middleware/auth');
@@ -650,6 +651,149 @@ router.get('/proxy', async (req, res) => {
   } catch (err) {
     console.warn('[media/proxy]', err.message);
     return res.status(err.status || 502).send('Failed to fetch official image');
+  }
+});
+
+// Compact mobile offline video transcoder (480p H.264 CRF 30 + AAC 64k + faststart) for 15-Vid rolling offline pack
+const OFFLINE_VID_DIR = '/tmp/credo-offline-vid-cache';
+const MAX_OFFLINE_VID_CACHE_FILES = 32;
+const OFFLINE_VID_ALLOWED_HOSTS = new Set(['media.credoapp.tech', 'credoapp.tech', 'www.credoapp.tech']);
+const offlineVidInFlight = new Map();
+try {
+  fs.mkdirSync(OFFLINE_VID_DIR, { recursive: true });
+} catch {}
+
+function trimOfflineVidCache() {
+  try {
+    const entries = fs
+      .readdirSync(OFFLINE_VID_DIR)
+      .filter((f) => f.endsWith('.mp4'))
+      .map((f) => {
+        const full = path.join(OFFLINE_VID_DIR, f);
+        return { full, mtime: fs.statSync(full).mtimeMs };
+      })
+      .sort((a, b) => a.mtime - b.mtime);
+    while (entries.length > MAX_OFFLINE_VID_CACHE_FILES) {
+      const oldest = entries.shift();
+      if (oldest) try { fs.unlinkSync(oldest.full); } catch {}
+    }
+  } catch {}
+}
+
+function buildCompressedOfflineVideo(targetUrl, outPath) {
+  return new Promise(async (resolve, reject) => {
+    const srcTmp = `${outPath}.src`;
+    const dstTmp = `${outPath}.tmp.mp4`;
+    try {
+      const upstream = await fetch(targetUrl, {
+        headers: { 'User-Agent': 'CredoOfflinePack/1.0' },
+        signal: AbortSignal.timeout(40000),
+      });
+      if (!upstream.ok) {
+        return reject(new Error(`Upstream HTTP ${upstream.status}`));
+      }
+      const len = Number(upstream.headers.get('content-length') || 0);
+      if (len > 90 * 1024 * 1024) {
+        return reject(new Error('Source video exceeds 90 MB offline cap'));
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length === 0 || buf.length > 90 * 1024 * 1024) {
+        return reject(new Error('Invalid video payload'));
+      }
+      // If already compact (< 2.5 MB), keep as-is without wasting CPU
+      if (buf.length <= 2.5 * 1024 * 1024) {
+        fs.writeFileSync(dstTmp, buf);
+        fs.renameSync(dstTmp, outPath);
+        trimOfflineVidCache();
+        return resolve(outPath);
+      }
+
+      fs.writeFileSync(srcTmp, buf);
+      execFile(
+        'ffmpeg',
+        [
+          '-y',
+          '-i',
+          srcTmp,
+          '-vf',
+          "scale='min(480,iw)':-2",
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          '-crf',
+          '30',
+          '-maxrate',
+          '650k',
+          '-bufsize',
+          '1300k',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '64k',
+          '-ac',
+          '1',
+          '-movflags',
+          '+faststart',
+          dstTmp,
+        ],
+        { timeout: 60000, maxBuffer: 2 * 1024 * 1024 },
+        (err) => {
+          try { fs.unlinkSync(srcTmp); } catch {}
+          if (err || !fs.existsSync(dstTmp) || fs.statSync(dstTmp).size < 1024) {
+            try { fs.unlinkSync(dstTmp); } catch {}
+            return reject(err || new Error('ffmpeg produced empty output'));
+          }
+          fs.renameSync(dstTmp, outPath);
+          trimOfflineVidCache();
+          return resolve(outPath);
+        }
+      );
+    } catch (e) {
+      try { fs.unlinkSync(srcTmp); } catch {}
+      try { fs.unlinkSync(dstTmp); } catch {}
+      reject(e);
+    }
+  });
+}
+
+router.get('/offline-video', async (req, res) => {
+  try {
+    let raw = String(req.query.url || '').trim();
+    if (!raw) return res.status(400).send('url required');
+    if (raw.startsWith('/')) raw = `https://credoapp.tech${raw}`;
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || !OFFLINE_VID_ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return res.status(403).send('Host not allowed');
+    }
+
+    const hash = crypto.createHash('sha256').update(parsed.toString()).digest('hex').slice(0, 24);
+    const outPath = path.join(OFFLINE_VID_DIR, `${hash}.mp4`);
+
+    if (!fs.existsSync(outPath)) {
+      let job = offlineVidInFlight.get(hash);
+      if (!job) {
+        job = buildCompressedOfflineVideo(parsed.toString(), outPath).finally(() => {
+          offlineVidInFlight.delete(hash);
+        });
+        offlineVidInFlight.set(hash, job);
+      }
+      try {
+        await job;
+      } catch (compErr) {
+        console.warn('[media/offline-video fallback]', compErr.message);
+        return res.redirect(302, parsed.toString());
+      }
+    }
+
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    return res.sendFile(outPath);
+  } catch (err) {
+    console.warn('[media/offline-video]', err.message);
+    return res.status(502).send('Failed to prepare offline video');
   }
 });
 

@@ -53,6 +53,16 @@ android {
         }
     }
 
+    androidResources {
+        noCompress += listOf("mp3", "mp4", "webp")
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDirs("src/main/assets", layout.buildDirectory.dir("generated/credoAssets"))
+        }
+    }
+
     signingConfigs {
         if (keystoreFile.exists()) {
             create("release") {
@@ -102,4 +112,13 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
+}
+
+val syncBundledRosaryAssets by tasks.registering(Copy::class) {
+    from(rootProject.file("../backend/src/assets/rosary"))
+    into(layout.buildDirectory.dir("generated/credoAssets/rosary"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncBundledRosaryAssets)
 }

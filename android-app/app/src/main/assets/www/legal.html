@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Centro Legal · Términos y Política de Privacidad — Credo</title>
+  <meta name="description" content="Términos y Condiciones Generales de Uso, Política de Privacidad y Uso Funcional de Datos, Política de Pagos y Ventas Definitivas (No Reembolsos) y Normas de Comunidad de Credo (credoapp.tech)." />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/credo-32.png?v=88" />
+  <link rel="apple-touch-icon" href="/icons/credo-180.png?v=88" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#F7F8FA, #050507);
+      --surface: light-dark(#FFFFFF, #101015);
+      --surface-2: light-dark(#F1F5F9, #181820);
+      --ink: light-dark(#0F172A, #F8FAFC);
+      --muted: light-dark(#475569, #A1A1AA);
+      --border: light-dark(#E2E8F0, #23232E);
+      --accent: #0A84FF;
+      --accent-soft: light-dark(rgba(10, 132, 255, 0.1), rgba(10, 132, 255, 0.18));
+      --gold: light-dark(#9A6700, #E6B84C);
+      --ok: light-dark(#157F3B, #30D158);
+      --warn-bg: light-dark(#FFFBEB, rgba(245, 158, 11, 0.12));
+      --warn-border: light-dark(#FDE68A, rgba(245, 158, 11, 0.35));
+      --danger-bg: light-dark(#FEF2F2, rgba(255, 69, 58, 0.12));
+      --danger-border: light-dark(#FECACA, rgba(255, 69, 58, 0.38));
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font);
+      line-height: 1.66;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: light-dark(rgba(255,255,255,0.88), rgba(10,10,14,0.88));
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-weight: 800;
+      font-size: 1rem;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+    .brand small {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .back-btn:hover { text-decoration: none; border-color: var(--accent); }
+
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 26px 18px 84px;
+    }
+    .hero {
+      margin-bottom: 20px;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .hero h1 {
+      margin: 10px 0 6px;
+      font-size: clamp(1.55rem, 3.2vw, 2.15rem);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+    .hero-meta {
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 20px 0 22px;
+      padding: 6px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      flex: 1 1 180px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.is-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(10, 132, 255, 0.35);
+    }
+
+    .doc-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: clamp(20px, 3.5vw, 38px);
+    }
+    .doc-panel[hidden] { display: none; }
+    .doc-card h2 {
+      margin: 0 0 8px;
+      font-size: 1.44rem;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+    }
+    .doc-lead {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+    .doc-card h3 {
+      margin: 26px 0 9px;
+      font-size: 1.05rem;
+      color: var(--ink);
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .doc-card h3:first-of-type {
+      border-top: none;
+      padding-top: 0;
+      margin-top: 10px;
+    }
+    .doc-card p {
+      margin: 0 0 12px;
+      font-size: 0.93rem;
+      color: var(--ink);
+    }
+    .doc-card ul, .doc-card ol {
+      margin: 0 0 14px;
+      padding-left: 20px;
+      font-size: 0.92rem;
+    }
+    .doc-card li { margin-bottom: 7px; }
+    .callout {
+      margin: 18px 0;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      font-size: 0.88rem;
+    }
+    .callout--danger {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+    }
+    .callout strong { display: block; margin-bottom: 4px; }
+    .toc-box {
+      margin: 18px 0 22px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .toc-box strong {
+      display: block;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .toc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 4px 14px;
+      font-size: 0.82rem;
+      color: var(--ink);
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin: 16px 0 22px;
+    }
+    .summary-tile {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .summary-tile strong {
+      display: block;
+      font-size: 0.82rem;
+      margin-bottom: 3px;
+    }
+    .summary-tile span {
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.4;
+      display: block;
+    }
+    .footer-legal {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    @media print {
+      .topbar, .tabs, .back-btn { display: none !important; }
+      .doc-panel[hidden] { display: block !important; page-break-before: always; }
+      .doc-card { border: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <img src="/icons/credo-192.png?v=88" alt="Credo" />
+        <span>Credo<small>Centro Legal y de Privacidad</small></span>
+      </a>
+      <a href="/" class="back-btn">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        <span>Volver a Credo</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <span class="hero-eyebrow">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Documentación Legal Oficial · Versión 2026-12-16.v4</span>
+      </span>
+      <h1>Centro Legal, Privacidad y Términos de Uso</h1>
+      <p class="hero-meta">
+        Aplicable a la plataforma web <strong>credoapp.tech</strong>, aplicación web progresiva (PWA), aplicaciones móviles Android/iOS, servicios de audio, radio y liturgia, <strong>Credo One</strong> y <strong>Credo One Studio</strong>. Última actualización: <strong>16 de diciembre de 2026</strong>.
+      </p>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Documentos legales">
+      <button type="button" class="tab-btn" role="tab" data-tab="terminos" id="tab-terminos">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>Términos y Condiciones</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="privacidad" id="tab-privacidad">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <span>Privacidad y Datos</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="pagos" id="tab-pagos">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        <span>Pagos (No Reembolsos)</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" data-tab="comunidad" id="tab-comunidad">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+        <span>Normas y Aviso Legal</span>
+      </button>
+    </nav>
+
+    <div class="doc-card">
+      <!-- =============================================================== -->
+      <!-- 1. TÉRMINOS Y CONDICIONES GENERALES DE USO (BLINDAJE INTEGRAL)  -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-terminos" role="tabpanel" aria-labelledby="tab-terminos">
+        <h2>Términos y Condiciones Generales de Uso</h2>
+        <p class="doc-lead">
+          El presente documento constituye un contrato legalmente vinculante («el Acuerdo») entre usted («el Usuario», «Usted» o «el Titular de la Cuenta») y la operación, propiedad, dirección administrativa y titulares de la plataforma <strong>Credo</strong> («Credo», «la Plataforma», «el Titular» o «Nosotros»). Al acceder, navegar, pre-registrarse, registrarse, iniciar sesión, publicar contenido, reproducir audio o video, contratar suscripciones, invertir en publicidad o utilizar cualquiera de nuestras funciones, usted declara haber leído, comprendido y aceptado de manera expresa, íntegra, incondicional e irrevocable la totalidad de estas cláusulas. <strong>Si no está de acuerdo con cualquier disposición, absténgase inmediatamente de utilizar la Plataforma.</strong>
+        </p>
+
+        <div class="summary-grid">
+          <div class="summary-tile">
+            <strong>Uso Funcional de Datos</strong>
+            <span>Utilizamos los datos recopilados para operar, asegurar, autenticar, entregar contenido, moderar, facturar y mejorar el funcionamiento técnico de Credo.</span>
+          </div>
+          <div class="summary-tile">
+            <strong>Ventas Definitivas · Cero Reembolsos</strong>
+            <span>Todos los pagos digitales, suscripciones Credo One y campañas publicitarias son definitivos y estrictamente no reembolsables.</span>
+          </div>
+          <div class="summary-tile">
+            <strong>Exoneración Máxima de Responsabilidad</strong>
+            <span>Servicio provisto «tal cual», con asunción de riesgos de internet y exoneración total frente a ciberataques, fallos de terceros o actos de usuarios.</span>
+          </div>
+          <div class="summary-tile">
+            <strong>Control de Datos y Cuenta</strong>
+            <span>Puedes solicitar el borrado selectivo de tus datos desde tu Perfil o eliminar completamente tu cuenta cuando lo desees.</span>
+          </div>
+        </div>
+
+        <div class="callout callout--danger">
+          <strong>ADVERTENCIA LEGAL IMPORTANTE SOBRE RESPONSABILIDAD, RIESGOS DIGITALES Y NO REEMBOLSOS</strong>
+          Al usar Credo usted acepta que: (i) ningún sistema conectado a Internet es invulnerable frente a ataques informáticos o fallas tecnológicas; (ii) Credo actúa únicamente como intermediario tecnológico y no responde por contenidos, declaraciones, conducta ni transacciones entre terceros; (iii) <strong>Credo no realiza reembolsos</strong> bajo ninguna modalidad comercial; y (iv) usted renuncia en la máxima medida permitida por la ley a reclamar daños indirectos, morales, lucro cesante o acciones colectivas contra Credo, su fundador, administradores o desarrolladores.
+        </div>
+
+        <h3>Artículo 1. Objeto, Alcance y Aceptación Mediante Firma Digital Criptográfica</h3>
+        <p>
+          <strong>1.1. Ámbito de aplicación.</strong> Estos Términos regulan el acceso y uso de todos los productos, sitios web, subdominios, APIs, aplicaciones móviles, aplicaciones web progresivas (PWA), reproductores multimedia, sistemas de mensajería, muro de oración, herramientas comerciales (<strong>Credo One</strong> y <strong>Credo One Studio</strong>) y cualquier funcionalidad actual o futura ofrecida bajo la marca <strong>Credo</strong>.
+        </p>
+        <p>
+          <strong>1.2. Aceptación vinculante y registro probatorio (Ley núm. 126-02).</strong> Cuando el Usuario presiona botones de aceptación, marca casillas de consentimiento, completa un pre-registro, inicia sesión, reclama un perfil o ejecuta un pago, Credo registra una firma electrónica criptográfica (hash HMAC-SHA256) junto con la versión vigente de estos Términos (<code>2026-12-16.v4</code>), fecha y hora UTC exacta, dirección IP de origen, región aproximada e identificador técnico del navegador. El Usuario reconoce expresamente el pleno valor probatorio, integridad y fuerza obligatoria de dicho registro digital conforme a la Ley núm. 126-02 sobre Comercio Electrónico, Documentos y Firmas Digitales de la República Dominicana y normas equivalentes internacionales.
+        </p>
+        <p>
+          <strong>1.3. Incorporación por referencia.</strong> La Política de Privacidad y Uso Funcional de Datos, la Política de Pagos y Ventas Definitivas (No Reembolsos), las Normas de Comunidad y Seguridad Infantil y cualquier condición específica mostrada en pantallas de pago o registro forman parte indivisible de este Acuerdo.
+        </p>
+
+        <h3>Artículo 2. Capacidad Legal, Edad Mínima y Veracidad de Identidad (Declaración Jurada)</h3>
+        <p>
+          <strong>2.1. Capacidad y mayoría de edad.</strong> Para crear una cuenta o utilizar Credo, usted declara tener al menos <strong>13 años de edad</strong> (o la edad mínima superior exigida en su país de residencia) y contar con plena capacidad jurídica para contratar. Para contratar suscripciones, realizar pagos o crear campañas publicitarias en Credo One o Credo One Studio, usted declara bajo fe de juramento ser <strong>mayor de 18 años</strong> (o actuar con representación legal válida y documentada de una entidad constituida). Si un menor de 18 años accede a la Plataforma, sus padres, madres o tutores legales asumen la responsabilidad absoluta, solidaria e incondicional por su supervisión y por cualquier acto u obligación generada.
+        </p>
+        <p>
+          <strong>2.2. Declaración jurada de identidad.</strong> Toda información, nombre, rango ministerial, adscripción parroquial, número telefónico, correo electrónico, fotografía o documento de identidad suministrado por el Usuario se presta con carácter de declaración jurada. La suplantación de identidad de personas naturales, sacerdotes, obispos, diáconos, parroquias, diócesis, congregaciones, marcas o empresas constituye una violación grave del Acuerdo y podrá ser denunciada ante las autoridades competentes bajo la Ley núm. 53-07 sobre Crímenes y Delitos de Alta Tecnología.
+        </p>
+        <p>
+          <strong>2.3. Impedimentos.</strong> No podrán utilizar Credo personas o entidades previamente expulsadas por violación de normas, condenadas por delitos contra menores, fraude informático o terrorismo, ni sujetas a sanciones legales que impidan contratar servicios digitales.
+        </p>
+
+        <h3>Artículo 3. Naturaleza Tecnológica, Intermediación Neutral y Deslinde Institucional</h3>
+        <p>
+          <strong>3.1. Plataforma tecnológica privada e independiente.</strong> Credo es una iniciativa y plataforma tecnológica digital de carácter privado orientada a facilitar herramientas de comunicación, comunidad, oración, liturgia, difusión y promoción para usuarios y organizaciones afines a valores católicos.
+        </p>
+        <p>
+          <strong>3.2. Ausencia de afiliación estatal, canónica oficial o bancaria.</strong> Credo <strong>no</strong> es un órgano oficial de la Santa Sede, ni de ninguna Conferencia Episcopal, arquidiócesis, diócesis o parroquia en particular; <strong>no</strong> es una entidad financiera, banco, fiduciaria, casa de cambio, entidad estatal ni registro civil; y <strong>no</strong> garantiza la veracidad doctrinal, legal, patrimonial o comercial de los perfiles, instituciones o anuncios publicados por terceros. Las insignias de verificación dentro de la Plataforma indican únicamente la superación de controles internos automatizados o administrativos de Credo y no implican aval oficial, garantía jurídica ni corresponsabilidad alguna sobre las actuaciones futuras del titular verificado.
+        </p>
+
+        <h3>Artículo 4. Uso Funcional, Operativo y Técnico de los Datos de la Plataforma</h3>
+        <p>
+          <strong>4.1. Autorización expresa para uso funcional.</strong> Al registrarse o utilizar Credo, el Usuario reconoce y autoriza expresamente que Credo recopile, procese, almacene, organice, analice y utilice los datos proporcionados y generados por su actividad con la finalidad primordial del <strong>uso funcional, técnico y operativo de la Plataforma</strong>. Dicho tratamiento es indispensable para prestar el servicio e incluye, de manera enunciativa y no limitativa:
+        </p>
+        <ul>
+          <li><strong>Operación central de la cuenta y sesiones:</strong> creación y administración de perfiles, autenticación, inicio de sesión, recuperación de contraseña, verificación en dos pasos (A2F), gestión de preferencias visuales y persistencia de sesiones.</li>
+          <li><strong>Entrega funcional de contenido y comunidad:</strong> alojamiento, procesamiento, compresión, distribución y visualización de publicaciones, videos (Vids), historias, comentarios, reacciones, guardados, mensajería directa, grupos, muro de oración, directorio de parroquias, radio en vivo y contenido litúrgico.</li>
+          <li><strong>Personalización y relevancia funcional:</strong> clasificación básica por región, país, idioma, rango etario o actividad dentro de la Plataforma para mostrar cuentas destacadas, comunidades cercanas, anuncios relevantes y contenido coherente con la experiencia del Usuario.</li>
+          <li><strong>Seguridad, integridad y prevención de fraude:</strong> detección de spam, bots, cuentas duplicadas, suplantaciones, abusos, ataques automatizados, registro de direcciones IP de acceso, auditoría criptográfica de aceptaciones legales (HMAC) y verificación opcional documental o biométrica (malla facial cifrada de puntos).</li>
+          <li><strong>Moderación y cumplimiento normativo:</strong> revisión de reportes comunitarios, aprobación o rechazo de campañas publicitarias, prevención de contenidos ilícitos y conservación mínima de evidencias ante disputas legales o requerimientos judiciales válidos.</li>
+          <li><strong>Facturación, suscripciones y soporte técnico:</strong> gestión de planes Credo One, activación de insignias, emisión y archivo de comprobantes PDF, envío de notificaciones transaccionales y atención a incidencias reportadas por el Usuario.</li>
+          <li><strong>Diagnóstico, telemetría y mejora continua:</strong> medición agregada de rendimiento, estabilidad de servidores, prevención de caídas, corrección de errores de software y optimización de la arquitectura tecnológica de Credo.</li>
+        </ul>
+        <p>
+          <strong>4.2. Compromiso de no venta de datos personales.</strong> Credo <strong>no vende ni alquila</strong> listados de datos personales, documentos de identidad ni plantillas biométricas a corredores de datos externos. Los datos se utilizan estrictamente para el funcionamiento, seguridad, entrega de servicios, sostenibilidad operativa y mejora de Credo conforme a esta cláusula y a la Política de Privacidad.
+        </p>
+
+        <h3>Artículo 5. Registro, Pre-Registro, Custodia de Credenciales y Seguridad de la Cuenta</h3>
+        <p>
+          <strong>5.1. Responsabilidad exclusiva por credenciales.</strong> El Usuario es el único y exclusivo responsable de mantener la confidencialidad de su contraseña, códigos de un solo uso enviados por correo, claves de autenticación en dos pasos (A2F), códigos de respaldo y dispositivos donde mantenga sesiones abiertas. Toda acción, publicación, mensaje, contratación o pago efectuado desde su cuenta se presumirá de pleno derecho realizado y autorizado por el Usuario.
+        </p>
+        <p>
+          <strong>5.2. Pre-registro y cuentas simplificadas.</strong> Los usuarios que ingresen mediante pre-registro rápido aceptan que ciertas funciones avanzadas (como recuperación completa por correo, cambio de contraseña o eliminación autogestionada) requieren vincular previamente un correo electrónico real y válido en Configuración.
+        </p>
+        <p>
+          <strong>5.3. Cuentas intransferibles y notificación de compromiso.</strong> Las cuentas de Credo son personales e intransferibles; está prohibido vender, arrendar, ceder o compartir cuentas sin autorización expresa y escrita de Credo. El Usuario deberá notificar de inmediato a <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a> si sospecha acceso no autorizado. Credo no asume responsabilidad alguna por pérdidas, daños o publicaciones derivados del uso indebido de credenciales por negligencia del Usuario o compromiso de sus dispositivos personales.
+        </p>
+
+        <h3>Artículo 6. Contenido Generado por Usuarios (UGC), Licencias y Exención Editorial (Safe Harbor)</h3>
+        <p>
+          <strong>6.1. Responsabilidad exclusiva del autor.</strong> Cada Usuario conserva la responsabilidad civil, penal, mercantil, administrativa y de propiedad intelectual exclusiva, total e intransferible por cualquier texto, fotografía, video, audio, enlace, intención de oración, comentario, historia, anuncio o mensaje que cargue, publique o transmita mediante Credo.
+        </p>
+        <p>
+          <strong>6.2. Licencia funcional otorgada a Credo.</strong> Al subir o publicar cualquier contenido en Credo, el Usuario otorga a Credo una licencia mundial, no exclusiva, libre de regalías, sublicenciable a los fines técnicos del servicio y transferible únicamente en caso de reorganización societaria, para alojar, almacenar, reproducir, adaptar técnicamente (por ejemplo, redimensionar, comprimir o transcodificar), distribuir, comunicar públicamente y mostrar dicho contenido dentro de la Plataforma y sus canales técnicos de distribución mientras el contenido permanezca publicado y durante un plazo técnico razonable posterior a su eliminación (copias de caché o respaldo temporal). El Usuario declara y garantiza ser titular de todos los derechos necesarios sobre lo que publica y que dicho contenido no infringe derechos de autor, imagen, privacidad, marca ni ley alguna.
+        </p>
+        <p>
+          <strong>6.3. Exención editorial absoluta (Safe Harbor).</strong> Credo actúa estrictamente como proveedor neutral de infraestructura y alojamiento para contenido de terceros. Credo <strong>no</strong> edita preventivamente, ni aprueba, ni suscribe, ni verifica la exactitud, legalidad, veracidad o calidad de las publicaciones, transmisiones o mensajes de sus usuarios. En consecuencia, Credo queda totalmente exonerado de toda responsabilidad por difamación, injuria, calumnia, infracción de propiedad intelectual, fraude, estafa, desinformación, acoso o cualquier daño originado por contenido generado por usuarios o terceros.
+        </p>
+
+        <h3>Artículo 7. Conductas Estrictamente Prohibidas y Tolerancia Cero</h3>
+        <p>Queda estrictamente prohibido utilizar Credo para cualquiera de las siguientes actividades:</p>
+        <ol>
+          <li>Publicar, solicitar, alojar o difundir cualquier material de abuso o explotación sexual infantil (CSAM/CSAE), acoso sexual o captación de menores (<em>grooming</em>). Aplicamos política de <strong>tolerancia cero absoluta</strong>, bloqueo definitivo inmediato y reporte obligatorio a las autoridades policiales y organismos internacionales competentes.</li>
+          <li>Incitación al odio, violencia, terrorismo, autolesiones, suicidio, discriminación grave, amenazas físicas, extorsión, acoso sistemático (<em>bullying</em>) o publicación de datos privados ajenos sin consentimiento (<em>doxxing</em>).</li>
+          <li>Fraudes, estafas económicas, colectas falsas, suplantación de clérigos, parroquias o instituciones benéficas, esquemas piramidales, phishing o captación engañosa de donaciones.</li>
+          <li>Infracción de derechos de autor, marcas registradas, derechos de imagen, secretos comerciales o cualquier derecho de propiedad intelectual de terceros.</li>
+          <li>Carga de virus, troyanos, ransomware, código malicioso, ataques de denegación de servicio (DDoS), escaneo de vulnerabilidades no autorizado, inyección SQL/XSS, elusión de controles de seguridad, ingeniería inversa, <em>scraping</em> automatizado o extracción masiva de perfiles y datos.</li>
+          <li>Creación masiva de cuentas falsas, manipulación artificial de métricas, spam comercial no autorizado o elusión de suspensiones previas mediante identidades alternas.</li>
+          <li>Cualquier acto contrario a las leyes de la República Dominicana o de la jurisdicción desde la cual acceda el Usuario.</li>
+        </ol>
+
+        <h3>Artículo 8. Moderación, Suspensión y Terminación Discrecional sin Compensación</h3>
+        <p>
+          <strong>8.1. Facultad discrecional de Credo.</strong> Credo se reserva el derecho absoluto, en cualquier momento, con o sin previo aviso y a su exclusivo criterio, de: (a) retirar, ocultar, desindexar o restringir cualquier publicación, video, historia, comentario, perfil o anuncio; (b) revocar insignias de verificación o privilegios de publicación; (c) rechazar, pausar o cancelar campañas publicitarias; y (d) suspender temporalmente o eliminar de forma permanente cualquier cuenta que infrinja estos Términos, genere riesgo técnico, legal o reputacional, reciba denuncias fundadas o incurra en disputas de pago fraudulentas.
+        </p>
+        <p>
+          <strong>8.2. Ausencia de indemnización.</strong> Ninguna medida de moderación, restricción, suspensión o terminación de cuenta dará derecho al Usuario a indemnización, compensación por daños, pérdida de seguidores, lucro cesante ni reembolso de montos previamente pagados.
+        </p>
+
+        <h3>Artículo 9. Política Estricta de Pagos, Suscripciones, Publicidad y Cero Reembolsos</h3>
+        <p>
+          <strong>9.1. TODAS LAS VENTAS SON DEFINITIVAS Y NO REEMBOLSABLES.</strong> Al contratar cualquier suscripción mensual o anual (<strong>Credo One+</strong>, <strong>Credo One Pro</strong>, <strong>Business One+</strong>, <strong>Business One Pro</strong>, <strong>Credo Enterprise</strong>), adquirir insignias, contratar servicios digitales o financiar campañas en <strong>Credo One Studio</strong>, el Usuario reconoce y acepta expresamente que <strong>CREDO NO REALIZA REEMBOLSOS, DEVOLUCIONES NI CRÉDITOS PARCIALES O TOTALES</strong> una vez procesado el cargo, dado que los beneficios digitales, licencias de software, distintivos y recursos de plataforma se aprovisionan y consumen de manera inmediata.
+        </p>
+        <p>
+          <strong>9.2. Cancelación de renovaciones.</strong> El Usuario puede cancelar la renovación automática de su suscripción en cualquier momento antes de la siguiente fecha de cobro. La cancelación detiene únicamente los cargos futuros; no genera devoluciones ni prorrateos por el período ya facturado o parcialmente disfrutado.
+        </p>
+        <p>
+          <strong>9.3. Contracargos indebidos (<em>chargebacks</em>).</strong> Iniciar disputas bancarias o contracargos infundados tras haber autorizado y recibido acceso a servicios digitales constituye incumplimiento contractual grave. Credo se reserva el derecho de suspender permanentemente la cuenta y organizaciones vinculadas, impedir futuros registros y presentar ante las entidades procesadoras o autoridades toda la evidencia técnica (aceptación firmada con hash HMAC, dirección IP, registros de uso y factura PDF oficial). Consulte el detalle completo en nuestra <a href="/pagos" data-jump-tab="pagos">Política de Pagos y Ventas Definitivas</a>.
+        </p>
+
+        <h3>Artículo 10. Seguridad Informática, Obligación Exclusiva de Medios y Asunción Expresa de Riesgos</h3>
+        <p>
+          <strong>10.1. Obligación de medios, nunca de resultado.</strong> Credo implementa medidas técnicas y organizativas razonables conforme a la capacidad y naturaleza de la Plataforma (cifrado en tránsito TLS, hash seguro de contraseñas, cifrado de datos sensibles, controles de acceso y monitorización). Sin embargo, el Usuario reconoce expresamente que toda obligación de seguridad asumida por Credo es estrictamente una <strong>obligación de medios y nunca una obligación de resultado</strong>.
+        </p>
+        <p>
+          <strong>10.2. Asunción informada de riesgos inherentes a Internet.</strong> El Usuario comprende y asume de manera voluntaria, libre e informada que Internet y los sistemas informáticos conllevan riesgos inherentes e imposibles de eliminar al 100%, incluyendo intercepciones de red, vulnerabilidades desconocidas en software de terceros, fallas de hardware, caídas eléctricas, bloqueos de telecomunicaciones y acciones delictivas de atacantes externos. El Usuario decide utilizar la Plataforma bajo su propio y exclusivo riesgo.
+        </p>
+
+        <h3>Artículo 11. Exoneración Total por Ciberataques, Hackeos, Brechas, Interrupciones y Pérdida de Datos</h3>
+        <p>
+          En la máxima extensión permitida por la legislación aplicable, el Usuario libera y exonera total, expresa e irrevocablemente a <strong>Credo</strong>, a su fundador, propietarios, dirección administrativa, desarrolladores, colaboradores y afiliados de toda responsabilidad civil, contractual, extracontractual, mercantil, administrativa o penal derivada directa o indirectamente de:
+        </p>
+        <ul>
+          <li><strong>Ciberataques e intrusiones maliciosas de terceros:</strong> hackeos masivos o dirigidos, accesos no autorizados, explotación de vulnerabilidades desconocidas (<em>zero-day</em>), ransomware, malware, ataques distribuidos de denegación de servicio (DDoS), ingeniería social, phishing, secuestro de DNS o compromisos originados en redes, dispositivos o proveedores externos.</li>
+          <li><strong>Brechas o exposición involuntaria de información:</strong> sustracción, copia, alteración, divulgación o filtración de datos perpetrada por actores delictivos externos pese a las medidas razonables adoptadas por Credo. En caso de incidente grave de seguridad que afecte datos sensibles, Credo actuará de buena fe para contener el evento y notificar cuando corresponda legalmente, sin que ello constituya admisión de culpa ni genere derecho a indemnización económica.</li>
+          <li><strong>Pérdida, corrupción o borrado de datos:</strong> eliminación accidental, corrupción de bases de datos, fallas de almacenamiento, interrupciones de servidores, errores de software (<em>bugs</em>), migraciones técnicas o pérdida definitiva de publicaciones, videos, mensajes, estadísticas o archivos.</li>
+          <li><strong>Indisponibilidad del servicio:</strong> caídas parciales o totales, latencia, mantenimientos programados o de emergencia, bloqueos regionales de Internet o suspensión temporal de funciones.</li>
+        </ul>
+
+        <h3>Artículo 12. Exclusión Absoluta de Garantías («Tal Cual») y Deber de Respaldo del Usuario</h3>
+        <p>
+          <strong>12.1. Servicio «TAL CUAL» y «SEGÚN DISPONIBILIDAD».</strong> La Plataforma, sus aplicaciones, APIs, reproductores y herramientas se proporcionan estrictamente <strong>«TAL CUAL» (AS IS)</strong> y <strong>«SEGÚN DISPONIBILIDAD» (AS AVAILABLE)</strong>, con todos sus posibles defectos y sin garantía de ningún tipo, ya sea expresa, implícita o legal. Credo rechaza expresamente toda garantía implícita de comerciabilidad, idoneidad para un propósito particular, disponibilidad ininterrumpida, exactitud, ausencia de errores, compatibilidad universal con todos los dispositivos o ausencia absoluta de virus o vulnerabilidades.
+        </p>
+        <p>
+          <strong>12.2. Responsabilidad exclusiva de copia de seguridad.</strong> Credo <strong>no</strong> es un servicio de archivo garantizado ni de custodia documental. El Usuario asume el deber exclusivo de conservar copias de seguridad externas e independientes de todas las fotografías, videos, textos, comprobantes o materiales que publique o almacene en la Plataforma.
+        </p>
+
+        <h3>Artículo 13. Limitación Máxima y Tope Absoluto de Responsabilidad</h3>
+        <p>
+          <strong>13.1. Exclusión total de daños indirectos y consecuenciales.</strong> En ningún caso y bajo ninguna teoría jurídica (contrato, responsabilidad civil extracontractual, negligencia, responsabilidad objetiva o cualquier otra) Credo, su fundador, administradores, empleados o desarrolladores serán responsables frente al Usuario o terceros por: lucro cesante, pérdida de ingresos, pérdida de ventas, pérdida de donaciones, pérdida de datos, pérdida de reputación o buen nombre, daño moral, angustia emocional, pérdida de oportunidad, costos de sustitución de servicios, ni por daños indirectos, incidentales, especiales, ejemplares o punitivos, aun cuando se hubiera advertido de la posibilidad de tales daños.
+        </p>
+        <p>
+          <strong>13.2. Tope monetario absoluto e infranqueable.</strong> Si, pese a todas las exoneraciones y limitaciones establecidas en este Acuerdo, un tribunal competente con jurisdicción definitiva llegase a declarar alguna responsabilidad a cargo de Credo o de sus operadores, la responsabilidad agregada, total y acumulada por todas las reclamaciones conjuntas quedará limitada de manera absoluta e infranqueable a:
+        </p>
+        <ul>
+          <li><strong>Para usuarios de cuentas gratuitas:</strong> <strong>CERO DÓLARES ESTADOUNIDENSES (US$0.00)</strong>, reconociendo el Usuario que el acceso gratuito se otorga justamente en contraprestación por esta limitación de responsabilidad.</li>
+          <li><strong>Para usuarios o anunciantes de pago:</strong> el monto efectivamente pagado por el Usuario a Credo exclusivamente durante los <strong>treinta (30) días calendario inmediatamente anteriores</strong> al hecho que origine la reclamación, con un techo absoluto equivalente a dicha mensualidad.</li>
+        </ul>
+        <p>
+          El Usuario reconoce que esta asignación de riesgos constituye un elemento esencial de la base económica del contrato sin el cual Credo no podría ofrecer la Plataforma en las condiciones y tarifas actuales.
+        </p>
+
+        <h3>Artículo 14. Cláusula Integral de Indemnidad, Defensa y Reembolso de Costas</h3>
+        <p>
+          El Usuario se obliga de manera irrevocable a <strong>indemnizar, defender y mantener totalmente indemne</strong> (<em>hold harmless</em>) a Credo, su fundador, propietarios, representantes legales, dirección administrativa, moderadores, desarrolladores y colaboradores frente a toda reclamación, demanda, denuncia, investigación administrativa, multa, sanción, condena, pérdida, daño, perjuicio, gasto y honorario razonable de abogados y peritos que surja de o esté relacionada con:
+        </p>
+        <ol>
+          <li>Cualquier contenido publicado, transmitido, compartido o promocionado desde la cuenta del Usuario;</li>
+          <li>El incumplimiento por parte del Usuario de estos Términos, de la Política de Privacidad, de las Normas de Comunidad o de cualquier ley aplicable;</li>
+          <li>La vulneración por parte del Usuario de derechos de terceros, incluyendo derechos de autor, marca, privacidad, imagen, honor o datos personales;</li>
+          <li>Anuncios, campañas, productos, eventos, colectas, servicios o promesas ofrecidas por el Usuario o su organización mediante la Plataforma;</li>
+          <li>Disputas entre usuarios, entre fieles y parroquias, o entre anunciantes y consumidores; y</li>
+          <li>El uso indebido, negligente o fraudulento de la cuenta del Usuario por sí mismo o por terceros con acceso a sus credenciales o dispositivos.</li>
+        </ol>
+
+        <h3>Artículo 15. Exclusión Absoluta de Asesoría Profesional</h3>
+        <p>
+          Ningún texto, reflexión, oración, audio, video, respuesta comunitaria, publicación de terceros o contenido litúrgico disponible en Credo constituye ni sustituye asesoría <strong>médica, psiquiátrica, psicológica, jurídica, fiscal, contable, financiera ni dirección espiritual o sacramental oficial</strong>. Ante emergencias médicas, de salud mental o asuntos legales, el Usuario debe acudir de inmediato a profesionales debidamente acreditados o a los servicios de emergencia locales. Credo no asume responsabilidad alguna por decisiones personales, médicas, patrimoniales o legales adoptadas con base en contenidos publicados en la Plataforma.
+        </p>
+
+        <h3>Artículo 16. Propiedad Intelectual, Software y Prohibición de Ingeniería Inversa y Scraping</h3>
+        <p>
+          <strong>16.1. Titularidad exclusiva de Credo.</strong> Todo el código fuente, código objeto, bases de datos, arquitectura, interfaces gráficas, diseños visuales, animaciones, marcas («Credo», «Credo One», «Credo One Studio»), logotipos, iconos, textos legales y elementos audiovisuales propios son propiedad exclusiva de sus titulares y están protegidos por la Ley núm. 65-00 sobre Derecho de Autor, la Ley núm. 20-00 sobre Propiedad Industrial de la República Dominicana y los tratados internacionales aplicables.
+        </p>
+        <p>
+          <strong>16.2. Restricciones técnicas estrictas.</strong> Queda terminantemente prohibido copiar, reproducir, descompilar, desensamblar, aplicar ingeniería inversa, derivar código fuente, clonar interfaces, eludir medidas técnicas de protección, utilizar robots, <em>crawlers</em>, <em>scrapers</em> o agentes automatizados para recolectar datos, perfiles o contenidos de Credo, así como entrenar modelos de inteligencia artificial con datos extraídos de la Plataforma sin autorización previa y por escrito.
+        </p>
+
+        <h3>Artículo 17. Servicios, Enlaces, Transmisiones y Pasarelas de Terceros</h3>
+        <p>
+          La Plataforma puede integrar enlaces hacia sitios externos, señales de radio o video emitidas por terceros, sistemas externos de autenticación y pasarelas de procesamiento de pagos operadas por entidades independientes. Credo <strong>no controla, no audita ni asume responsabilidad alguna</strong> por la disponibilidad, seguridad, políticas de privacidad, comisiones, tipos de cambio, rechazos bancarios, cortes de transmisión o daños causados por servicios o sitios web de terceros. El uso de cualquier servicio externo se rige exclusivamente por los términos del proveedor correspondiente.
+        </p>
+
+        <h3>Artículo 18. Publicidad, Campañas Promocionales y Responsabilidad del Anunciante</h3>
+        <p>
+          <strong>18.1. Aprobación editorial obligatoria.</strong> Toda campaña o anuncio creado en Credo One Studio queda sujeto a revisión y aprobación previa por parte de la administración de Credo, que podrá rechazar o pausar cualquier pieza sin obligación de justificación detallada cuando no cumpla los estándares editoriales, morales o legales de la Plataforma.
+        </p>
+        <p>
+          <strong>18.2. Sin garantía de resultados comerciales.</strong> Las estimaciones de alcance, impresiones o audiencia mostradas al configurar un presupuesto son meras proyecciones técnicas indicativas y no constituyen garantía de ventas, clics, conversiones ni asistencia a eventos. El anunciante es el único responsable de la veracidad, licitud, cumplimiento tributario y entrega de los bienes, eventos o servicios anunciados.
+        </p>
+
+        <h3>Artículo 19. Fuerza Mayor y Caso Fortuito</h3>
+        <p>
+          Credo no será responsable por ningún retraso, fallo, interrupción o imposibilidad de cumplimiento ocasionado por eventos de fuerza mayor o caso fortuito fuera de su control razonable, incluyendo desastres naturales, huracanes, terremotos, apagones eléctricos, fallas masivas de cables submarinos o redes de telecomunicaciones, pandemias, guerras, conflictos civiles, embargos, huelgas, órdenes judiciales o gubernamentales, o fallas catastróficas de proveedores globales de infraestructura e Internet.
+        </p>
+
+        <h3>Artículo 20. Modificación Unilateral, Evolución Tecnológica y Descontinuación del Servicio</h3>
+        <p>
+          <strong>20.1. Modificación de estos Términos.</strong> Credo podrá actualizar, ampliar o modificar estos Términos, la Política de Privacidad o las tarifas en cualquier momento. La versión vigente y su fecha se publicarán permanentemente en <code>credoapp.tech/terminos</code>. El uso continuado de la Plataforma tras la publicación de cualquier modificación constituye aceptación plena y vinculante de la nueva versión.
+        </p>
+        <p>
+          <strong>20.2. Cambios o cierre definitivo.</strong> Credo se reserva el derecho absoluto de modificar, actualizar, limitar, suspender o descontinuar de forma temporal o definitiva cualquier funcionalidad o la totalidad de la Plataforma sin previo aviso y sin obligación de compensación, indemnización ni devolución de sumas previamente pagadas.
+        </p>
+
+        <h3>Artículo 21. Renuncia a Acciones Colectivas, Plazo Breve de Reclamación y Resolución Previa</h3>
+        <p>
+          <strong>21.1. Procedimiento obligatorio de reclamo previo.</strong> Antes de iniciar cualquier acción legal o administrativa, el Usuario se obliga a notificar formalmente por escrito su reclamo detallado al correo <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a> (con copia a <a href="mailto:legal@credoapp.tech">legal@credoapp.tech</a>) otorgando a Credo un plazo mínimo de <strong>treinta (30) días hábiles</strong> para evaluar y responder de buena fe.
+        </p>
+        <p>
+          <strong>21.2. Caducidad breve.</strong> En la máxima medida permitida por la ley, cualquier reclamación o causa de acción derivada del uso de Credo o de este Acuerdo deberá presentarse formalmente dentro de los <strong>treinta (30) días calendario</strong> siguientes al hecho que la originó; transcurrido dicho plazo sin reclamación fehaciente, se considerará definitivamente renunciada y caduca.
+        </p>
+        <p>
+          <strong>21.3. Renuncia a acciones colectivas.</strong> Toda disputa deberá plantearse estrictamente a título individual. El Usuario renuncia irrevocablemente, en la máxima medida permitida por la ley aplicable, a participar en demandas colectivas (<em>class actions</em>), acciones de grupo o procedimientos representativos contra Credo o sus titulares.
+        </p>
+
+        <h3>Artículo 22. Separabilidad, No Renuncia, Cesión, Integridad, Ley Aplicable y Jurisdicción Exclusiva</h3>
+        <p>
+          <strong>22.1. Separabilidad (<em>severability</em>).</strong> Si cualquier cláusula o porción de este Acuerdo fuera declarada nula, ilegal o inaplicable por sentencia firme, dicha cláusula se ajustará en la medida mínima necesaria para hacerla válida o se tendrá por no puesta, manteniéndose la plena validez, vigencia y exigibilidad de todas las demás disposiciones.
+        </p>
+        <p>
+          <strong>22.2. No renuncia y cesión.</strong> La omisión o demora de Credo en ejercer cualquier derecho o facultad bajo este Acuerdo no constituirá renuncia alguna al mismo. Credo podrá ceder libremente sus derechos y obligaciones derivados de este Acuerdo a cualquier entidad sucesora o adquirente; el Usuario no podrá cederlos sin autorización previa por escrito.
+        </p>
+        <p>
+          <strong>22.3. Integridad del Acuerdo e idioma prevalente.</strong> Este documento y las políticas incorporadas por referencia constituyen el acuerdo íntegro y exclusivo entre el Usuario y Credo, dejando sin efecto cualquier comunicación verbal o escrita anterior. En caso de traducción a otros idiomas, la versión en <strong>idioma español</strong> prevalecerá en todos los aspectos.
+        </p>
+        <p>
+          <strong>22.4. Ley aplicable y jurisdicción exclusiva.</strong> Este Acuerdo se rige, interpreta y ejecuta exclusivamente conforme a las leyes vigentes de la <strong>República Dominicana</strong> (incluyendo el Código Civil, la Ley núm. 172-13, la Ley núm. 53-07, la Ley núm. 126-02 y la Ley núm. 65-00), excluyendo sus normas sobre conflictos de leyes. Para toda controversia que no sea resuelta en la etapa previa, las partes se someten expresamente y con carácter exclusivo a la jurisdicción de los tribunales competentes de la <strong>República Dominicana</strong>, renunciando a cualquier otro fuero que pudiera corresponderles.
+        </p>
+      </article>
+
+      <!-- =============================================================== -->
+      <!-- 2. POLÍTICA DE PRIVACIDAD, USO FUNCIONAL DE DATOS Y BIOMETRÍA   -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-privacidad" role="tabpanel" aria-labelledby="tab-privacidad" hidden>
+        <h2>Política de Privacidad, Uso Funcional de Datos y Biometría</h2>
+        <p class="doc-lead">
+          Cumplimiento de transparencia y protección de datos conforme a la <strong>Ley núm. 172-13</strong> de la República Dominicana y los estándares internacionales de aplicaciones móviles y web.
+        </p>
+
+        <div class="callout">
+          <strong>Principio rector: Uso Funcional de tus Datos</strong>
+          En Credo recopilamos y tratamos tus datos <strong>para el uso funcional, operativo, de seguridad, personalización comunitaria, facturación y mejora técnica de la plataforma</strong>. No vendemos ni alquilamos tus datos personales a corredores de datos externos, y te ofrecemos herramientas directas dentro de tu Perfil para borrar selectivamente categorías de datos o eliminar tu cuenta por completo.
+        </div>
+
+        <h3>1. Responsable del Tratamiento</h3>
+        <p>
+          La administración y operación de <strong>Credo</strong> (<code>credoapp.tech</code>) es responsable del tratamiento técnico de los datos personales recopilados en el sitio web, PWA y aplicaciones móviles. Canal oficial de privacidad y solicitudes de datos: <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a> (o <a href="mailto:privacidad@credoapp.tech">privacidad@credoapp.tech</a>).
+        </p>
+
+        <h3>2. Categorías de Datos Recopilados para el Uso Funcional</h3>
+        <ul>
+          <li><strong>Datos de registro, perfil e identidad:</strong> nombre completo, nombre de usuario, correo electrónico, contraseña protegida mediante hash criptográfico irreversible, edad o rango etario, teléfono opcional, país, foto de perfil, biografía, rango o cargo comunitario/eclesial y enlaces declarados voluntariamente.</li>
+          <li><strong>Verificación documental y biométrica (opcional según flujo):</strong> cuando el Usuario decide verificar su identidad o completar controles biométricos de seguridad, la Plataforma procesa la imagen del documento y/o captura facial para extraer un vector numérico o malla de puntos cifrada y hashes irreversibles destinados únicamente a prevenir suplantación, duplicidad de cuentas y habilitar verificaciones futuras.</li>
+          <li><strong>Contenido y actividad comunitaria:</strong> publicaciones, fotografías, videos (Vids), historias, comentarios, reacciones, elementos guardados, intenciones de oración, mensajes privados y relaciones de seguimiento.</li>
+          <li><strong>Datos publicitarios y comerciales:</strong> interacciones funcionales con anuncios dentro de la Plataforma, configuración de campañas en Credo One Studio, registros de formularios comerciales enviados voluntariamente por el Usuario y comprobantes de facturación (sin almacenar números completos de tarjetas ni códigos CVV, los cuales son procesados exclusivamente por pasarelas de pago certificadas externas).</li>
+          <li><strong>Datos técnicos, de seguridad y auditoría legal:</strong> dirección IP, tipo de dispositivo y navegador, idioma, país/región aproximada, identificadores de sesión, registros de aceptación legal con firma criptográfica (HMAC) y eventos de seguridad para prevenir abuso y fraude.</li>
+        </ul>
+
+        <h3>3. Finalidades del Tratamiento (Uso Funcional de la Plataforma)</h3>
+        <p>Todos los datos recopilados se utilizan estrictamente para fines funcionales, operativos y legítimos:</p>
+        <ol>
+          <li>Crear, autenticar, mantener y proteger cuentas de usuarios y organizaciones, incluyendo verificación por correo electrónico y autenticación en dos pasos (A2F).</li>
+          <li>Proveer y entregar el contenido de la Plataforma (feed, Vids, historias, parroquias, mensajería, muro de oración, liturgia y radio en vivo).</li>
+          <li>Adaptar funcionalmente la experiencia según país, idioma, comunidad y actividad (por ejemplo, cuentas destacadas relevantes y controles de visualización única de anuncios de bienvenida).</li>
+          <li>Prevenir fraudes, suplantación de identidad, spam, ataques informáticos y conductas prohibidas, manteniendo entornos comunitarios seguros.</li>
+          <li>Procesar suscripciones, activar beneficios de Credo One, revisar y ejecutar campañas de Credo One Studio y generar facturas oficiales en PDF.</li>
+          <li>Cumplir obligaciones legales, fiscales o requerimientos válidos emitidos por autoridad judicial competente y resguardar evidencias ante disputas legales.</li>
+        </ol>
+
+        <h3>4. Conservación, Seguridad Técnica y Proveedores Autorizados</h3>
+        <p>
+          <strong>4.1. Infraestructura y encargados de tratamiento.</strong> Para el funcionamiento técnico de la Plataforma, Credo puede apoyarse en proveedores tecnológicos especializados (servicios de alojamiento, almacenamiento multimedia, envío de correos transaccionales, autenticación externa y pasarelas de pago certificadas), quienes actúan bajo medidas de seguridad técnicas y confidencialidad acordes a su función.
+        </p>
+        <p>
+          <strong>4.2. Retención.</strong> Conservamos los datos mientras la cuenta permanezca activa o sean necesarios para los fines funcionales descritos. Cuando el Usuario solicita la eliminación de categorías específicas o de su cuenta completa, procedemos al borrado efectivo en base de datos y almacenamiento multimedia, conservando únicamente los registros mínimos disociados o contables exigidos por la ley tributaria, antifraude o de defensa legal durante el plazo obligatorio aplicable.
+        </p>
+
+        <h3>5. Derechos del Usuario: Eliminación Selectiva de Datos y Eliminación de Cuenta</h3>
+        <p>Conforme a la Ley núm. 172-13 y las políticas internacionales de privacidad, usted puede ejercer directamente sus derechos de acceso, rectificación, cancelación y oposición (ARCO):</p>
+        <ul>
+          <li><strong>Solicitud de eliminación selectiva de datos (sin eliminar tu cuenta):</strong> entra a tu <strong>Perfil</strong> y toca <strong>«Solicitud de eliminación de datos»</strong> (o accede directamente a <a href="/eliminar-datos">credoapp.tech/eliminar-datos</a>). Mediante interruptores ON/OFF podrás elegir exactamente qué categorías borrar de inmediato (datos publicitarios, publicaciones y Vids, comentarios/reacciones/guardados, historias, mensajes privados, intenciones de oración, datos biométricos y verificación documental, o historial de actividad y notificaciones) manteniendo activa tu cuenta.</li>
+          <li><strong>Desactivación temporal o eliminación completa y permanente de cuenta:</strong> disponible desde <strong>Configuración → Gestión de cuenta</strong> o mediante nuestra página dedicada <a href="/eliminar-cuenta">credoapp.tech/eliminar-cuenta</a>, con verificación de seguridad en 3 pasos (código por correo, contraseña y confirmación escrita).</li>
+          <li><strong>Asistencia directa por correo:</strong> cualquier solicitud adicional puede remitirse desde tu correo registrado a <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a>.</li>
+        </ul>
+
+        <h3>6. Privacidad de Menores</h3>
+        <p>
+          Credo no recopila conscientemente datos de menores por debajo de la edad mínima legal sin consentimiento parental. Si un padre, madre o tutor detecta el registro no autorizado de un menor, puede solicitar su eliminación inmediata escribiendo a <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a>.
+        </p>
+      </article>
+
+      <!-- =============================================================== -->
+      <!-- 3. POLÍTICA DE PAGOS Y VENTAS DEFINITIVAS (NO REEMBOLSOS)       -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-pagos" role="tabpanel" aria-labelledby="tab-pagos" hidden>
+        <h2>Política de Pagos, Suscripciones y Ventas Definitivas (No Reembolsos)</h2>
+        <p class="doc-lead">
+          Condiciones comerciales aplicables a los planes <strong>Credo One</strong> (personales y empresariales), insignias, servicios digitales y campañas publicitarias en <strong>Credo One Studio</strong>.
+        </p>
+
+        <div class="callout callout--danger">
+          <strong>POLÍTICA ESTRICTA DE NO REEMBOLSOS — TODAS LAS VENTAS SON DEFINITIVAS</strong>
+          <strong>Credo NO realiza reembolsos, devoluciones de dinero ni abonos parciales o totales</strong> por ningún concepto. Antes de completar cualquier pago, revise cuidadosamente el plan, el importe, la moneda y los beneficios seleccionados. Al confirmar la compra, usted acepta expresamente el carácter definitivo, inmediato y no reembolsable de la transacción.
+        </div>
+
+        <h3>1. Carácter Definitivo y No Reembolsable de Todos los Pagos</h3>
+        <p>
+          Todos los productos y servicios ofrecidos en Credo son bienes y licencias digitales de activación y aprovisionamiento inmediato (acceso a funciones ampliadas, insignias verificadas, espacios de estudio y cupos publicitarios). En consecuencia:
+        </p>
+        <ul>
+          <li><strong>Suscripciones personales y empresariales (Credo One):</strong> el pago inicial y cada renovación periódica son definitivos y <strong>no reembolsables</strong>. No se emiten devoluciones por falta de uso, olvido de cancelación antes de la fecha de renovación, cambio de opinión ni días no utilizados del ciclo en curso.</li>
+          <li><strong>Pagos únicos, mejoras de plan y servicios digitales:</strong> todas las compras únicas son definitivas e irreversibles desde el momento en que la transacción queda confirmada.</li>
+          <li><strong>Campañas publicitarias en Credo One Studio:</strong> los presupuestos asignados a campañas publicitarias no son reembolsables una vez procesado el pago. Si una campaña requiere ajustes editoriales para su aprobación, el anunciante podrá modificar el creativo conforme a las normas de la Plataforma sin que ello genere derecho a devolución en efectivo.</li>
+          <li><strong>Cuentas suspendidas o eliminadas:</strong> si el Usuario decide eliminar o desactivar su cuenta voluntariamente, o si su cuenta resulta suspendida o terminada por incumplir estos Términos o las Normas de Comunidad, perderá el acceso a los beneficios activos sin derecho a reembolso, prórroga ni compensación alguna.</li>
+        </ul>
+
+        <h3>2. Renovación Automática y Cancelación de Cobros Futuros</h3>
+        <p>
+          Las suscripciones recurrentes se renuevan automáticamente al concluir cada ciclo mensual o anual al precio vigente del plan contratado. El Usuario puede cancelar la renovación automática en cualquier momento desde el panel <strong>Mi Plan y Movimientos</strong> dentro de Credo.
+        </p>
+        <p>
+          La cancelación únicamente evita futuros cargos a partir del siguiente ciclo de facturación; el Usuario conservará sus beneficios hasta el último día del período ya pagado y <strong>no recibirá reembolso ni crédito prorrateado</strong> por el período en curso.
+        </p>
+
+        <h3>3. Moneda, Procesamiento Seguro, Comisiones Bancarias y Facturación PDF</h3>
+        <ul>
+          <li><strong>Procesamiento externo seguro:</strong> todos los pagos con tarjeta o billetera digital se procesan a través de pasarelas de pago externas certificadas. Credo nunca solicita, visualiza ni almacena números completos de tarjetas de crédito/débito ni códigos de seguridad CVV.</li>
+          <li><strong>Impuestos y conversión bancaria:</strong> los precios mostrados se expresan en dólares estadounidenses (USD) o su equivalente local referencial. Cualquier tasa de cambio, impuesto bancario internacional o comisión aplicada por el banco emisor del Usuario es exclusiva responsabilidad del tarjetahabiente.</li>
+          <li><strong>Comprobante PDF oficial:</strong> tras cada transacción confirmada, Credo genera automáticamente un comprobante digital en formato PDF con numeración correlativa y huella de verificación, archivado en nuestros sistemas y remitido conforme a la configuración de facturación.</li>
+        </ul>
+
+        <h3>4. Protección Contra Contracargos Fraudulentos (<em>Chargebacks</em>)</h3>
+        <p>
+          El inicio de un contracargo o disputa bancaria injustificada respecto a una compra válidamente autorizada y aceptada bajo esta política de <strong>no reembolsos</strong> constituye una infracción grave del Acuerdo. En tales casos, Credo procederá de inmediato a:
+        </p>
+        <ol>
+          <li>Suspender o cancelar permanentemente la cuenta, suscripciones, insignias y campañas asociadas al Usuario y sus organizaciones;</li>
+          <li>Impugnar formalmente la disputa aportando la factura PDF oficial, la firma criptográfica HMAC de aceptación de estos Términos, fecha y hora UTC, dirección IP y registros de consumo del servicio; y</li>
+          <li>Reservarse el derecho de reclamar los costos administrativos, comisiones de contracargo y acciones legales correspondientes.</li>
+        </ol>
+
+        <h3>5. Cambios de Precios y Salvedad Legal Imperativa</h3>
+        <p>
+          Credo podrá modificar precios, estructura de planes o beneficios en cualquier momento, aplicándose los cambios únicamente a nuevas compras o ciclos de renovación futuros. La presente política de no reembolsos se aplicará con el máximo rigor permitido por la ley; únicamente en los supuestos estrictos en que una norma imperativa de orden público irrenunciable de la jurisdicción del consumidor imponga un derecho legal indisponible, dicha norma se aplicará en la medida mínima obligatoria previa verificación documental por parte de Credo a través de <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a>.
+        </p>
+      </article>
+
+      <!-- =============================================================== -->
+      <!-- 4. NORMAS DE COMUNIDAD, SEGURIDAD INFANTIL Y AVISO LEGAL        -->
+      <!-- =============================================================== -->
+      <article class="doc-panel" id="panel-comunidad" role="tabpanel" aria-labelledby="tab-comunidad" hidden>
+        <h2>Normas de Comunidad, Seguridad Infantil (CSAE) y Aviso Legal</h2>
+        <p class="doc-lead">
+          Principios de convivencia respetuosa, protección absoluta de menores, denuncias de contenido y deslinde legal general de Credo.
+        </p>
+
+        <h3>1. Normas de Convivencia Comunitaria</h3>
+        <ul>
+          <li><strong>Respeto y caridad cristiana:</strong> debate con caridad, veracidad y respeto hacia la dignidad humana. No se toleran insultos personales, difamación, acoso ni incitación al odio.</li>
+          <li><strong>Integridad de parroquias y ministerios:</strong> no utilices nombres, escudos ni cargos eclesiales que no te correspondan legítimamente.</li>
+          <li><strong>Veracidad en intenciones y campañas:</strong> las colectas, eventos y anuncios deben ser auténticos, transparentes y lícitos.</li>
+          <li><strong>Sin spam ni manipulación:</strong> no publiques contenido repetitivo, enlaces maliciosos ni utilices automatizaciones no autorizadas.</li>
+        </ul>
+
+        <h3>2. Política de Tolerancia Cero frente a la Explotación y Abuso Sexual Infantil (CSAE / CSAM)</h3>
+        <div class="callout callout--danger">
+          <strong>Compromiso Absoluto de Seguridad Infantil</strong>
+          Credo prohíbe de manera absoluta cualquier contenido, conducta, enlace o interacción que involucre abuso sexual infantil (CSAM), explotación sexual infantil (CSAE), sexualización de menores o captación en línea (<em>grooming</em>). Toda cuenta infractora será eliminada de forma inmediata e irreversible, se preservarán los registros técnicos exigidos por la ley y se notificará de inmediato a las autoridades policiales y organismos internacionales especializados (incluyendo NCMEC y autoridades de la República Dominicana).
+        </div>
+
+        <h3>3. Sistema de Denuncias y Reclamos de Propiedad Intelectual</h3>
+        <p>
+          Todo usuario puede reportar publicaciones, comentarios, historias o perfiles directamente desde la interfaz de Credo o escribiendo con el enlace exacto y evidencia sustentatoria a <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a>. Si consideras que algún contenido publicado por un tercero vulnera tus derechos de autor o marca, envía tu notificación detallando la obra protegida, prueba de titularidad y URL exacta para su evaluación y retiro diligente.
+        </p>
+
+        <h3>4. Aviso Legal, Titularidad y Canales Oficiales</h3>
+        <p>
+          La plataforma <strong>Credo</strong> (<code>credoapp.tech</code>), su código fuente, identidad visual, marcas, iconos y arquitectura pertenecen exclusivamente a sus titulares legítimos y se encuentran protegidos por las leyes nacionales e internacionales de propiedad intelectual. Queda prohibida cualquier reproducción, imitación o explotación no autorizada.
+        </p>
+        <ul>
+          <li><strong>Canal oficial principal (soporte, privacidad, facturación y asuntos legales):</strong> <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a></li>
+          <li><strong>Eliminación selectiva de datos (sin borrar cuenta):</strong> <a href="/eliminar-datos">https://credoapp.tech/eliminar-datos</a></li>
+          <li><strong>Desactivación o eliminación total de cuenta:</strong> <a href="/eliminar-cuenta">https://credoapp.tech/eliminar-cuenta</a></li>
+          <li><strong>Sitio oficial:</strong> <a href="https://credoapp.tech">https://credoapp.tech</a></li>
+        </ul>
+      </article>
+
+      <footer class="footer-legal">
+        <span>© 2026 Credo · Todos los derechos reservados · Versión legal 2026-12-16.v4</span>
+        <div class="footer-links">
+          <a href="/terminos" data-jump-tab="terminos">Términos</a>
+          <a href="/privacidad" data-jump-tab="privacidad">Privacidad</a>
+          <a href="/pagos" data-jump-tab="pagos">Pagos (No Reembolsos)</a>
+          <a href="/comunidad" data-jump-tab="comunidad">Normas</a>
+          <a href="/eliminar-datos">Eliminar datos</a>
+          <a href="/eliminar-cuenta">Eliminar cuenta</a>
+        </div>
+      </footer>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const VALID = ['terminos', 'privacidad', 'pagos', 'comunidad'];
+      const PATH_MAP = {
+        '/terminos': 'terminos',
+        '/terms': 'terminos',
+        '/terminos-y-condiciones': 'terminos',
+        '/legal': 'terminos',
+        '/privacidad': 'privacidad',
+        '/privacy': 'privacidad',
+        '/politica-de-privacidad': 'privacidad',
+        '/pagos': 'pagos',
+        '/reembolsos': 'pagos',
+        '/refunds': 'pagos',
+        '/comunidad': 'comunidad',
+        '/normas': 'comunidad',
+        '/seguridad-infantil': 'comunidad',
+        '/csae': 'comunidad',
+        '/child-safety': 'comunidad',
+      };
+
+      function normalizeTab(raw) {
+        const k = String(raw || '').trim().toLowerCase();
+        if (k === 'reembolsos' || k === 'refunds') return 'pagos';
+        return VALID.includes(k) ? k : '';
+      }
+
+      function resolveInitialTab() {
+        const p = location.pathname.replace(/\/+$/, '').toLowerCase();
+        if (PATH_MAP[p]) return PATH_MAP[p];
+        const h = normalizeTab((location.hash || '').replace(/^#/, ''));
+        if (h) return h;
+        const q = normalizeTab(new URLSearchParams(location.search).get('doc'));
+        if (q) return q;
+        return 'terminos';
+      }
+
+      function activate(tab, pushUrl) {
+        tab = normalizeTab(tab) || 'terminos';
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          const on = b.dataset.tab === tab;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('.doc-panel').forEach((p) => {
+          p.hidden = p.id !== 'panel-' + tab;
+        });
+        const titles = {
+          terminos: 'Términos y Condiciones — Credo',
+          privacidad: 'Política de Privacidad y Uso Funcional de Datos — Credo',
+          pagos: 'Política de Pagos y Ventas Definitivas (No Reembolsos) — Credo',
+          comunidad: 'Normas de Comunidad y Aviso Legal — Credo',
+        };
+        document.title = titles[tab] || 'Centro Legal — Credo';
+        if (pushUrl && history.replaceState) {
+          history.replaceState(null, '', '/' + tab);
+        }
+      }
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activate(btn.dataset.tab, true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      document.querySelectorAll('[data-jump-tab]').forEach((lnk) => {
+        lnk.addEventListener('click', (e) => {
+          e.preventDefault();
+          activate(lnk.dataset.jumpTab, true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      activate(resolveInitialTab(), false);
+    })();
+  </script>
+</body>
+</html>

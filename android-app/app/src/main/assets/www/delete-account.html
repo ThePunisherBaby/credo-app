@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Desactivar o Eliminar Cuenta — Credo</title>
+  <meta name="description" content="Gestiona la desactivación temporal o la eliminación permanente de tu cuenta de Credo y todos tus datos." />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/credo-32.png?v=88" />
+  <link rel="apple-touch-icon" href="/icons/credo-180.png?v=88" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#F5F7FA, #050507);
+      --surface: light-dark(#FFFFFF, #101116);
+      --surface-2: light-dark(#F1F5F9, #181A22);
+      --ink: light-dark(#0F172A, #F8FAFC);
+      --muted: light-dark(#475569, #94A3B8);
+      --border: light-dark(#E2E8F0, #232633);
+      --accent: #0A84FF;
+      --accent-soft: light-dark(rgba(10, 132, 255, 0.1), rgba(10, 132, 255, 0.16));
+      --warn: light-dark(#D97706, #FBBF24);
+      --warn-solid: #D97706;
+      --warn-soft: light-dark(rgba(245, 158, 11, 0.1), rgba(245, 158, 11, 0.15));
+      --danger: #FF453A;
+      --danger-solid: #DC2626;
+      --danger-soft: light-dark(rgba(220, 38, 38, 0.08), rgba(255, 69, 58, 0.14));
+      --ok: light-dark(#15803D, #30D158);
+      --ok-soft: light-dark(rgba(21, 128, 61, 0.1), rgba(48, 209, 88, 0.15));
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: light-dark(rgba(255, 255, 255, 0.88), rgba(10, 11, 16, 0.88));
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-weight: 800;
+      font-size: 1rem;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; }
+    .brand small { display: block; font-size: 0.72rem; font-weight: 600; color: var(--muted); }
+    .nav-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .nav-pill:hover { text-decoration: none; background: var(--surface-2); }
+
+    .wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 22px 16px 72px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: clamp(18px, 3.5vw, 28px);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(1.38rem, 3vw, 1.72rem);
+      line-height: 1.22;
+      letter-spacing: -0.02em;
+    }
+    h2 {
+      margin: 0;
+      font-size: 1.06rem;
+      line-height: 1.3;
+    }
+    p { margin: 0; font-size: 0.92rem; }
+    .muted { color: var(--muted); }
+
+    .seg-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 5px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      min-height: 44px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: background 150ms ease, color 150ms ease;
+    }
+    .seg-btn.is-active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+    .seg-btn[data-mode="delete"].is-active { color: var(--danger); }
+    .seg-btn[data-mode="deactivate"].is-active { color: var(--warn); }
+
+    .user-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .user-chip-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .user-av {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 0.88rem;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .user-av img { width: 100%; height: 100%; object-fit: cover; }
+    .user-name { font-weight: 800; font-size: 0.92rem; }
+    .user-sub { font-size: 0.8rem; color: var(--muted); word-break: break-all; }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .step {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 6px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .step span {
+      width: 21px;
+      height: 21px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font-size: 0.72rem;
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .step.is-active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: rgba(10, 132, 255, 0.36);
+    }
+    .step.is-active span { background: var(--accent); color: #FFFFFF; }
+    .step.is-done {
+      color: var(--ok);
+      background: var(--ok-soft);
+      border-color: rgba(34, 197, 94, 0.34);
+    }
+    .step.is-done span { background: var(--ok); color: #FFFFFF; }
+
+    .form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    label {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    input[type="text"],
+    input[type="email"],
+    input[type="password"] {
+      width: 100%;
+      min-height: 48px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font: inherit;
+      font-size: max(1rem, 1em);
+    }
+    input:focus-visible,
+    button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    input:is(:user-invalid, [aria-invalid="true"]) {
+      border-color: var(--danger);
+    }
+    .code-input {
+      max-width: 220px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      text-align: center;
+    }
+    .pass-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .pass-wrap input { padding-inline-end: 48px; }
+    .pass-toggle {
+      position: absolute;
+      inset-inline-end: 4px;
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .pass-toggle:hover { color: var(--ink); background: var(--surface); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font: inherit;
+      font-size: 0.94rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.58; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #FFFFFF; }
+    .btn-danger { background: var(--danger-solid); color: #FFFFFF; }
+    .btn-warn { background: var(--warn-solid); color: #FFFFFF; }
+    .btn-soft { background: var(--surface-2); color: var(--ink); border-color: var(--border); }
+    .btn-google {
+      width: 100%;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
+    .btn-google:hover { background: var(--surface-2); }
+    .btn-sm { min-height: 38px; padding: 0 14px; font-size: 0.84rem; }
+    .actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .callout {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px;
+      border-radius: 14px;
+    }
+    .callout--info { background: var(--accent-soft); border: 1px solid rgba(10, 132, 255, 0.28); }
+    .callout--warn { background: var(--warn-soft); border: 1px solid rgba(245, 158, 11, 0.34); }
+    .callout--danger { background: var(--danger-soft); border: 1px solid rgba(255, 69, 58, 0.36); }
+    .callout--ok { background: var(--ok-soft); border: 1px solid rgba(48, 209, 88, 0.36); }
+    .callout-ico { flex-shrink: 0; margin-top: 2px; }
+    .callout--warn .callout-ico { color: var(--warn); }
+    .callout--danger .callout-ico { color: var(--danger); }
+    .callout--ok .callout-ico { color: var(--ok); }
+    .callout--info .callout-ico { color: var(--accent); }
+
+    .err-msg {
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: var(--danger-soft);
+      border: 1px solid rgba(255, 69, 58, 0.34);
+      color: var(--danger);
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+    .or-line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .or-line::before, .or-line::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+    .info-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .info-list strong { color: var(--ink); }
+    .foot-links {
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/#/feed" class="brand">
+        <img src="/icons/credo-192.png?v=88" alt="Credo" />
+        <span>Credo<small>Gestión de Cuenta y Datos</small></span>
+      </a>
+      <a href="/#/settings" class="nav-pill">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        <span>Configuración</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card" aria-labelledby="pageTitle">
+      <div>
+        <h1 id="pageTitle">Desactivar o eliminar tu cuenta</h1>
+        <p class="muted" style="margin-top:6px">
+          Elige si deseas pausar tu cuenta temporalmente o eliminarla de forma permanente. Ambos procesos requieren verificación por correo electrónico, contraseña y confirmación escrita.
+        </p>
+      </div>
+
+      <div class="seg-bar" role="tablist" aria-label="Tipo de acción">
+        <button type="button" class="seg-btn" id="modeDeactivateBtn" data-mode="deactivate" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg>
+          <span>Desactivar cuenta</span>
+        </button>
+        <button type="button" class="seg-btn is-active" id="modeDeleteBtn" data-mode="delete" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          <span>Eliminar cuenta</span>
+        </button>
+      </div>
+
+      <div id="loadingBox" class="callout callout--info" role="status" aria-live="polite">
+        <span class="callout-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke-opacity="0.3"/><path d="M21 12a9 9 0 0 0-9-9"/></svg>
+        </span>
+        <p>Verificando tu sesión en Credo…</p>
+      </div>
+
+      <!-- Auth Gate when visiting the link directly while signed out -->
+      <section id="authGateSection" hidden aria-labelledby="authGateHeading">
+        <div class="callout callout--info" style="margin-bottom:14px">
+          <span class="callout-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <div>
+            <h2 id="authGateHeading" style="font-size:0.96rem;margin-bottom:2px">Inicia sesión para continuar</h2>
+            <p class="muted" style="font-size:0.84rem">Identifica la cuenta de Credo que deseas desactivar o eliminar.</p>
+          </div>
+        </div>
+
+        <form id="portalLoginForm" method="post" class="form" novalidate>
+          <div class="field">
+            <label for="portalLoginId">Correo electrónico o nombre de usuario</label>
+            <input id="portalLoginId" name="identifier" type="text" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="tu@correo.com o usuario" required />
+          </div>
+          <div class="field">
+            <label for="portalLoginPass">Contraseña</label>
+            <div class="pass-wrap">
+              <input id="portalLoginPass" name="password" type="password" autocomplete="current-password" enterkeyhint="done" placeholder="Tu contraseña" required />
+              <button type="button" class="pass-toggle" id="portalLoginPassToggle" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+            </div>
+          </div>
+          <div class="field" id="portalLogin2faWrap" hidden>
+            <label for="portalLogin2fa">Código A2F (Google Authenticator)</label>
+            <input id="portalLogin2fa" name="totp_code" class="code-input" type="text" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="000000" />
+          </div>
+          <div id="portalLoginErr" class="err-msg" hidden role="alert"></div>
+          <button type="submit" class="btn btn-primary" id="portalLoginBtn">Iniciar sesión</button>
+        </form>
+
+        <div class="or-line" style="margin:14px 0"><span>o accede con tu cuenta de Google</span></div>
+        <button type="button" class="btn btn-google" id="portalGoogleLoginBtn">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+          <span>Continuar con Google</span>
+        </button>
+      </section>
+
+      <!-- Authenticated Lifecycle Wizard -->
+      <section id="wizardSection" hidden>
+        <div class="user-chip" id="userChip"></div>
+
+        <div id="protectedNotice" class="callout callout--info" hidden style="margin-top:14px">
+          <span class="callout-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </span>
+          <div>
+            <h2 style="font-size:0.95rem;margin-bottom:2px">Cuenta ejecutiva protegida</h2>
+            <p class="muted" style="font-size:0.84rem">Las cuentas de dirección de Credo no pueden desactivarse ni eliminarse desde este portal.</p>
+          </div>
+        </div>
+
+        <div id="preregNotice" class="callout callout--warn" hidden style="margin-top:14px">
+          <span class="callout-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </span>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <h2 style="font-size:0.95rem">Agrega primero tu correo y contraseña</h2>
+            <p class="muted" style="font-size:0.84rem">Tu cuenta está en modo pre-registro y aún no tiene un correo real donde recibir el código de confirmación.</p>
+            <a href="/#/settings" class="btn btn-primary btn-sm" style="align-self:flex-start;text-decoration:none">Completar en Configuración</a>
+          </div>
+        </div>
+
+        <div id="wizardBody" style="display:flex;flex-direction:column;gap:16px;margin-top:14px">
+          <nav aria-label="Progreso de verificación">
+            <ol class="steps">
+              <li class="step is-active" data-step="1" aria-current="step"><span>1</span> Código</li>
+              <li class="step" data-step="2"><span>2</span> Contraseña</li>
+              <li class="step" data-step="3"><span>3</span> Confirmar</li>
+            </ol>
+          </nav>
+
+          <!-- Step 1: Email Confirmation Code -->
+          <section id="step1Panel" class="form" aria-labelledby="step1Heading">
+            <div>
+              <h2 id="step1Heading" tabindex="-1">Paso 1 · Código de confirmación por correo</h2>
+              <p id="step1Summary" class="muted" style="margin-top:4px"></p>
+            </div>
+
+            <div id="sendStartBox">
+              <button type="button" class="btn btn-primary" id="sendCodeBtn">Enviar código a mi correo</button>
+            </div>
+
+            <div id="sendStatusBox" class="callout callout--info" hidden role="status" aria-live="polite">
+              <span class="callout-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+              </span>
+              <p id="sendStatusText"></p>
+            </div>
+
+            <form id="step1Form" method="post" class="form" hidden novalidate>
+              <div class="field">
+                <label for="otpCodeInput">Código de 6 dígitos</label>
+                <span id="otpCodeHint" class="hint">Revisa tu bandeja de entrada o correo no deseado. Expira en 10 minutos.</span>
+                <input id="otpCodeInput" name="code" class="code-input" type="text" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="one-time-code" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" aria-describedby="otpCodeHint" aria-invalid="false" placeholder="000000" required />
+              </div>
+              <div id="step1Err" class="err-msg" hidden role="alert"></div>
+              <div class="actions">
+                <button type="button" class="btn btn-soft btn-sm" id="resendCodeBtn" disabled>Reenviar código</button>
+                <button type="submit" class="btn btn-primary" id="verifyCodeBtn">Verificar código</button>
+              </div>
+            </form>
+            <div id="sendInitErr" class="err-msg" hidden role="alert"></div>
+          </section>
+
+          <!-- Step 2: Password (or Google re-auth) -->
+          <section id="step2Panel" class="form" hidden aria-labelledby="step2Heading">
+            <div>
+              <h2 id="step2Heading" tabindex="-1">Paso 2 · Ingresa tu contraseña</h2>
+              <p class="muted" style="margin-top:4px">Confirma la contraseña actual de tu cuenta para continuar al paso final.</p>
+            </div>
+            <form id="step2Form" method="post" class="form" novalidate>
+              <div class="field">
+                <label for="step2PassInput">Contraseña actual</label>
+                <div class="pass-wrap">
+                  <input id="step2PassInput" name="password" type="password" autocomplete="current-password" enterkeyhint="next" aria-invalid="false" placeholder="Tu contraseña" required />
+                  <button type="button" class="pass-toggle" id="step2PassToggle" aria-pressed="false" aria-label="Mostrar contraseña"></button>
+                </div>
+              </div>
+              <div id="step2Err" class="err-msg" hidden role="alert"></div>
+              <div class="actions">
+                <button type="button" class="btn btn-soft btn-sm" id="backTo1Btn">Atrás</button>
+                <button type="submit" class="btn btn-primary" id="verifyPassBtn">Verificar contraseña</button>
+              </div>
+            </form>
+            <div id="step2GoogleWrap" hidden style="display:flex;flex-direction:column;gap:10px">
+              <div class="or-line"><span>o si entraste con Google sin crear contraseña</span></div>
+              <button type="button" class="btn btn-google" id="step2GoogleBtn">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+                <span>Verificar identidad con Google</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Step 3: Final confirmation phrase -->
+          <section id="step3Panel" class="form" hidden aria-labelledby="step3Heading">
+            <div id="step3Callout" class="callout callout--danger">
+              <span class="callout-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </span>
+              <div>
+                <h2 id="step3Heading" tabindex="-1" style="margin-bottom:4px">¿Estás seguro que quieres eliminar tu cuenta?</h2>
+                <p id="step3Desc" style="font-size:0.86rem"></p>
+              </div>
+            </div>
+            <form id="step3Form" method="post" class="form" novalidate>
+              <div class="field">
+                <label for="step3PhraseInput" id="step3PhraseLabel">Escribe ELIMINAR para confirmar</label>
+                <span id="step3PhraseHint" class="hint">Debe escribirse en mayúsculas exactamente como se indica.</span>
+                <input id="step3PhraseInput" name="confirmation_text" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="step3PhraseHint" aria-invalid="false" placeholder="ELIMINAR" required />
+              </div>
+              <div id="step3Err" class="err-msg" hidden role="alert"></div>
+              <div class="actions">
+                <a href="/#/settings" class="btn btn-soft" style="text-decoration:none">Cancelar</a>
+                <button type="submit" class="btn btn-danger" id="executeBtn">Eliminar mi cuenta</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </section>
+
+      <!-- Completion state -->
+      <section id="doneSection" hidden>
+        <div class="callout callout--ok" role="status" aria-live="polite">
+          <span class="callout-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          </span>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <h2 id="doneTitle">Listo</h2>
+            <p id="doneMsg" style="font-size:0.9rem"></p>
+            <a href="/#/feed" class="btn btn-primary btn-sm" style="align-self:flex-start;text-decoration:none">Volver a Credo</a>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section class="card">
+      <h2>¿Qué sucede con tus datos?</h2>
+      <ul class="info-list">
+        <li><strong>Desactivar cuenta:</strong> oculta temporalmente tu perfil, publicaciones e historias y cierra todas tus sesiones. Puedes reactivar tu cuenta en cualquier momento volviendo a iniciar sesión.</li>
+        <li><strong>Eliminar cuenta:</strong> borra de forma permanente e irreversible tu perfil, publicaciones, comentarios, reacciones, guardados, mensajes privados, fotografías biométricas de verificación y archivos subidos.</li>
+        <li><strong>Eliminación selectiva sin borrar tu cuenta:</strong> si solo deseas eliminar ciertas categorías de datos (publicidad, publicaciones, mensajes o historial) manteniendo tu cuenta activa, utiliza la <a href="/eliminar-datos">Solicitud de eliminación de datos</a> desde tu Perfil.</li>
+        <li><strong>Retención legal mínima:</strong> si realizaste pagos o suscripciones, los registros mínimos exigidos por normativa contable o antifraude pueden conservarse disociados durante el plazo legal aplicable.</li>
+      </ul>
+      <p class="muted" style="font-size:0.84rem">
+        ¿Necesitas asistencia adicional? Escribe desde tu correo registrado a <a href="mailto:sends@credoapp.tech">sends@credoapp.tech</a>.
+      </p>
+    </section>
+
+    <p class="foot-links">
+      Credo · <a href="/privacidad">Política de Privacidad</a> · <a href="/terminos">Términos y Condiciones</a> · <a href="/#/feed">Abrir Credo</a>
+    </p>
+  </main>
+
+  <script type="module" src="/delete-account.js?v=100"></script>
+</body>
+</html>

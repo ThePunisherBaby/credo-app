@@ -1,10 +1,15 @@
 package tech.credoapp.credo
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +23,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -33,6 +39,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -41,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var offlineBox: LinearLayout
     private lateinit var updateEngine: AppUpdateManager
     private lateinit var mediaNotifier: CredoMediaNotifier
+    private lateinit var offlineEngine: CredoOfflineEngine
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var popupContainer: LinearLayout? = null
     private var popupWebView: WebView? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -88,6 +97,39 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isNativeApp(): Boolean = true
+
+        @JavascriptInterface
+        fun isOfflineCapable(): Boolean = true
+
+        @JavascriptInterface
+        fun isOnline(): Boolean = offlineEngine.isOnline()
+
+        @JavascriptInterface
+        fun downloadItem(json: String): Boolean = offlineEngine.startDownload(json)
+
+        @JavascriptInterface
+        fun listDownloads(): String = offlineEngine.listDownloadsJson()
+
+        @JavascriptInterface
+        fun isDownloaded(id: String): Boolean = offlineEngine.isDownloaded(id)
+
+        @JavascriptInterface
+        fun deleteDownload(id: String): Boolean = offlineEngine.deleteDownload(id)
+
+        @JavascriptInterface
+        fun getStorageStats(): String = offlineEngine.getStorageStatsJson()
+
+        @JavascriptInterface
+        fun getOfflinePackStatus(): String = offlineEngine.getOfflinePackStatusJson()
+
+        @JavascriptInterface
+        fun refreshOfflinePack(rotateNow: Boolean): Boolean = offlineEngine.triggerOfflinePackSync(rotateNow)
+
+        @JavascriptInterface
+        fun clearOfflineCache(): Boolean = offlineEngine.clearCachesOnly()
+
+        @JavascriptInterface
+        fun getBundledRosaryManifest(): String = offlineEngine.getBundledRosaryManifestJson()
 
         @JavascriptInterface
         fun openExternalBrowser(url: String): Boolean {
@@ -206,6 +248,10 @@ class MainActivity : AppCompatActivity() {
         val osDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         lastIsDark = osDark
         updateEngine = UpdateManagerFactory.create(this)
+        offlineEngine = CredoOfflineEngine(this) { eventName, payloadJson ->
+            dispatchOfflineEventToWeb(eventName, payloadJson)
+        }
+        registerConnectivityMonitor()
         mediaNotifier = CredoMediaNotifier(this) { action ->
             runOnUiThread {
                 if (::webView.isInitialized) {
@@ -246,6 +292,14 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(CredoJsBridge(), "CredoNative")
 
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    if (request == null) return null
+                    return offlineEngine.interceptRequest(request)
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
                     val host = uri.host?.lowercase() ?: ""
@@ -261,6 +315,7 @@ class MainActivity : AppCompatActivity() {
                     offlineBox.visibility = View.GONE
                     webView.visibility = View.VISIBLE
                     pushSafeInsetsToWeb()
+                    dispatchOfflineEventToWeb("onConnectivity", """{"online":${offlineEngine.isOnline()}}""")
                 }
 
                 override fun onReceivedError(
@@ -268,7 +323,7 @@ class MainActivity : AppCompatActivity() {
                     request: WebResourceRequest?,
                     error: WebResourceError?
                 ) {
-                    if (request?.isForMainFrame == true) {
+                    if (request?.isForMainFrame == true && !offlineEngine.hasBundledShell()) {
                         webView.visibility = View.GONE
                         offlineBox.visibility = View.VISIBLE
                     }
@@ -405,6 +460,48 @@ class MainActivity : AppCompatActivity() {
             // Check GitHub Releases automatically on launch (silent autonomous background download)
             updateEngine.checkForUpdate(silent = true)
         }
+    }
+
+    private fun dispatchOfflineEventToWeb(eventName: String, payloadJson: String) {
+        runOnUiThread {
+            if (!::webView.isInitialized) return@runOnUiThread
+            val safeJson = payloadJson.trim().ifEmpty { "{}" }
+            val safeEvent = JSONObject.quote(eventName)
+            webView.evaluateJavascript(
+                "window.__CREDO_OFFLINE__?.[$safeEvent]?.($safeJson)",
+                null
+            )
+        }
+    }
+
+    private fun registerConnectivityMonitor() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    offlineEngine.onConnectivityChanged(true)
+                    dispatchOfflineEventToWeb("onConnectivity", """{"online":true}""")
+                }
+
+                override fun onLost(network: Network) {
+                    val online = offlineEngine.isOnline()
+                    offlineEngine.onConnectivityChanged(online)
+                    dispatchOfflineEventToWeb("onConnectivity", """{"online":$online}""")
+                }
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val ok = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    offlineEngine.onConnectivityChanged(ok)
+                    dispatchOfflineEventToWeb("onConnectivity", """{"online":$ok}""")
+                }
+            }
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, cb)
+            networkCallback = cb
+        } catch (_: Exception) {}
     }
 
     private fun isCredoHost(host: String): Boolean {
@@ -597,6 +694,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         closeInAppPopupWebView()
+        networkCallback?.let { cb ->
+            try {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {}
+        }
+        networkCallback = null
+        if (::offlineEngine.isInitialized) offlineEngine.destroy()
         if (::mediaNotifier.isInitialized) mediaNotifier.release()
         webView.destroy()
         super.onDestroy()
