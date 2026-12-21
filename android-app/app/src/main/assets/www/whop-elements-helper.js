@@ -12,14 +12,26 @@ const WHOP_ELEMENTS_SOURCES = [
 
 let whopElementsPromise = null;
 
+const ALLOWED_WHOP_ORIGINS = new Set(['https://cdn.whop.com', 'https://js.whop.cloud']);
+
 function buildCandidateList(preferredUrl) {
   const list = [];
   const clean = String(preferredUrl || '').trim();
-  if (
-    clean &&
-    (clean.includes('/elements/amber/elements.js') || clean.startsWith('/whop-elements/'))
-  ) {
-    list.push(clean);
+  if (clean && typeof window !== 'undefined') {
+    try {
+      const parsed = new URL(clean, window.location.origin);
+      if (
+        ALLOWED_WHOP_ORIGINS.has(parsed.origin) &&
+        parsed.pathname === '/elements/amber/elements.js'
+      ) {
+        list.push(`${parsed.origin}${parsed.pathname}`);
+      } else if (
+        parsed.origin === window.location.origin &&
+        parsed.pathname === '/whop-elements/elements/amber/elements.js'
+      ) {
+        list.push(parsed.pathname);
+      }
+    } catch {}
   }
   for (const src of WHOP_ELEMENTS_SOURCES) {
     if (!list.includes(src)) list.push(src);

@@ -25,7 +25,7 @@ function renderPublicTile(p, app, idx = 0) {
   }
   if (p.youtube_id) {
     return `
-      <img src="https://i.ytimg.com/vi/${app.esc(p.youtube_id)}/hqdefault.jpg" alt="${app.esc(p.title || '')}"${lazyAttr} />
+      <img src="https://i.ytimg.com/vi/${encodeURIComponent(p.youtube_id)}/hqdefault.jpg" alt="${app.esc(p.title || '')}"${lazyAttr} />
       <span style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,0.62);color:#fff;width:22px;height:22px;border-radius:6px;display:grid;place-items:center">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
       </span>`;
@@ -61,18 +61,19 @@ async function mountUserProfile({ root, app, signal, userId }) {
     let activeTab = 'posts';
 
     const openPublicPostSheet = (p) => {
+      const safeSourceUrl = app.safeUrl(p.source_url, { allowHash: false, allowRelative: false });
       const dlg = app.openModal(
         p.title || fullNameDisplay,
         `
         <div style="display:flex;flex-direction:column;gap:12px">
-          ${p.video_url ? `<video src="${app.esc(p.video_url)}" controls playsinline preload="metadata" width="640" height="640" ${p.image_url ? `poster="${app.esc(proxyProfileMedia(p.image_url))}"` : ''} style="width:100%;max-height:70vh;background:#000;border-radius:10px"></video>` : (p.image_url ? `<img src="${app.esc(proxyProfileMedia(p.image_url))}" alt="" style="width:100%;aspect-ratio:1/1;object-fit:cover" />` : '')}
-          ${!p.video_url && p.youtube_id ? `<div style="aspect-ratio:16/9;overflow:hidden;background:#000"><iframe src="https://www.youtube.com/embed/${app.esc(p.youtube_id)}?playsinline=1&rel=0" style="width:100%;height:100%;border:0" allowfullscreen></iframe></div>` : ''}
-          ${p.scripture_ref ? `<span class="post-scripture-pill">📖 ${app.esc(p.scripture_ref)}</span>` : ''}
+          ${p.video_url ? `<video src="${app.esc(app.safeUrl(p.video_url, { allowHash: false }))}" controls playsinline preload="metadata" width="640" height="640" ${p.image_url ? `poster="${app.esc(proxyProfileMedia(p.image_url))}"` : ''} style="width:100%;max-height:70vh;background:#000;border-radius:10px"></video>` : (p.image_url ? `<img src="${app.esc(proxyProfileMedia(p.image_url))}" alt="" style="width:100%;aspect-ratio:1/1;object-fit:cover" />` : '')}
+          ${!p.video_url && p.youtube_id ? `<div style="aspect-ratio:16/9;overflow:hidden;background:#000"><iframe src="https://www.youtube.com/embed/${encodeURIComponent(p.youtube_id)}?playsinline=1&rel=0" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0" allowfullscreen></iframe></div>` : ''}
+          ${p.scripture_ref ? `<span class="post-scripture-pill">${app.esc(p.scripture_ref)}</span>` : ''}
           <p style="margin:0;font-size:0.94rem;line-height:1.56;white-space:pre-line">${app.esc(p.content || '')}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-gold btn-sm" id="pubOpenCommentsBtn">💬 Comentarios (${p.comments_count || 0})</button>
+            <button type="button" class="btn btn-gold btn-sm" id="pubOpenCommentsBtn">Comentarios (${Number(p.comments_count || 0)})</button>
             <button type="button" class="btn btn-soft btn-sm" id="pubPostOptionsBtn">Opciones</button>
-            ${p.source_url ? `<a href="${app.esc(p.source_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-soft">Leer en ${app.esc(p.channel_name || 'fuente oficial')} ↗</a>` : ''}
+            ${safeSourceUrl ? `<a href="${app.esc(safeSourceUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-soft">Leer en ${app.esc(p.channel_name || 'fuente oficial')} ↗</a>` : ''}
           </div>
         </div>
         `
@@ -101,17 +102,24 @@ async function mountUserProfile({ root, app, signal, userId }) {
       });
     };
 
-    const linksHtml = links.length > 0
+    const safeLinks = links
+      .map((lk) => ({
+        label: lk?.label || '',
+        url: app.safeUrl(lk?.url, { allowHash: false, allowRelative: false }),
+      }))
+      .filter((lk) => lk.label && lk.url);
+    const linksHtml = safeLinks.length > 0
       ? `
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
-          ${links.map((lk) => `
+          ${safeLinks.map((lk) => `
             <a href="${app.esc(lk.url)}" target="_blank" rel="noopener noreferrer" class="source-pill-box">
-              <span>🔗 ${app.esc(lk.label)}</span>
+              <span>${app.esc(lk.label)}</span>
               <span class="source-pill-arrow" aria-hidden="true">↗</span>
             </a>`).join('')}
         </div>`
       : '';
 
+    const safeAvColor = app.safeCssColor(u.avatar_color, '#0F1E36');
     const publicHeroHtml = `
         <section class="ig-prof-head">
           <div
@@ -119,8 +127,8 @@ async function mountUserProfile({ root, app, signal, userId }) {
             data-zoomable
             data-zoom-name="${app.esc(fullNameDisplay)}"
             data-zoom-src="${app.esc(avUrl)}"
-            data-zoom-bg="${app.esc(u.avatar_color || '#0F1E36')}"
-            style="${u.avatar_color ? `background:${app.esc(u.avatar_color)}` : ''}"
+            data-zoom-bg="${app.esc(safeAvColor)}"
+            style="background:${app.esc(safeAvColor)}"
             title="Mantén presionado para ampliar"
           >
             ${avUrl ? `<img src="${app.esc(avUrl)}" alt="${app.esc(u.full_name)}" />` : app.initials(u.full_name)}

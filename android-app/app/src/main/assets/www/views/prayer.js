@@ -1,6 +1,6 @@
 // views/prayer.js — Oración: Santo Rosario a cualquier hora + Música + Evangelio (Voz Humana) + Muro
 
-import { audioEngine } from '../audio-engine.js?v=100';
+import { audioEngine } from '../audio-engine.js?v=114';
 import { enhanceLiquidGlass } from '../glass.js?v=23';
 import { attachSegSpringPills, springMorphPanel, springPopElement } from '../springs.mjs?v=72';
 
@@ -48,6 +48,285 @@ const CATHOLIC_PRAYERS = {
   },
 };
 
+const PRAYER_CROSS_SVG =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18"/><path d="M6.5 9h11"/></svg>';
+const PRAYER_AUDIO_SVG =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const PRAYER_STOP_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
+const PRAYER_PLUS_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+
+const PRAYER_PREV_SVG =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6 6h2.2v12H6zm3.8 6 8.7 6V6z"/></svg>';
+const PRAYER_NEXT_SVG =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.8 6H18v12h-2.2zM5.5 18l8.7-6-8.7-6z"/></svg>';
+const PRAYER_MUSIC_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+
+const FALLBACK_TEXTS = {
+  credoLead:
+    'Por la señal de la Santa Cruz, de nuestros enemigos, líbranos Señor, Dios nuestro. En el nombre del Padre, y del Hijo, y del Espíritu Santo. Amén. Creo en Dios, Padre Todopoderoso, Creador del cielo y de la tierra...',
+  credoResp:
+    'Creo en el Espíritu Santo, la santa Iglesia católica, la comunión de los santos, el perdón de los pecados, la resurrección de la carne y la vida eterna. Amén.',
+  pnLead:
+    'Padre nuestro, que estás en el cielo, santificado sea tu Nombre; venga a nosotros tu Reino; hágase tu voluntad en la tierra como en el cielo.',
+  pnResp:
+    'Danos hoy nuestro pan de cada día; perdona nuestras ofensas, como también nosotros perdonamos a los que nos ofenden; no nos dejes caer en la tentación, y líbranos del mal. Amén.',
+  aveLead:
+    'Dios te salve, María, llena eres de gracia, el Señor es contigo. Bendita tú eres entre todas las mujeres, y bendito es el fruto de tu vientre, Jesús.',
+  aveResp:
+    'Santa María, Madre de Dios, ruega por nosotros, pecadores, ahora y en la hora de nuestra muerte. Amén.',
+  gloriaLead: 'Gloria al Padre, y al Hijo, y al Espíritu Santo.',
+  gloriaResp:
+    'Como era en el principio, ahora y siempre, por los siglos de los siglos. Amén. Oh Jesús mío, perdona nuestros pecados, líbranos del fuego del infierno, lleva al cielo a todas las almas, especialmente a las más necesitadas de tu divina misericordia. Amén.',
+  salve:
+    'Dios te salve, Reina y Madre de misericordia, vida, dulzura y esperanza nuestra; Dios te salve. Ruega por nosotros, Santa Madre de Dios, para que seamos dignos de alcanzar las promesas de Nuestro Señor Jesucristo. Amén.',
+};
+
+function buildFallbackWords(text, startSec, endSec) {
+  const paras = String(text || '')
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const tokens = [];
+  paras.forEach((p, pIdx) => {
+    p.split(/\s+/)
+      .filter(Boolean)
+      .forEach((w, wIdx) => {
+        tokens.push({ w, br: pIdx > 0 && wIdx === 0 });
+      });
+  });
+  if (tokens.length === 0) return [];
+  const totalWeight = tokens.reduce((sum, tk) => sum + Math.max(2, tk.w.length), 0);
+  const span = Math.max(0.4, endSec - startSec);
+  let cur = startSec;
+  return tokens.map((tk) => {
+    const dur = (Math.max(2, tk.w.length) / totalWeight) * span;
+    const out = { w: tk.w, s: cur, e: cur + dur };
+    if (tk.br) out.br = true;
+    cur += dur;
+    return out;
+  });
+}
+
+function renderLyricsWordsHtml(words, esc) {
+  return words
+    .map((item) => {
+      const br = item.br ? '<span class="rl-break" aria-hidden="true"></span>' : '';
+      const safeW = esc(item.w);
+      return `${br}<span class="rl-word" data-w="${safeW}" data-s="${Number(item.s).toFixed(3)}" data-e="${Number(item.e).toFixed(3)}">${safeW}</span>`;
+    })
+    .join(' ');
+}
+
+function fmtClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+// Compute exact mathematical coordinates for all 62 interactive nodes of a real 59-bead Catholic Rosary
+// viewBox="0 0 380 474"
+function buildRosaryGeometry() {
+  const nodes = [];
+  const decadeLabels = [];
+  const cx = 190;
+  const cy = 172;
+  const rx = 136;
+  const ry = 130;
+
+  // Node 0: Crucifix at bottom of pendant
+  nodes.push({ id: 0, kind: 'crucifix', x: cx, y: 440, r: 22, ringR: 25, aria: 'Crucifijo: Señal de la Cruz y Credo' });
+  // Nodes 1..5: Vertical introductory pendant (bottom -> up toward centerpiece medal)
+  nodes.push({ id: 1, kind: 'large', x: cx, y: 400, r: 7.4, ringR: 13.5, aria: 'Padre Nuestro inicial' });
+  nodes.push({ id: 2, kind: 'small', x: cx, y: 382, r: 4.9, ringR: 10.6, aria: '1.ª Avemaría por la Fe' });
+  nodes.push({ id: 3, kind: 'small', x: cx, y: 367, r: 4.9, ringR: 10.6, aria: '2.ª Avemaría por la Esperanza' });
+  nodes.push({ id: 4, kind: 'small', x: cx, y: 352, r: 4.9, ringR: 10.6, aria: '3.ª Avemaría por la Caridad' });
+  nodes.push({ id: 5, kind: 'large', x: cx, y: 334, r: 7.4, ringR: 13.5, aria: 'Gloria al Padre inicial' });
+
+  // 5 Symmetric Decades counter-clockwise around the oval loop (336° arc, 67.2° per decade)
+  // Decade 1 starts bottom-right (78°), Decade 3 spans top crown (-90°), Decade 5 finishes bottom-left (110°)
+  const startDeg = 78;
+  const decSpan = 336 / 5; // 67.2 deg
+  for (let d = 0; d < 5; d += 1) {
+    const baseId = 6 + d * 11;
+    const largeDeg = startDeg - d * decSpan;
+    const largeRad = (largeDeg * Math.PI) / 180;
+    const lx = cx + rx * Math.cos(largeRad);
+    const ly = cy + ry * Math.sin(largeRad);
+    nodes.push({
+      id: baseId,
+      kind: 'large',
+      decade: d + 1,
+      x: lx,
+      y: ly,
+      r: 7.6,
+      ringR: 13.8,
+      aria: `${d + 1}.º Misterio y Padre Nuestro`,
+    });
+
+    // Decade numeral label placed cleanly inside the oval beside its large mystery bead
+    const lblX = cx + (rx - 22) * Math.cos(largeRad);
+    const lblY = cy + (ry - 22) * Math.sin(largeRad);
+    decadeLabels.push({ num: `${d + 1}°`, x: lblX, y: lblY });
+
+    // 10 exact small Ave María beads spaced evenly across this decade
+    const firstAveDeg = largeDeg - 9.2;
+    const lastAveDeg = largeDeg - decSpan + 8.6;
+    const stepAve = (lastAveDeg - firstAveDeg) / 9;
+    for (let a = 1; a <= 10; a += 1) {
+      const aDeg = firstAveDeg + (a - 1) * stepAve;
+      const aRad = (aDeg * Math.PI) / 180;
+      nodes.push({
+        id: baseId + a,
+        kind: 'small',
+        decade: d + 1,
+        ave: a,
+        x: cx + rx * Math.cos(aRad),
+        y: cy + ry * Math.sin(aRad),
+        r: 4.7,
+        ringR: 10.6,
+        aria: `${d + 1}.º Misterio, Avemaría ${a} de 10`,
+      });
+    }
+  }
+
+  // Node 61: Centerpiece Medal at bottom center of oval loop (La Salve)
+  nodes.push({ id: 61, kind: 'medal', x: cx, y: 304, r: 15, ringR: 21.5, aria: 'Medalla Central: La Salve y Bendición Final' });
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return { nodes, byId, decadeLabels, cx, cy, rx, ry };
+}
+
+const ROSARY_GEO = buildRosaryGeometry();
+
+function buildFallbackTimeline(mysteryKey, mysteryObj) {
+  const mList = mysteryObj?.list || [];
+  const steps = [];
+  let t = 0;
+  const push = (meta, dur, leadRatio = 0.55) => {
+    const startSec = t;
+    const leaderEndSec = t + dur * leadRatio;
+    t += dur;
+    steps.push({ stepIndex: steps.length, ...meta, startSec, leaderEndSec, endSec: t });
+  };
+  push({ nodeId: 0, beadType: 'crucifix', decade: 0, label: 'Crucifijo · Señal de la Cruz y Credo', shortLabel: 'Credo', subtitle: 'Inicio del Santo Rosario', leaderText: FALLBACK_TEXTS.credoLead, responseText: FALLBACK_TEXTS.credoResp }, 48, 0.52);
+  push({ nodeId: 1, beadType: 'intro_pn', decade: 0, label: 'Padre Nuestro Inicial', shortLabel: 'Padre Nuestro', subtitle: 'Por las intenciones del Santo Padre', leaderText: FALLBACK_TEXTS.pnLead, responseText: FALLBACK_TEXTS.pnResp }, 26, 0.52);
+  push({ nodeId: 2, beadType: 'intro_ave', decade: 0, label: '1.ª Avemaría · Fe', shortLabel: 'Fe', subtitle: 'Por el aumento de nuestra Fe', leaderText: FALLBACK_TEXTS.aveLead, responseText: FALLBACK_TEXTS.aveResp }, 20, 0.55);
+  push({ nodeId: 3, beadType: 'intro_ave', decade: 0, label: '2.ª Avemaría · Esperanza', shortLabel: 'Esperanza', subtitle: 'Por el aumento de nuestra Esperanza', leaderText: FALLBACK_TEXTS.aveLead, responseText: FALLBACK_TEXTS.aveResp }, 20, 0.55);
+  push({ nodeId: 4, beadType: 'intro_ave', decade: 0, label: '3.ª Avemaría · Caridad', shortLabel: 'Caridad', subtitle: 'Por el aumento de nuestra Caridad', leaderText: FALLBACK_TEXTS.aveLead, responseText: FALLBACK_TEXTS.aveResp }, 20, 0.55);
+  push({ nodeId: 5, beadType: 'intro_gloria', decade: 0, label: 'Gloria al Padre', shortLabel: 'Gloria', subtitle: 'Entrada a los 5 Misterios', leaderText: FALLBACK_TEXTS.gloriaLead, responseText: FALLBACK_TEXTS.gloriaResp }, 24, 0.25);
+  for (let d = 1; d <= 5; d += 1) {
+    const baseNode = 6 + (d - 1) * 11;
+    const mFull = mList[d - 1] || `${d}.º Misterio`;
+    const mShort = mFull.split('.')[0].trim();
+    push({ nodeId: baseNode, beadType: 'mystery_pn', decade: d, beadInDecade: 0, label: `${d}.º Misterio · Padre Nuestro`, shortLabel: `${d}° Misterio`, subtitle: mShort, mysteryTitle: mShort, leaderText: `${mFull}\n\n${FALLBACK_TEXTS.pnLead}`, responseText: FALLBACK_TEXTS.pnResp }, 34, 0.68);
+    for (let a = 1; a <= 10; a += 1) {
+      push({ nodeId: baseNode + a, beadType: 'ave', decade: d, beadInDecade: a, label: `Avemaría · ${a} de 10`, shortLabel: `Avemaría ${a}/10`, subtitle: mShort, mysteryTitle: mShort, leaderText: FALLBACK_TEXTS.aveLead, responseText: FALLBACK_TEXTS.aveResp }, 18, 0.54);
+    }
+    push({ nodeId: baseNode + 10, beadType: 'gloria', isGloria: true, decade: d, beadInDecade: 10, label: `Gloria y Jaculatoria · ${d}.º Misterio`, shortLabel: `Gloria (${d}°)`, subtitle: mShort, mysteryTitle: mShort, leaderText: FALLBACK_TEXTS.gloriaLead, responseText: FALLBACK_TEXTS.gloriaResp }, 24, 0.24);
+  }
+  push({ nodeId: 61, beadType: 'medal', decade: 6, label: 'La Salve y Bendición Final', shortLabel: 'La Salve', subtitle: 'Cierre del Santo Rosario', leaderText: FALLBACK_TEXTS.salve, responseText: '' }, 58, 1);
+  return { key: mysteryKey, name: mysteryObj?.name || 'Santo Rosario', totalSec: t, totalSteps: steps.length, steps };
+}
+
+function renderDigitalRosarySvg() {
+  const { nodes, decadeLabels, cx, cy, rx, ry } = ROSARY_GEO;
+
+  const nodesMarkup = nodes
+    .map((n) => {
+      if (n.kind === 'crucifix') {
+        return `
+          <g class="rosary-node rosary-node--crucifix" data-node-id="${n.id}" role="button" tabindex="0" aria-label="${n.aria}">
+            <circle cx="${n.x}" cy="${n.y}" r="24" class="rosary-hit" />
+            <g class="rosary-cross-shape" transform="translate(${n.x}, ${n.y})">
+              <rect x="-4" y="-19" width="8" height="38" rx="3" />
+              <rect x="-13" y="-11" width="26" height="8" rx="3" />
+            </g>
+          </g>
+        `;
+      }
+      if (n.kind === 'medal') {
+        return `
+          <g class="rosary-node rosary-node--medal" data-node-id="${n.id}" role="button" tabindex="0" aria-label="${n.aria}">
+            <circle cx="${n.x}" cy="${n.y}" r="20" class="rosary-hit" />
+            <ellipse cx="${n.x}" cy="${n.y}" rx="12.5" ry="15.5" class="rosary-medal-body" />
+            <path d="M${n.x} ${n.y - 6.5}v13M${n.x - 4.5} ${n.y - 2}h9" class="rosary-medal-cross" stroke-width="1.7" stroke-linecap="round" fill="none" />
+          </g>
+        `;
+      }
+      return `
+        <g class="rosary-node rosary-node--${n.kind}" data-node-id="${n.id}" role="button" tabindex="0" aria-label="${n.aria}">
+          <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="11.5" class="rosary-hit" />
+          <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.r}" class="rosary-bead-body" />
+        </g>
+      `;
+    })
+    .join('');
+
+  const labelsMarkup = decadeLabels
+    .map(
+      (l) =>
+        `<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" class="rosary-dec-label" text-anchor="middle" dominant-baseline="central">${l.num}</text>`
+    )
+    .join('');
+
+  return `
+    <div class="rosary-svg-wrap" id="rosarySvgWrap">
+      <svg class="rosary-digital-svg" id="rosaryDigitalSvg" viewBox="0 0 380 474" role="img" aria-label="Rosario Católico Digital Interactivo de 59 cuentas">
+        <defs>
+          <linearGradient id="rosaryRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#0A84FF" />
+            <stop offset="100%" stop-color="#38BDF8" />
+          </linearGradient>
+          <radialGradient id="rosaryPearlLight" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#FFFFFF" />
+            <stop offset="65%" stop-color="#E6EDF7" />
+            <stop offset="100%" stop-color="#C9D5E6" />
+          </radialGradient>
+          <radialGradient id="rosaryPearlDark" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#475569" />
+            <stop offset="65%" stop-color="#273449" />
+            <stop offset="100%" stop-color="#172030" />
+          </radialGradient>
+          <radialGradient id="rosaryDoneGrad" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#7CC4FF" />
+            <stop offset="60%" stop-color="#258BFF" />
+            <stop offset="100%" stop-color="#0A66DA" />
+          </radialGradient>
+          <radialGradient id="rosaryActiveGrad" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#93D5FF" />
+            <stop offset="55%" stop-color="#0A84FF" />
+            <stop offset="100%" stop-color="#0055C4" />
+          </radialGradient>
+          <filter id="rosaryGlow" x="-60%" y="-60%" width="220%" height="220%">
+            <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#0A84FF" flood-opacity="0.65" />
+          </filter>
+        </defs>
+
+        <!-- Delicate chain loop & vertical introductory pendant stem -->
+        <ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" class="rosary-chain-path" stroke-width="2" />
+        <line x1="${cx}" y1="319" x2="${cx}" y2="424" class="rosary-chain-path" stroke-width="2" />
+
+        <!-- Decade numerals 1° to 5° -->
+        <g class="rosary-dec-labels" aria-hidden="true">${labelsMarkup}</g>
+
+        <!-- All 62 interactive nodes (Crucifix, 5 Tail Beads, 55 Loop Beads, Centerpiece Medal) -->
+        <g id="rosaryNodesGroup">${nodesMarkup}</g>
+
+        <!-- Reusable 60fps Sapphire Circular Loading Progress Outline around active bead -->
+        <g id="rosaryActiveRingGroup" class="rosary-active-ring-group" pointer-events="none">
+          <circle id="rosaryRingTrack" cx="${cx}" cy="440" r="25" fill="none" class="rosary-ring-track" stroke-width="3.2" />
+          <circle id="rosaryRingProg" cx="${cx}" cy="440" r="25" fill="none" stroke="url(#rosaryRingGrad)" class="rosary-ring-prog" stroke-width="3.4" stroke-linecap="round" filter="url(#rosaryGlow)" />
+        </g>
+      </svg>
+      <div class="rosary-floating-tip" id="rosaryFloatTip" aria-live="polite">Credo · 0:00</div>
+    </div>
+  `;
+}
+
 export async function mount({ root, app, signal }) {
   const d = app.dict();
   let activeTab = 'rosary';
@@ -57,6 +336,16 @@ export async function mount({ root, app, signal }) {
   let rosaryTracks = [];
   let intentions = [];
   let audioUnsub = null;
+  let selectedMysteryKey = null;
+  let timelineCache = new Map();
+  let activeTimeline = null;
+  let previewStepIdx = 0;
+  let lastRenderedStepIdx = -1;
+  let lastSpeakingPhase = '';
+  let activeWordRanges = [];
+  let lastScrolledLineKey = -1;
+  let userManualScrollUntil = 0;
+  let rafId = null;
 
   root.innerHTML = `
     <div class="explore-sticky-top">
@@ -70,26 +359,44 @@ export async function mount({ root, app, signal }) {
       </div>
     </div>
 
-    <div id="prayerTabRosary" class="prayer-tab-pane">
-      <div class="rosary-top-pair">
-        <div class="skeleton" style="height:98px;border-radius:24px"></div>
-        <div class="skeleton" style="height:98px;border-radius:24px"></div>
-      </div>
-    </div>
+    <div class="prayer-desktop-grid">
+      <div class="prayer-main-col">
+        <div id="prayerTabRosary" class="prayer-tab-pane">
+          <div class="rosary-top-pair">
+            <div class="skeleton" style="height:98px;border-radius:24px"></div>
+            <div class="skeleton" style="height:98px;border-radius:24px"></div>
+          </div>
+        </div>
 
-    <div id="prayerTabPrayers" class="prayer-tab-pane" hidden>
-      <div class="liturgy-card"><div class="skeleton" style="height:220px"></div></div>
-    </div>
-
-    <div id="prayerTabWall" class="prayer-tab-pane" hidden>
-      <div class="chip-row" id="prayerFilterChips" role="tablist">
-        <button type="button" class="chip is-active" data-pf="recent">${app.esc(d.prayer.filters.recent)}</button>
-        <button type="button" class="chip" data-pf="urgent">${app.esc(d.prayer.filters.urgent)}</button>
-        <button type="button" class="chip" data-pf="mine">${app.esc(d.prayer.filters.mine)}</button>
+        <div id="prayerTabPrayers" class="prayer-tab-pane" hidden>
+          <div class="liturgy-card"><div class="skeleton" style="height:220px"></div></div>
+        </div>
       </div>
-      <section class="prayer-list" id="prayerList">
-        <div class="card"><div class="skeleton" style="height:110px"></div></div>
-      </section>
+
+      <div class="prayer-right-stack">
+        <div id="rosaryGuideMountDesk" class="rosary-guide-mount-desk"></div>
+
+        <div id="prayerTabWall" class="prayer-tab-pane prayer-wall-col" hidden>
+          <div class="prayer-wall-desk-head">
+            <div>
+              <h2 class="t-title-2" style="margin:0;font-size:1.2rem">Intenciones</h2>
+              <p class="t-caption" style="margin:2px 0 0">Comunidad unida en oración</p>
+            </div>
+            <button type="button" class="btn btn-gold btn-sm prayer-desk-ask-btn" id="openPrayerDeskBtn">
+              ${PRAYER_PLUS_SVG}
+              <span>${app.esc(d.prayer.askPrayer)}</span>
+            </button>
+          </div>
+          <div class="chip-row" id="prayerFilterChips" role="tablist">
+            <button type="button" class="chip is-active" data-pf="recent">${app.esc(d.prayer.filters.recent)}</button>
+            <button type="button" class="chip" data-pf="urgent">${app.esc(d.prayer.filters.urgent)}</button>
+            <button type="button" class="chip" data-pf="mine">${app.esc(d.prayer.filters.mine)}</button>
+          </div>
+          <section class="prayer-list" id="prayerList">
+            <div class="card"><div class="skeleton" style="height:110px"></div></div>
+          </section>
+        </div>
+      </div>
     </div>
 
     <div class="prayer-fab-anchor" id="prayerFabWrap" hidden>
@@ -100,7 +407,7 @@ export async function mount({ root, app, signal }) {
         <div class="lg__glow" aria-hidden="true"></div>
         <div class="lg__content">
           <button type="button" class="fab-btn" id="openPrayerModalBtn">
-            <span>🕯️</span>
+            ${PRAYER_PLUS_SVG}
             <span>${app.esc(d.prayer.askPrayer)}</span>
           </button>
         </div>
@@ -114,8 +421,32 @@ export async function mount({ root, app, signal }) {
   const rosaryHost = root.querySelector('#prayerTabRosary');
   const prayersHost = root.querySelector('#prayerTabPrayers');
   const wallHost = root.querySelector('#prayerTabWall');
+  const guideMountDesk = root.querySelector('#rosaryGuideMountDesk');
   const prayerList = root.querySelector('#prayerList');
   const fabWrap = root.querySelector('#prayerFabWrap');
+
+  function placeGuideCard() {
+    const card = root.querySelector('#rosaryGuideMountMob #rosaryGuideCard') || root.querySelector('#rosaryGuideCard');
+    const mobMount = root.querySelector('#rosaryGuideMountMob');
+    if (!card) return;
+    const isDesktopTwoCol = window.innerWidth >= 1080;
+    if (isDesktopTwoCol && guideMountDesk) {
+      guideMountDesk.hidden = activeTab !== 'rosary';
+      if (card.parentElement !== guideMountDesk) guideMountDesk.replaceChildren(card);
+    } else if (mobMount) {
+      if (guideMountDesk) guideMountDesk.hidden = true;
+      if (card.parentElement !== mobMount) mobMount.replaceChildren(card);
+    }
+  }
+
+  const syncWallVisibility = () => {
+    const isDesktopTwoCol = window.innerWidth >= 1080;
+    wallHost.hidden = !isDesktopTwoCol && activeTab !== 'wall';
+    fabWrap.hidden = isDesktopTwoCol || activeTab !== 'wall';
+    placeGuideCard();
+  };
+  syncWallVisibility();
+  window.addEventListener('resize', syncWallVisibility, { signal });
 
   function makeSlotChannel(slotKey, label, subLabel) {
     const idMap = { today: 9010, joyful: 9011, sorrowful: 9012, glorious: 9013, luminous: 9014, music: 9002 };
@@ -134,14 +465,315 @@ export async function mount({ root, app, signal }) {
     };
   }
 
+  function getSelectedMysteryMeta() {
+    const allM = rosaryStatus?.all_mysteries || {};
+    const fallbackKey = rosaryStatus?.mystery?.key || 'joyful';
+    const key = selectedMysteryKey && allM[selectedMysteryKey] ? selectedMysteryKey : fallbackKey;
+    return { key, meta: allM[key] || rosaryStatus?.mystery || { key, name: 'Misterios de Hoy', daysLabel: '', list: [] } };
+  }
+
+  function ensureTimelineFor(mKey) {
+    const allM = rosaryStatus?.all_mysteries || {};
+    const meta = allM[mKey] || rosaryStatus?.mystery || { key: mKey, name: 'Santo Rosario', list: [] };
+    if (timelineCache.has(mKey)) {
+      activeTimeline = timelineCache.get(mKey);
+      return;
+    }
+    // Instant local fallback while real millisecond server timeline loads
+    activeTimeline = buildFallbackTimeline(mKey, meta);
+    fetch(`/api/v1/rosary/timeline/${encodeURIComponent(mKey)}`, { signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (signal.aborted || !data || !Array.isArray(data.steps) || data.steps.length === 0) return;
+        timelineCache.set(mKey, data);
+        if (getSelectedMysteryMeta().key === mKey) {
+          activeTimeline = data;
+          lastRenderedStepIdx = -1;
+          updateLiveRosaryVisuals(true);
+        }
+      })
+      .catch(() => {});
+  }
+
+  function isSelectedMysteryLoadedInAudio() {
+    const st = audioEngine.getState();
+    const { key } = getSelectedMysteryMeta();
+    const slug = st.channel?.slug || '';
+    const todayKey = rosaryStatus?.mystery?.key || 'joyful';
+    return (
+      slug === `rosario-${key}` ||
+      (slug === 'rosario-today' && key === todayKey) ||
+      (st.channel?.offline_rosary_key && st.channel.offline_rosary_key === key)
+    );
+  }
+
+  function startOrSeekMystery(key, startSec = 0) {
+    const allM = rosaryStatus?.all_mysteries || {};
+    const m = allM[key] || rosaryStatus?.mystery || { name: 'Misterios de Hoy', daysLabel: '' };
+    const ch = makeSlotChannel(
+      key,
+      `Santo Rosario · ${m.name || 'Santo Rosario'}`,
+      `${m.daysLabel || 'Rosario guiado'} · Voz Humana y Música de Paz`
+    );
+    audioEngine.playRosaryAt(ch, startSec);
+  }
+
+  function findStepIndexForTime(tl, sec) {
+    if (!tl?.steps?.length) return 0;
+    const t = Math.max(0, Number(sec) || 0);
+    for (let i = 0; i < tl.steps.length; i += 1) {
+      if (t < tl.steps[i].endSec) return i;
+    }
+    return tl.steps.length - 1;
+  }
+
+  function findStepIndexForNodeId(tl, nodeId) {
+    if (!tl?.steps?.length) return 0;
+    const idx = tl.steps.findIndex((s) => Number(s.nodeId) === Number(nodeId));
+    return idx >= 0 ? idx : 0;
+  }
+
+  function updateLiveRosaryVisuals(forceStepUpdate = false) {
+    const svg = root.querySelector('#rosaryDigitalSvg');
+    if (!svg || !activeTimeline?.steps?.length) return;
+
+    const tl = activeTimeline;
+    const audioSt = audioEngine.getState();
+    const loadedHere = isSelectedMysteryLoadedInAudio();
+    const pb = audioEngine.getPlaybackTime();
+
+    let stepIdx = Math.max(0, Math.min(previewStepIdx, tl.steps.length - 1));
+    let elapsedInStep = 0;
+    let stepDuration = Math.max(1, (tl.steps[stepIdx]?.endSec || 18) - (tl.steps[stepIdx]?.startSec || 0));
+    let progress = 0.25; // clean welcoming indicator when paused at start
+    let speakingPhase = 'idle';
+
+    if (loadedHere && pb.offlineNodeId != null) {
+      stepIdx = findStepIndexForNodeId(tl, pb.offlineNodeId);
+      previewStepIdx = stepIdx;
+      stepDuration = Math.max(1, pb.duration || 18);
+      elapsedInStep = Math.max(0, pb.currentTime || 0);
+      progress = Math.max(0, Math.min(1, elapsedInStep / stepDuration));
+      speakingPhase = audioSt.playing ? 'leader' : 'idle';
+    } else if (loadedHere && (audioSt.playing || pb.currentTime > 0.15)) {
+      stepIdx = findStepIndexForTime(tl, pb.currentTime);
+      previewStepIdx = stepIdx;
+      const stp = tl.steps[stepIdx];
+      stepDuration = Math.max(0.5, stp.endSec - stp.startSec);
+      elapsedInStep = Math.max(0, Math.min(stepDuration, pb.currentTime - stp.startSec));
+      progress = Math.max(0, Math.min(1, elapsedInStep / stepDuration));
+      if (audioSt.playing) {
+        speakingPhase = pb.currentTime < (stp.leaderEndSec || stp.endSec) ? 'leader' : 'response';
+      }
+    }
+
+    const step = tl.steps[stepIdx];
+    const geoNode = ROSARY_GEO.byId.get(Number(step.nodeId)) || ROSARY_GEO.nodes[0];
+
+    // 1. Update 60fps Sapphire Circular Loading Outline around active bead
+    const ringTrack = svg.querySelector('#rosaryRingTrack');
+    const ringProg = svg.querySelector('#rosaryRingProg');
+    if (ringTrack && ringProg && geoNode) {
+      const ringR = geoNode.ringR || 11;
+      const circum = 2 * Math.PI * ringR;
+      const nx = geoNode.x.toFixed(1);
+      const ny = geoNode.y.toFixed(1);
+      if (forceStepUpdate || stepIdx !== lastRenderedStepIdx) {
+        ringTrack.setAttribute('cx', nx);
+        ringTrack.setAttribute('cy', ny);
+        ringTrack.setAttribute('r', String(ringR));
+        ringProg.setAttribute('cx', nx);
+        ringProg.setAttribute('cy', ny);
+        ringProg.setAttribute('r', String(ringR));
+        ringProg.setAttribute('transform', `rotate(-90 ${nx} ${ny})`);
+        ringProg.setAttribute('stroke-dasharray', circum.toFixed(2));
+      }
+      const dashOffset = circum * (1 - progress);
+      ringProg.setAttribute('stroke-dashoffset', dashOffset.toFixed(2));
+    }
+
+    // 2. Update floating bead pill position & live elapsed clock
+    const floatTip = root.querySelector('#rosaryFloatTip');
+    if (floatTip && geoNode) {
+      const timeLabel = loadedHere && (audioSt.playing || pb.currentTime > 0.15) ? ` · ${fmtClock(elapsedInStep)}` : '';
+      floatTip.textContent = `${step.shortLabel || step.label}${timeLabel}`;
+      const xPct = (geoNode.x / 380) * 100;
+      const yPct = (geoNode.y / 474) * 100;
+      floatTip.style.left = `${Math.max(18, Math.min(82, xPct)).toFixed(1)}%`;
+      floatTip.style.top = `${Math.max(6, yPct - 7.5).toFixed(1)}%`;
+    }
+
+    // 3. Update live progress bar & timer inside Guía de Oración en Vivo
+    const barFill = root.querySelector('#rosaryGuideBarFill');
+    const timerEl = root.querySelector('#rosaryGuideTimer');
+    if (barFill) barFill.style.width = `${(progress * 100).toFixed(1)}%`;
+    if (timerEl) timerEl.textContent = `${fmtClock(elapsedInStep)} / ${fmtClock(stepDuration)}`;
+
+    // 4. Rewrite bead done/current classes & render Spotify word-by-word lyrics when active step changes
+    const stepChanged = forceStepUpdate || stepIdx !== lastRenderedStepIdx;
+    if (stepChanged) {
+      lastRenderedStepIdx = stepIdx;
+      lastScrolledLineKey = -1;
+      userManualScrollUntil = 0;
+      const completedNodeIds = new Set();
+      for (let i = 0; i < stepIdx; i += 1) {
+        completedNodeIds.add(Number(tl.steps[i].nodeId));
+      }
+      const activeNodeId = Number(step.nodeId);
+      svg.querySelectorAll('.rosary-node').forEach((g) => {
+        const nid = Number(g.dataset.nodeId);
+        g.classList.toggle('is-current', nid === activeNodeId);
+        g.classList.toggle('is-done', nid !== activeNodeId && completedNodeIds.has(nid));
+      });
+
+      const badgeTop = root.querySelector('#rosaryStudioTopBadge');
+      if (badgeTop) {
+        const { meta } = getSelectedMysteryMeta();
+        let shortBadge = step.mysteryTitle || step.subtitle || meta.daysLabel || 'Santo Rosario';
+        if (shortBadge.length > 56) shortBadge = `${shortBadge.slice(0, 54).trimEnd()}…`;
+        badgeTop.textContent = step.mysteryTitle ? shortBadge : `${meta.name || 'Santo Rosario'} · ${shortBadge}`;
+      }
+
+      const stepBadge = root.querySelector('#rosaryGuideStepBadge');
+      const stepLabel = root.querySelector('#rosaryGuideStepLabel');
+      const leadBlock = root.querySelector('#rosaryGuideLeaderBlock');
+      const respBlock = root.querySelector('#rosaryGuideResponseBlock');
+      const leadEl = root.querySelector('#rosaryGuideLeader');
+      const respEl = root.querySelector('#rosaryGuideResponse');
+      if (stepBadge) stepBadge.textContent = `Paso ${stepIdx + 1} de ${tl.steps.length} · ${step.label}`;
+      if (stepLabel) stepLabel.textContent = step.label;
+
+      const leadWords =
+        Array.isArray(step.leaderWords) && step.leaderWords.length > 0
+          ? step.leaderWords
+          : buildFallbackWords(step.leaderText, step.startSec, step.leaderEndSec || step.endSec);
+      const respWords =
+        Array.isArray(step.responseWords) && step.responseWords.length > 0
+          ? step.responseWords
+          : step.responseText
+          ? buildFallbackWords(step.responseText, step.leaderEndSec || step.startSec, step.endSec)
+          : [];
+
+      if (leadEl) {
+        leadEl.innerHTML = renderLyricsWordsHtml(leadWords, app.esc);
+        if (leadBlock) leadBlock.hidden = leadWords.length === 0;
+      }
+      if (respEl) {
+        respEl.innerHTML = renderLyricsWordsHtml(respWords, app.esc);
+        if (respBlock) respBlock.hidden = respWords.length === 0;
+      }
+
+      const guideBox = root.querySelector('#rosaryGuideText');
+      if (guideBox) guideBox.scrollTop = 0;
+
+      activeWordRanges = Array.from(root.querySelectorAll('#rosaryGuideCard .rl-word')).map((el) => ({
+        el,
+        s: Number(el.dataset.s) || 0,
+        e: Number(el.dataset.e) || 0,
+      }));
+    }
+
+    // 5. Spotify / Apple Music 60fps word-by-word progressive sweep
+    const guideBox = root.querySelector('#rosaryGuideText');
+    const isLiveLyrics = loadedHere && (audioSt.playing || pb.currentTime > 0.15);
+    if (guideBox) guideBox.classList.toggle('is-preview', !isLiveLyrics);
+
+    if (speakingPhase !== lastSpeakingPhase || stepChanged) {
+      lastSpeakingPhase = speakingPhase;
+      const leadTag = root.querySelector('#rosaryLeaderRole');
+      const respTag = root.querySelector('#rosaryResponseRole');
+      if (leadTag) leadTag.classList.toggle('is-speaking', speakingPhase === 'leader');
+      if (respTag) respTag.classList.toggle('is-speaking', speakingPhase === 'response');
+    }
+
+    if (activeWordRanges.length > 0) {
+      let nowT = -1;
+      if (loadedHere && pb.offlineNodeId != null) {
+        nowT = step.startSec + progress * Math.max(0.5, step.endSec - step.startSec);
+      } else if (isLiveLyrics) {
+        nowT = pb.currentTime;
+      }
+
+      let curNowIdx = -1;
+      let lastSungIdx = -1;
+      for (let i = 0; i < activeWordRanges.length; i += 1) {
+        const w = activeWordRanges[i];
+        if (!isLiveLyrics) {
+          w.el.classList.remove('is-sung', 'is-now');
+          w.el.style.removeProperty('--wp');
+        } else if (nowT >= w.e) {
+          lastSungIdx = i;
+          if (!w.el.classList.contains('is-sung')) w.el.classList.add('is-sung');
+          if (w.el.classList.contains('is-now')) w.el.classList.remove('is-now');
+          w.el.style.setProperty('--wp', '100%');
+        } else if (nowT >= w.s) {
+          curNowIdx = i;
+          if (w.el.classList.contains('is-sung')) w.el.classList.remove('is-sung');
+          if (!w.el.classList.contains('is-now')) w.el.classList.add('is-now');
+          const pct = Math.max(0, Math.min(100, Math.round(((nowT - w.s) / Math.max(0.05, w.e - w.s)) * 100)));
+          w.el.style.setProperty('--wp', `${pct}%`);
+        } else {
+          if (w.el.classList.contains('is-sung')) w.el.classList.remove('is-sung');
+          if (w.el.classList.contains('is-now')) w.el.classList.remove('is-now');
+          w.el.style.setProperty('--wp', '0%');
+        }
+      }
+
+      // True Spotify-style line auto-scroll using getBoundingClientRect (immune to offsetParent bugs)
+      const trackIdx = curNowIdx >= 0 ? curNowIdx : lastSungIdx;
+      if (
+        isLiveLyrics &&
+        trackIdx >= 0 &&
+        Date.now() > userManualScrollUntil &&
+        guideBox &&
+        guideBox.scrollHeight > guideBox.clientHeight + 8
+      ) {
+        const activeEl = activeWordRanges[trackIdx].el;
+        const elRect = activeEl.getBoundingClientRect();
+        const boxRect = guideBox.getBoundingClientRect();
+        if (boxRect.height > 20) {
+          const relTop = elRect.top - boxRect.top + guideBox.scrollTop;
+          const lineKey = Math.round(relTop / 12);
+          if (lineKey !== lastScrolledLineKey) {
+            lastScrolledLineKey = lineKey;
+            const targetScroll = Math.max(0, relTop - guideBox.clientHeight * 0.34);
+            guideBox.scrollTo({ top: targetScroll, behavior: 'smooth' });
+          }
+        }
+      }
+    }
+  }
+
+  function startSyncLoop() {
+    if (rafId !== null) return;
+    const tick = () => {
+      if (signal.aborted) {
+        rafId = null;
+        return;
+      }
+      if (activeTab === 'rosary') {
+        updateLiveRosaryVisuals(false);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
   function renderRosary() {
     if (!rosaryStatus) return;
     const audioSt = audioEngine.getState();
     const curSlug = audioSt.channel?.slug || '';
-    const mystery = rosaryStatus.mystery || {};
-    const todayKey = mystery.key || 'joyful';
-    const isPlayingTodayNow =
-      audioSt.playing && (curSlug === 'rosario-today' || curSlug === `rosario-${todayKey}`);
+    const todayKey = rosaryStatus.mystery?.key || 'joyful';
+
+    // Sync selectedMysteryKey with currently playing rosary channel if any
+    if (!selectedMysteryKey) {
+      const mMatch = curSlug.match(/^rosario-(joyful|luminous|sorrowful|glorious)$/);
+      selectedMysteryKey = mMatch ? mMatch[1] : todayKey;
+    }
+    const { key: curKey, meta: mystery } = getSelectedMysteryMeta();
+    ensureTimelineFor(curKey);
+
+    const isPlayingSelectedNow = audioSt.playing && isSelectedMysteryLoadedInAudio();
     const isPlayingBgMusic =
       audioSt.playing && (curSlug === 'rosario-music' || curSlug === 'credo-musica-oracion');
 
@@ -154,80 +786,81 @@ export async function mount({ root, app, signal }) {
       { day: 'Jueves', mystery: 'Misterios Luminosos' },
     ];
 
-    const playOrExpand = (channel, isSameActive) => {
-      if (isSameActive) {
-        audioEngine.togglePlay();
-      } else {
-        app.playLive(channel, { expandPlayer: true });
-      }
+    const hPlayIcon = (playing, size = 20) =>
+      playing
+        ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.6"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.6"/></svg>`
+        : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>`;
+
+    const shortPillNames = {
+      joyful: 'Gozosos',
+      luminous: 'Luminosos',
+      sorrowful: 'Dolorosos',
+      glorious: 'Gloriosos',
     };
 
-    const hPlayIcon = (playing) =>
-      playing
-        ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.6"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.6"/></svg>'
-        : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>';
-
     rosaryHost.innerHTML = `
-      <div class="rosary-top-pair">
-        <button type="button" class="prog-hcard stagger-in${isPlayingTodayNow ? ' is-playing' : ''}" id="playTodayRosaryNowBtn" style="--stagger-i:0">
-          <img class="prog-hcard-bg" src="${ART_BY_KEY[todayKey] || ART_BY_KEY.rosary}" alt="" aria-hidden="true" />
-          <div class="prog-hcard-scrim" aria-hidden="true"></div>
-          <div class="prog-hcard-meta">
-            <div class="prog-hcard-top">
-              <span class="prog-hcard-pill is-today">Hoy · ${app.esc(mystery.daysLabel || rosaryStatus.liturgical_season || 'Rosario')}</span>
+      <section class="rosary-studio-hero rosary-digital-stage">
+        <div class="rosary-studio-top">
+          <span class="rosary-studio-badge" id="rosaryStudioTopBadge">${app.esc(mystery.name || 'Santo Rosario')} · ${app.esc(mystery.daysLabel || 'Hoy')}</span>
+        </div>
+
+        ${renderDigitalRosarySvg()}
+
+        <div class="rosary-mystery-pills" role="tablist" aria-label="Elegir Misterios del Rosario">
+          ${MYSTERY_DAYS_ORDER.map((item) => {
+            const active = item.key === curKey;
+            const isToday = item.key === todayKey;
+            return `
+              <button type="button" class="rosary-mystery-pill${active ? ' is-active' : ''}" data-select-mystery="${app.esc(item.key)}" role="tab" aria-selected="${active}">
+                <span>${app.esc(shortPillNames[item.key] || item.title)}</span>
+                ${isToday ? '<span class="rosary-today-dot" title="Misterio de hoy"></span>' : ''}
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <p class="rosary-learn-hint">Toca cualquier cuenta para aprender o saltar a esa oración</p>
+
+        <div id="rosaryGuideMountMob" class="rosary-guide-mount-mob">
+          <section class="rosary-guide-card" id="rosaryGuideCard" aria-label="Guía de Oración en Vivo">
+            <div class="rosary-guide-head">
+              <strong>Guía de Oración en Vivo</strong>
+              <span class="rosary-guide-step-badge" id="rosaryGuideStepBadge">Paso 1 de 62</span>
             </div>
-            <strong class="prog-hcard-title">Santo Rosario · ${app.esc(mystery.name || 'Misterios de Hoy')}</strong>
-            <span class="prog-hcard-sub">${isPlayingTodayNow ? 'Reproduciendo ahora · Toca para pausar' : 'Voz humana y música contemplativa'}</span>
-          </div>
-          <span class="prog-hcard-play" aria-hidden="true">${hPlayIcon(isPlayingTodayNow)}</span>
-        </button>
-
-        <button type="button" class="prog-hcard stagger-in${isPlayingBgMusic ? ' is-playing' : ''}" id="playBgMusicBtn" style="--stagger-i:1">
-          <img class="prog-hcard-bg" src="${ART_BY_KEY.music}" alt="" aria-hidden="true" />
-          <div class="prog-hcard-scrim" aria-hidden="true"></div>
-          <div class="prog-hcard-meta">
-            <div class="prog-hcard-top">
-              <span class="prog-hcard-pill">Instrumental</span>
+            <div class="rosary-guide-subrow">
+              <span class="rosary-guide-label" id="rosaryGuideStepLabel">Crucifijo · Señal de la Cruz y Credo</span>
+              <span class="rosary-guide-timer" id="rosaryGuideTimer">0:00 / 0:48</span>
             </div>
-            <strong class="prog-hcard-title">Música de Oración</strong>
-            <span class="prog-hcard-sub">${isPlayingBgMusic ? 'Reproduciendo ahora · Piano sacro' : 'Melodías serenas para meditar'}</span>
-          </div>
-          <span class="prog-hcard-play" aria-hidden="true">${hPlayIcon(isPlayingBgMusic)}</span>
-        </button>
-      </div>
-
-      <h3 class="rosary-section-heading">Elegir Misterios del Rosario</h3>
-
-      <div class="rosary-mysteries-grid" style="margin-bottom:var(--s-4)">
-        ${MYSTERY_DAYS_ORDER.map((item, idx) => {
-          const isToday = todayKey === item.key;
-          const isSlotPlaying = audioSt.playing && curSlug === `rosario-${item.key}`;
-          const art = ART_BY_KEY[item.key] || ART_BY_KEY.rosary;
-          return `
-            <button
-              type="button"
-              class="prog-hcard prog-hcard--compact stagger-in${isSlotPlaying ? ' is-playing' : ''}"
-              data-play-mystery="${app.esc(item.key)}"
-              data-mystery-title="${app.esc(item.title)}"
-              data-mystery-days="${app.esc(item.badge)}"
-              style="--stagger-i:${idx + 2}"
-            >
-              <img class="prog-hcard-bg" src="${art}" alt="" aria-hidden="true" />
-              <div class="prog-hcard-scrim" aria-hidden="true"></div>
-              <div class="prog-hcard-meta">
-                <div class="prog-hcard-top">
-                  <span class="prog-hcard-pill${isToday ? ' is-today' : ''}">${isToday ? 'HOY' : app.esc(item.badge)}</span>
-                </div>
-                <strong class="prog-hcard-title">${app.esc(item.title)}</strong>
-                <span class="prog-hcard-sub">${isToday ? app.esc(item.badge) : 'Rezar ahora'}</span>
+            <div class="rosary-guide-bar" aria-hidden="true">
+              <div class="rosary-guide-bar-fill" id="rosaryGuideBarFill" style="width:25%"></div>
+            </div>
+            <div class="rosary-guide-text is-preview" id="rosaryGuideText">
+              <div class="rl-block" id="rosaryGuideLeaderBlock">
+                <span class="rl-role-tag" id="rosaryLeaderRole">Guía</span>
+                <p class="rosary-guide-para rosary-guide-para--leader" id="rosaryGuideLeader"></p>
               </div>
-              <span class="prog-hcard-play" aria-hidden="true">${hPlayIcon(isSlotPlaying)}</span>
-            </button>
-          `;
-        }).join('')}
-      </div>
+              <div class="rl-block" id="rosaryGuideResponseBlock">
+                <span class="rl-role-tag" id="rosaryResponseRole">Respuesta</span>
+                <p class="rosary-guide-para rosary-guide-para--response" id="rosaryGuideResponse"></p>
+              </div>
+            </div>
+            <div class="rosary-transport-bar">
+              <div class="rosary-transport-main">
+                <button type="button" class="rosary-tr-btn" id="rosaryPrevBeadBtn" aria-label="Cuenta anterior">${PRAYER_PREV_SVG}</button>
+                <button type="button" class="rosary-tr-play${isPlayingSelectedNow ? ' is-playing' : ''}" id="rosaryMainPlayBtn" aria-label="${isPlayingSelectedNow ? 'Pausar Rosario' : 'Rezar Rosario ahora'}">
+                  ${hPlayIcon(isPlayingSelectedNow, 22)}
+                </button>
+                <button type="button" class="rosary-tr-btn" id="rosaryNextBeadBtn" aria-label="Siguiente cuenta">${PRAYER_NEXT_SVG}</button>
+              </div>
+              <button type="button" class="rosary-music-pill${isPlayingBgMusic ? ' is-playing' : ''}" id="playBgMusicBtn">
+                ${PRAYER_MUSIC_SVG}
+                <span>${isPlayingBgMusic ? 'Pausar música' : 'Música sacra'}</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </section>
 
-      <section class="mystery-cal stagger-in" style="--stagger-i:6;margin-bottom:var(--s-4)">
+      <section class="mystery-cal stagger-in" style="--stagger-i:2;margin-bottom:var(--s-4)">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <strong class="t-headline" style="margin:0">Calendario semanal y horarios sugeridos</strong>
           <span class="t-caption" style="color:var(--gold-text);font-weight:700">${app.esc(schedule.join(' · '))}</span>
@@ -235,7 +868,7 @@ export async function mount({ root, app, signal }) {
         <div class="mystery-cal-rows">
           ${calendar.map((row) => {
             const label = row.mysteryName ? `Misterios ${row.mysteryName}` : (row.mystery || '');
-            const isTodayRow = Boolean(row.is_today) || String(label).toLowerCase() === String(mystery.name || '').toLowerCase();
+            const isTodayRow = Boolean(row.is_today) || String(label).toLowerCase() === String(rosaryStatus.mystery?.name || '').toLowerCase();
             return `
               <div class="mystery-cal-row${isTodayRow ? ' is-today' : ''}">
                 <span>${app.esc(row.day)}</span>
@@ -248,7 +881,7 @@ export async function mount({ root, app, signal }) {
 
       <div class="card" style="margin-bottom:var(--s-4)">
         <div class="section-bar" style="margin-top:0">
-          <h3 class="t-title-3">Los 5 Misterios de Hoy (${app.esc(mystery.name || '')})</h3>
+          <h3 class="t-title-3">Los 5 Misterios (${app.esc(mystery.name || '')})</h3>
         </div>
         <div style="display:flex;flex-direction:column;gap:10px">
           ${(mystery.list || []).map((line, i) => `
@@ -257,7 +890,7 @@ export async function mount({ root, app, signal }) {
                 <span class="rosary-mystery-num">${i + 1}</span>
                 <span style="font-size:0.9rem;line-height:1.45">${app.esc(line)}</span>
               </div>
-              <button type="button" class="btn btn-sm btn-soft" data-speak-mystery="${i}" aria-label="Escuchar misterio ${i + 1}">🔊</button>
+              <button type="button" class="btn btn-sm btn-soft" data-jump-decade="${i + 1}" aria-label="Ir al misterio ${i + 1}">${PRAYER_AUDIO_SVG}</button>
             </div>
           `).join('')}
         </div>
@@ -316,57 +949,125 @@ export async function mount({ root, app, signal }) {
       ` : ''}
     `;
 
-    rosaryHost.querySelector('#playTodayRosaryNowBtn')?.addEventListener('click', () => {
-      playOrExpand(
-        makeSlotChannel(
-          todayKey,
-          `Santo Rosario · ${mystery.name || 'Misterios de Hoy'}`,
-          `${mystery.daysLabel || 'Hoy'} · Voz Humana y Música de Paz`
-        ),
-        isPlayingTodayNow
-      );
+    // Position the Guide Card cleanly (right column on PC >= 1080px, directly beneath SVG on Mobile)
+    placeGuideCard();
+    lastRenderedStepIdx = -1;
+    updateLiveRosaryVisuals(true);
+    startSyncLoop();
+
+    // Interactive bead click & keyboard activation (jump directly to that prayer!)
+    const handleNodeActivate = (nodeId) => {
+      if (!activeTimeline?.steps?.length) return;
+      const idx = findStepIndexForNodeId(activeTimeline, nodeId);
+      const step = activeTimeline.steps[idx];
+      if (!step) return;
+      previewStepIdx = idx;
+      lastRenderedStepIdx = -1;
+      updateLiveRosaryVisuals(true);
+      startOrSeekMystery(curKey, step.startSec);
+    };
+
+    const svgEl = rosaryHost.querySelector('#rosaryDigitalSvg');
+    svgEl?.addEventListener('click', (e) => {
+      const nodeEl = e.target.closest('.rosary-node');
+      if (!nodeEl) return;
+      handleNodeActivate(Number(nodeEl.dataset.nodeId));
+    });
+    svgEl?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const nodeEl = e.target.closest('.rosary-node');
+      if (!nodeEl) return;
+      e.preventDefault();
+      handleNodeActivate(Number(nodeEl.dataset.nodeId));
     });
 
-    rosaryHost.querySelector('#playBgMusicBtn')?.addEventListener('click', () => {
-      playOrExpand(
-        makeSlotChannel(
-          'music',
-          'Música de Oración',
-          'Instrumental y Cantos Contemplativos · Credo'
-        ),
-        isPlayingBgMusic
-      );
-    });
-
-    rosaryHost.querySelectorAll('[data-play-mystery]').forEach((btn) => {
+    // Mystery selector pills
+    rosaryHost.querySelectorAll('[data-select-mystery]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const key = btn.dataset.playMystery;
-        const title = btn.dataset.mysteryTitle;
-        const days = btn.dataset.mysteryDays;
-        const cur = audioEngine.getState();
-        const activeThis = cur.playing && cur.channel?.slug === `rosario-${key}`;
-        playOrExpand(
-          makeSlotChannel(key, `Santo Rosario · ${title}`, `${days} · Voz Humana y Música de Paz`),
-          activeThis
-        );
+        const nextKey = btn.dataset.selectMystery;
+        if (!nextKey || nextKey === selectedMysteryKey) return;
+        const wasPlaying = audioEngine.getState().playing && isSelectedMysteryLoadedInAudio();
+        selectedMysteryKey = nextKey;
+        previewStepIdx = 0;
+        lastRenderedStepIdx = -1;
+        ensureTimelineFor(nextKey);
+        renderRosary();
+        if (wasPlaying) startOrSeekMystery(nextKey, 0);
       });
     });
 
-    rosaryHost.querySelectorAll('[data-speak-mystery]').forEach((btn) => {
+    // Tap any lyric word to jump directly to that exact spoken word (Spotify Lyrics UX)
+    const guideTextEl = root.querySelector('#rosaryGuideText');
+    guideTextEl?.addEventListener('click', (e) => {
+      const wordEl = e.target.closest('.rl-word');
+      if (!wordEl) return;
+      const targetSec = Number(wordEl.dataset.s);
+      if (!Number.isFinite(targetSec)) return;
+      userManualScrollUntil = 0;
+      lastScrolledLineKey = -1;
+      startOrSeekMystery(curKey, targetSec);
+    });
+    const pauseAutoScroll = () => {
+      userManualScrollUntil = Date.now() + 3500;
+    };
+    guideTextEl?.addEventListener('wheel', pauseAutoScroll, { passive: true });
+    guideTextEl?.addEventListener('touchstart', pauseAutoScroll, { passive: true });
+
+    // Transport controls inside Guía de Oración en Vivo
+    root.querySelector('#rosaryMainPlayBtn')?.addEventListener('click', () => {
+      if (isSelectedMysteryLoadedInAudio()) {
+        audioEngine.togglePlay();
+      } else {
+        const step = activeTimeline?.steps?.[previewStepIdx];
+        startOrSeekMystery(curKey, step?.startSec || 0);
+      }
+    });
+
+    root.querySelector('#rosaryPrevBeadBtn')?.addEventListener('click', () => {
+      if (!activeTimeline?.steps?.length) return;
+      const nextIdx = Math.max(0, previewStepIdx - 1);
+      const step = activeTimeline.steps[nextIdx];
+      previewStepIdx = nextIdx;
+      lastRenderedStepIdx = -1;
+      updateLiveRosaryVisuals(true);
+      if (isSelectedMysteryLoadedInAudio()) {
+        audioEngine.seekTo(step.startSec);
+      } else {
+        startOrSeekMystery(curKey, step.startSec);
+      }
+    });
+
+    root.querySelector('#rosaryNextBeadBtn')?.addEventListener('click', () => {
+      if (!activeTimeline?.steps?.length) return;
+      const nextIdx = Math.min(activeTimeline.steps.length - 1, previewStepIdx + 1);
+      const step = activeTimeline.steps[nextIdx];
+      previewStepIdx = nextIdx;
+      lastRenderedStepIdx = -1;
+      updateLiveRosaryVisuals(true);
+      if (isSelectedMysteryLoadedInAudio()) {
+        audioEngine.seekTo(step.startSec);
+      } else {
+        startOrSeekMystery(curKey, step.startSec);
+      }
+    });
+
+    root.querySelector('#playBgMusicBtn')?.addEventListener('click', () => {
+      if (isPlayingBgMusic) {
+        audioEngine.togglePlay();
+      } else {
+        app.playLive(
+          makeSlotChannel('music', 'Música de Oración', 'Instrumental y Cantos Contemplativos · Credo'),
+          { expandPlayer: false }
+        );
+      }
+    });
+
+    rosaryHost.querySelectorAll('[data-jump-decade]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.speakMystery);
-        const text = (mystery.list || [])[idx];
-        if (text) {
-          audioEngine.toggleGospelSpeech(
-            `${text}. Padre nuestro, que estás en el cielo, santificado sea tu Nombre; venga a nosotros tu Reino; hágase tu voluntad en la tierra como en el cielo. Danos hoy nuestro pan de cada día; perdona nuestras ofensas, como también nosotros perdonamos a los que nos ofenden; no nos dejes caer en la tentación, y líbranos del mal. Amén.`,
-            app.locale,
-            {
-              title: `Misterio ${idx + 1} · ${mystery.name || 'Santo Rosario'}`,
-              artist: 'Credo · Lectura del Santo Rosario',
-              cover_url: ART_BY_KEY[todayKey] || ART_BY_KEY.rosary,
-            }
-          );
-        }
+        const dec = Number(btn.dataset.jumpDecade);
+        const nodeId = 6 + (dec - 1) * 11;
+        handleNodeActivate(nodeId);
+        rosaryHost.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     });
 
@@ -439,7 +1140,7 @@ export async function mount({ root, app, signal }) {
           <div class="liturgy-toolbar">
             <span class="rank-tag" style="padding:5px 11px">✦ ${app.esc(liturgy.liturgical_season)}</span>
             <button type="button" class="btn btn-sm ${speaking ? 'btn-gold' : 'btn-soft'}" id="gospelSpeakBtn">
-              ${speaking ? '⏹ ' + app.esc(d.feed.stopAudio) : '🔊 ' + app.esc(d.feed.listenGospel)}
+              ${speaking ? PRAYER_STOP_SVG + '<span>' + app.esc(d.feed.stopAudio) + '</span>' : PRAYER_AUDIO_SVG + '<span>' + app.esc(d.feed.listenGospel) + '</span>'}
             </button>
           </div>
           <div>
@@ -475,7 +1176,7 @@ export async function mount({ root, app, signal }) {
               <span class="t-caption">▾</span>
             </summary>
             <p style="margin:12px 0 10px;font-size:0.94rem;line-height:1.62;white-space:pre-line">${app.esc(pr.body)}</p>
-            <button type="button" class="btn btn-sm btn-soft" data-speak-prayer="${idx}">🔊 Escuchar con Voz Humana</button>
+            <button type="button" class="btn btn-sm btn-soft" data-speak-prayer="${idx}">${PRAYER_AUDIO_SVG}<span>Escuchar con Voz de Estudio</span></button>
           </details>
         `).join('')}
       </div>
@@ -527,9 +1228,9 @@ export async function mount({ root, app, signal }) {
             </div>
             <p class="prayer-body">${app.esc(it.content)}</p>
             <div class="prayer-foot">
-              <span class="t-footnote" data-prayer-total="${it.id}">🕯️ ${d.prayer.prayersCount.replace('{n}', String(it.prayers_count))}</span>
+              <span class="t-footnote prayer-count-inline" data-prayer-total="${it.id}">${PRAYER_CROSS_SVG}<span>${d.prayer.prayersCount.replace('{n}', String(Number(it.prayers_count) || 0))}</span></span>
               <button type="button" class="pray-candle-btn${it.i_prayed ? ' is-lit' : ''}" data-pray-btn="${it.id}" aria-pressed="${it.i_prayed}">
-                <span>🕯️</span>
+                ${PRAYER_CROSS_SVG}
                 <span>${it.i_prayed ? app.esc(d.prayer.prayedBtn) : app.esc(d.prayer.prayBtn)}</span>
               </button>
             </div>
@@ -578,8 +1279,7 @@ export async function mount({ root, app, signal }) {
       });
       rosaryHost.hidden = activeTab !== 'rosary';
       prayersHost.hidden = activeTab !== 'prayers';
-      wallHost.hidden = activeTab !== 'wall';
-      fabWrap.hidden = activeTab !== 'wall';
+      syncWallVisibility();
       const visibleHost =
         activeTab === 'prayers' ? prayersHost : activeTab === 'wall' ? wallHost : rosaryHost;
       if (dir !== 0) {
@@ -622,13 +1322,17 @@ export async function mount({ root, app, signal }) {
         item.i_prayed = true;
       }
       btn.setAttribute('aria-pressed', 'true');
-      btn.innerHTML = `<span>🕯️</span><span>${app.esc(d.prayer.prayedBtn)}</span>`;
+      btn.innerHTML = `${PRAYER_CROSS_SVG}<span>${app.esc(d.prayer.prayedBtn)}</span>`;
       const tot = prayerList.querySelector(`[data-prayer-total="${id}"]`);
-      if (tot) tot.textContent = `🕯️ ${d.prayer.prayersCount.replace('{n}', String(res.prayers_count))}`;
+      if (tot) tot.innerHTML = `${PRAYER_CROSS_SVG}<span>${d.prayer.prayersCount.replace('{n}', String(res.prayers_count))}</span>`;
       if (res.incremented) app.toast(d.prayer.candleLit);
     } catch (err) {
       app.toast(err.message);
     }
+  });
+
+  root.querySelector('#openPrayerDeskBtn')?.addEventListener('click', () => {
+    root.querySelector('#openPrayerModalBtn')?.click();
   });
 
   root.querySelector('#openPrayerModalBtn').addEventListener('click', () => {
@@ -690,7 +1394,26 @@ export async function mount({ root, app, signal }) {
   });
 
   audioUnsub = audioEngine.subscribe(() => {
-    renderRosary();
+    const playBtn = root.querySelector('#rosaryMainPlayBtn');
+    const musicBtn = root.querySelector('#playBgMusicBtn');
+    if (playBtn && rosaryHost.querySelector('#rosaryDigitalSvg')) {
+      const st = audioEngine.getState();
+      const playingHere = st.playing && isSelectedMysteryLoadedInAudio();
+      const musicHere = st.playing && (st.channel?.slug === 'rosario-music' || st.channel?.slug === 'credo-musica-oracion');
+      playBtn.classList.toggle('is-playing', playingHere);
+      playBtn.setAttribute('aria-label', playingHere ? 'Pausar Rosario' : 'Rezar Rosario ahora');
+      playBtn.innerHTML = playingHere
+        ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.6"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.6"/></svg>'
+        : '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>';
+      if (musicBtn) {
+        musicBtn.classList.toggle('is-playing', musicHere);
+        const sp = musicBtn.querySelector('span');
+        if (sp) sp.textContent = musicHere ? 'Pausar música' : 'Música sacra';
+      }
+      updateLiveRosaryVisuals(false);
+    } else {
+      renderRosary();
+    }
     renderLiturgyAndPrayers();
   });
 
@@ -725,6 +1448,8 @@ export async function mount({ root, app, signal }) {
 
   return {
     cleanup() {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = null;
       if (audioUnsub) audioUnsub();
     },
   };

@@ -1,7 +1,7 @@
 // views/studio.js — Credo One Studio (/studio/overview, /campaigns, /team, /billing)
 // Clean Adaptive Light/Dark UI (Zero muddy shadows) · Pay-Per-Campaign Reach ($1 USD = 500 reach, $1–$2,500 USD)
 
-import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=100';
+import { mountWhopCheckoutElement } from '../whop-elements-helper.js?v=114';
 
 const REACH_PER_USD = 500;
 const MIN_CAMPAIGN_USD = 1;
@@ -165,7 +165,7 @@ export async function mount({ root, app, signal, params }) {
         <div class="studio-glass-panel" style="padding:36px 24px;text-align:center;max-width:560px;margin:28px auto;grid-column:1 / -1">
           <span class="co-badge-gold">Credo One Studio</span>
           <h1 style="margin:12px 0 6px;font-size:1.38rem;font-weight:800;color:var(--st-ink)">Inicia sesión para entrar a Studio</h1>
-          <p style="margin:0 0 20px;font-size:0.88rem;color:var(--st-muted)">Administra tus campañas pagadas por alcance (\$1 USD/día = 500 personas), métricas en tiempo real, equipo y facturación.</p>
+          <p style="margin:0 0 20px;font-size:0.88rem;color:var(--st-muted)">Administra tus campañas pagadas por alcance ($1 USD/día = 500 personas), métricas en tiempo real, equipo y facturación.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
             <button type="button" class="co-cta-btn co-cta-sapphire" style="width:auto;padding-inline:22px" id="studioLoginBtn">Iniciar sesión</button>
             <button type="button" class="co-cta-btn co-cta-glass" style="width:auto;padding-inline:20px" id="studioPlansBtn">Ver planes Credo One</button>
@@ -489,8 +489,9 @@ export async function mount({ root, app, signal, params }) {
         if (!res?.checkout_id) throw new Error('No se pudo inicializar la sesión de pago.');
         checkoutRes = res;
         whopMounted = true;
-        if (whopFallback && res.purchase_url) {
-          whopFallback.href = res.purchase_url;
+        const safePurchaseUrl = app.safeUrl(res.purchase_url, { allowHash: false, allowRelative: false });
+        if (whopFallback && safePurchaseUrl) {
+          whopFallback.href = safePurchaseUrl;
           whopFallback.hidden = false;
         }
         const isDarkTheme =
@@ -537,7 +538,8 @@ export async function mount({ root, app, signal, params }) {
         });
       } catch (err) {
         destroyCampWhop();
-        if (checkoutRes?.purchase_url) {
+        const safeFallbackUrl = app.safeUrl(checkoutRes?.purchase_url, { allowHash: false, allowRelative: false });
+        if (safeFallbackUrl) {
           setErr('');
           if (whopFallback) whopFallback.hidden = true;
           whopHost.innerHTML = `
@@ -546,7 +548,7 @@ export async function mount({ root, app, signal, params }) {
               <p style="margin:0;font-size:0.8rem;color:var(--st-muted);line-height:1.45;max-width:400px">
                 Tu navegador restringió el formulario integrado. Completa tu pago en la pasarela cifrada y volverás automáticamente a Studio.
               </p>
-              <a href="${app.esc(checkoutRes.purchase_url)}" target="_self" class="co-cta-btn co-cta-sapphire" style="width:auto;padding-inline:20px;text-decoration:none">
+              <a href="${app.esc(safeFallbackUrl)}" target="_self" class="co-cta-btn co-cta-sapphire" style="width:auto;padding-inline:20px;text-decoration:none">
                 <span>Continuar al pago seguro →</span>
               </a>
             </div>
@@ -692,8 +694,9 @@ export async function mount({ root, app, signal, params }) {
       redirectBtn.disabled = true;
       try {
         const res = cachedApproveUrl ? { approve_url: cachedApproveUrl, order_id: currentOrderId } : await createCampaignOrder();
-        if (res.approve_url) {
-          window.location.href = res.approve_url;
+        const safeApproveUrl = app.safeUrl(res.approve_url, { allowHash: false, allowRelative: false });
+        if (safeApproveUrl) {
+          window.location.href = safeApproveUrl;
           return;
         }
         throw new Error('No se recibió el enlace de pago.');
@@ -1012,7 +1015,7 @@ export async function mount({ root, app, signal, params }) {
 
                 <div class="co-field">
                   <label for="campCtaUrl">Enlace de destino</label>
-                  <input id="campCtaUrl" name="cta_url" value="${app.esc(state.draft.cta_url)}" placeholder="https://..." />
+                  <input id="campCtaUrl" name="cta_url" type="url" value="${app.esc(state.draft.cta_url)}" placeholder="https://..." />
                 </div>
 
                 <div class="co-field">
@@ -1760,6 +1763,10 @@ export async function mount({ root, app, signal, params }) {
         try {
           const totals = getDraftTotals();
           const fd = new FormData(campForm);
+          const rawCtaUrl = String(fd.get('cta_url') || '').trim();
+          if (rawCtaUrl && !/^https?:\/\//i.test(rawCtaUrl) && !/^#\//.test(rawCtaUrl)) {
+            throw new Error('El enlace de destino debe comenzar con https:// o http://.');
+          }
           const payload = {
             org_id: org.id,
             post_id: fd.get('post_id') || null,
@@ -1768,7 +1775,7 @@ export async function mount({ root, app, signal, params }) {
             media_url: fd.get('media_url'),
             cta_type: fd.get('cta_type'),
             cta_label: fd.get('cta_label'),
-            cta_url: fd.get('cta_url'),
+            cta_url: rawCtaUrl,
             target_country: fd.get('target_country'),
             target_city: fd.get('target_city'),
             total_budget_usd: totals.totalUsd,

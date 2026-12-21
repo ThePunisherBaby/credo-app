@@ -475,11 +475,29 @@ dialog.co-sheet-dialog[open] {
   transform: translateY(-2px);
   border-color: rgba(148, 163, 184, 0.32);
 }
+@property --co-border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes coBorderSpin {
+  to { --co-border-angle: 360deg; }
+}
 .co-card--popular,
 .co-card--rotating-blue,
 .co-clean-checkout-card {
-  border: 1.75px solid rgba(56, 189, 248, 0.56) !important;
-  background: linear-gradient(180deg, rgba(11, 15, 26, 0.98), rgba(8, 12, 22, 0.98)) !important;
+  position: relative;
+  border: 1.8px solid transparent !important;
+  background:
+    linear-gradient(180deg, rgba(11, 16, 29, 0.98), rgba(8, 12, 22, 0.98)) padding-box,
+    conic-gradient(from var(--co-border-angle), #0A84FF 0deg, #38BDF8 90deg, rgba(10, 132, 255, 0.28) 180deg, #06B6D4 270deg, #0A84FF 360deg) border-box !important;
+  box-shadow: 0 12px 34px rgba(10, 132, 255, 0.16) !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .co-card--popular,
+  .co-card--rotating-blue {
+    animation: coBorderSpin 7s linear infinite;
+  }
 }
 .co-card--enterprise {
   border: 1.75px solid rgba(212, 175, 55, 0.56) !important;

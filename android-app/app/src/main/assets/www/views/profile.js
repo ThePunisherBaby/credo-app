@@ -1,5 +1,5 @@
 // views/profile.js — Instagram-Style Profile + In-View Auth Gate (Gear -> #/settings)
-import { openAvatarCropper } from '../avatar-cropper.js?v=100';
+import { openAvatarCropper } from '../avatar-cropper.js?v=114';
 
 const CAM_BTN_SVG =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
@@ -80,12 +80,46 @@ function renderAuthGate({ root, app, signal }) {
     </div>
 
     <div class="ig-auth-gate">
-      <div class="ig-auth-card">
-        <div style="text-align:center;margin-bottom:8px">
-          <img class="brand-logo" src="/icons/credo-192.png?v=88" alt="Credo" width="58" height="58" style="display:block;margin:0 auto 10px" />
-          <h1 class="t-title-2" style="margin:0">Entrar a Credo</h1>
+      <div class="auth-split-stage">
+        <aside class="auth-split-brand" aria-label="Bienvenida a Credo">
+          <div class="auth-split-brand-top">
+            <img class="auth-split-logo" src="/icons/credo-192.png?v=88" alt="Credo" width="52" height="52" />
+            <span class="auth-split-wordmark">Credo</span>
+          </div>
+          <h2 class="auth-split-headline">Tu espacio de fe, oración y comunidad</h2>
+          <ul class="auth-split-pillars">
+            <li>
+              <span class="auth-split-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 18.5a9 9 0 0 1 0-13M18.5 5.5a9 9 0 0 1 0 13" opacity="0.7"/></svg>
+              </span>
+              <div>
+                <strong>Radio y TV en vivo</strong>
+                <span>Emisoras católicas y programación diaria</span>
+              </div>
+            </li>
+            <li>
+              <span class="auth-split-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              </span>
+              <div>
+                <strong>Liturgia y Santo Rosario</strong>
+                <span>Evangelio del día y audio guiado</span>
+              </div>
+            </li>
+            <li>
+              <span class="auth-split-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              </span>
+              <div>
+                <strong>Comunidad verificada</strong>
+                <span>Parroquias, sacerdotes y fieles</span>
+              </div>
+            </li>
+          </ul>
+        </aside>
+        <div class="ig-auth-card ig-auth-card--redesign">
+          <div id="profAuthWidgetMount"></div>
         </div>
-        <div id="profAuthWidgetMount"></div>
       </div>
     </div>
   `;
@@ -118,7 +152,7 @@ function renderTilePreview(p, app) {
   }
   if (p.youtube_id) {
     return `
-      <img src="https://i.ytimg.com/vi/${app.esc(p.youtube_id)}/hqdefault.jpg" alt="${app.esc(p.title || '')}" loading="lazy" />
+      <img src="https://i.ytimg.com/vi/${encodeURIComponent(p.youtube_id)}/hqdefault.jpg" alt="${app.esc(p.title || '')}" loading="lazy" />
       <span style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,0.62);color:#fff;width:22px;height:22px;border-radius:6px;display:grid;place-items:center">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
       </span>`;
@@ -173,7 +207,7 @@ export async function mount({ root, app, signal }) {
         <form id="editProfForm" style="display:flex;flex-direction:column;gap:12px">
           <div style="display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:var(--hairline) solid var(--sep)">
             <button type="button" id="epAvatarTapBtn" aria-label="Seleccionar foto de perfil" style="position:relative;padding:0;border:none;background:none;cursor:pointer;flex-shrink:0">
-              <span class="avatar" id="epAvatarPreview" style="--av-sz:64px;--av-bg:${app.esc(profile.avatar_color || '#081226')}">
+              <span class="avatar" id="epAvatarPreview" style="--av-sz:64px;--av-bg:${app.esc(app.safeCssColor(profile.avatar_color, '#081226'))}">
                 ${avUrl ? `<img src="${app.esc(avUrl)}" alt="" />` : app.initials(profile.full_name)}
               </span>
               <span class="prof-avatar-cam-btn" aria-hidden="true" style="width:24px;height:24px;right:-2px;bottom:-2px">
@@ -336,12 +370,19 @@ export async function mount({ root, app, signal }) {
         const fd = new FormData(ev.currentTarget);
         const linkLabel = String(fd.get('link_label') || '').trim();
         const linkUrl = String(fd.get('link_url') || '').trim();
-        const nextLinks =
+        const rawNextLinks =
           linkLabel && /^https?:\/\//i.test(linkUrl)
             ? [{ label: linkLabel, url: linkUrl }, ...links.slice(1)]
             : linkUrl === '' && linkLabel === ''
               ? links.slice(1)
               : links;
+        const nextLinks = rawNextLinks
+          .map((lk) => ({
+            label: String(lk?.label || '').trim().slice(0, 48),
+            url: app.safeUrl(lk?.url, { allowHash: false, allowRelative: false }),
+          }))
+          .filter((lk) => lk.label && lk.url)
+          .slice(0, 5);
 
         if (saveBtn) saveBtn.disabled = true;
         try {
@@ -382,7 +423,7 @@ export async function mount({ root, app, signal }) {
         `
         <div style="display:flex;flex-direction:column;gap:12px">
           ${p.video_url ? `<video src="${app.esc(p.video_url)}" controls playsinline preload="metadata" width="640" height="640" ${p.image_url ? `poster="${app.esc(proxySrc(p.image_url))}"` : ''} style="width:100%;max-height:70vh;background:#000;border-radius:10px"></video>` : (p.image_url ? `<img src="${app.esc(proxySrc(p.image_url))}" alt="" style="width:100%;aspect-ratio:1/1;object-fit:cover" />` : '')}
-          ${!p.video_url && p.youtube_id ? `<div style="aspect-ratio:16/9;overflow:hidden;background:#000"><iframe src="https://www.youtube.com/embed/${app.esc(p.youtube_id)}?playsinline=1&rel=0" style="width:100%;height:100%;border:0" allowfullscreen></iframe></div>` : ''}
+          ${!p.video_url && p.youtube_id ? `<div style="aspect-ratio:16/9;overflow:hidden;background:#000"><iframe src="https://www.youtube.com/embed/${encodeURIComponent(p.youtube_id)}?playsinline=1&rel=0" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0" allowfullscreen></iframe></div>` : ''}
           ${p.scripture_ref ? `<span class="post-scripture-pill">📖 ${app.esc(p.scripture_ref)}</span>` : ''}
           <p style="margin:0;font-size:0.94rem;line-height:1.55;white-space:pre-line">${app.esc(p.content || '')}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -430,11 +471,17 @@ export async function mount({ root, app, signal }) {
         </button>`
       : '';
 
+    const safeProfileLinks = links
+      .map((lk) => ({
+        label: lk?.label || '',
+        url: app.safeUrl(lk?.url, { allowHash: false, allowRelative: false }),
+      }))
+      .filter((lk) => lk.label && lk.url);
     const linksHtml =
-      links.length > 0
+      safeProfileLinks.length > 0
         ? `
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
-          ${links.map((lk) => `
+          ${safeProfileLinks.map((lk) => `
             <a href="${app.esc(lk.url)}" target="_blank" rel="noopener noreferrer" class="source-pill-box">
               <span>🔗 ${app.esc(lk.label)}</span>
               <span class="source-pill-arrow" aria-hidden="true">↗</span>
@@ -442,6 +489,7 @@ export async function mount({ root, app, signal }) {
         </div>`
         : '';
 
+    const safeProfileBg = app.safeCssColor(profile.avatar_color, '#0F1E36');
     const profileHeadHtml = `
         <section class="ig-prof-head">
           <div class="prof-avatar-outer">
@@ -450,8 +498,8 @@ export async function mount({ root, app, signal }) {
               data-zoomable
               data-zoom-name="${app.esc(`${profile.title_prefix ? `${profile.title_prefix} ` : ''}${profile.full_name || 'Mi Perfil'}`)}"
               data-zoom-src="${app.esc(avUrl)}"
-              data-zoom-bg="${app.esc(profile.avatar_color || '#0F1E36')}"
-              style="${profile.avatar_color ? `background:${app.esc(profile.avatar_color)}` : ''}"
+              data-zoom-bg="${app.esc(safeProfileBg)}"
+              style="background:${app.esc(safeProfileBg)}"
               title="Mantén presionado para ampliar"
             >
               ${avUrl ? `<img src="${app.esc(avUrl)}" alt="${app.esc(profile.full_name)}" />` : app.initials(profile.full_name)}
@@ -509,16 +557,6 @@ export async function mount({ root, app, signal }) {
             </span>
             <svg class="prof-data-del-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
           </button>` : ''}
-        <button type="button" class="prof-data-del-trigger" id="igDataDeletionBtn">
-          <span class="prof-data-del-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
-          </span>
-          <span class="prof-data-del-text">
-            <strong>Solicitud de eliminación de datos</strong>
-            <small>Elige qué datos borrar con interruptores sin eliminar tu cuenta</small>
-          </span>
-          <svg class="prof-data-del-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
       `;
 
     root.innerHTML = `

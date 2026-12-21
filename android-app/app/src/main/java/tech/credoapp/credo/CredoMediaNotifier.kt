@@ -15,10 +15,12 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
-import java.net.HttpURLConnection
+import java.io.ByteArrayOutputStream
 import java.net.URL
 import java.util.concurrent.Executors
+import javax.net.ssl.HttpsURLConnection
 
 /**
  * CredoMediaNotifier — Universal Native OS Media Player Notification + MediaSession
@@ -85,12 +87,12 @@ class CredoMediaNotifier(
             addAction(ACTION_TOGGLE)
             addAction(ACTION_STOP)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(actionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            context.registerReceiver(actionReceiver, filter)
-        }
+        ContextCompat.registerReceiver(
+            context,
+            actionReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         receiverRegistered = true
     }
 
@@ -144,17 +146,35 @@ class CredoMediaNotifier(
 
     private fun downloadBitmap(urlStr: String): Bitmap? {
         return try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            val parsed = URL(urlStr)
+            if (!parsed.protocol.equals("https", ignoreCase = true)) return null
+            val maxBytes = 4 * 1024 * 1024
+            val conn = (parsed.openConnection() as HttpsURLConnection).apply {
                 connectTimeout = 4000
                 readTimeout = 4000
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
             }
-            if (conn.responseCode in 200..299) {
+            try {
+                if (conn.responseCode !in 200..299) return null
+                if (conn.contentLengthLong > maxBytes.toLong()) return null
+                val out = ByteArrayOutputStream()
                 conn.inputStream.use { stream ->
-                    val raw = BitmapFactory.decodeStream(stream)
-                    raw?.let { Bitmap.createScaledBitmap(it, 256, 256, true) }
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = stream.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > maxBytes) return null
+                        out.write(buf, 0, n)
+                    }
                 }
-            } else null
+                val bytes = out.toByteArray()
+                val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                raw?.let { Bitmap.createScaledBitmap(it, 256, 256, true) }
+            } finally {
+                conn.disconnect()
+            }
         } catch (_: Exception) {
             null
         }

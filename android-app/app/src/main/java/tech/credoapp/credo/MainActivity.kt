@@ -302,12 +302,14 @@ class MainActivity : AppCompatActivity() {
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    val host = uri.host?.lowercase() ?: ""
                     val urlStr = uri.toString()
-                    if (isCredoHost(host) && !urlStr.contains("handoff=")) {
+                    if (isTrustedCredoUri(uri) && !urlStr.contains("handoff=")) {
                         return false
                     }
-                    openInExternalBrowser(uri)
+                    val scheme = uri.scheme?.lowercase() ?: ""
+                    if (scheme == "https" || scheme == "http") {
+                        openInExternalBrowser(uri)
+                    }
                     return true
                 }
 
@@ -337,6 +339,7 @@ class MainActivity : AppCompatActivity() {
                     isUserGesture: Boolean,
                     resultMsg: Message?
                 ): Boolean {
+                    if (!isUserGesture) return false
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                     openInAppPopupWebView(transport, resultMsg)
                     return true
@@ -452,13 +455,28 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putInt("last_ver_code", BuildConfig.VERSION_CODE).apply()
         }
 
-        val startUrl = intent?.dataString?.takeIf { it.startsWith("https://credoapp.tech") }
-            ?: BuildConfig.CREDO_URL
+        val incomingUri = intent?.data
+        val startUrl = if (isTrustedCredoUri(incomingUri)) incomingUri.toString() else BuildConfig.CREDO_URL
         webView.loadUrl(startUrl)
 
         if (BuildConfig.ENABLE_GITHUB_OTA) {
             // Check GitHub Releases automatically on launch (silent autonomous background download)
             updateEngine.checkForUpdate(silent = true)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val incomingUri = intent.data ?: return
+        if (!isTrustedCredoUri(incomingUri)) return
+        val urlStr = incomingUri.toString()
+        if (urlStr.contains("handoff=")) {
+            openInExternalBrowser(incomingUri)
+            return
+        }
+        if (::webView.isInitialized) {
+            webView.loadUrl(urlStr)
         }
     }
 
@@ -505,8 +523,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isCredoHost(host: String): Boolean {
-        if (host.isEmpty()) return true
+        if (host.isEmpty()) return false
         return host == "credoapp.tech" || host == "www.credoapp.tech"
+    }
+
+    private fun isTrustedCredoUri(uri: Uri?): Boolean {
+        if (uri == null) return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
+        val host = uri.host?.lowercase() ?: return false
+        return isCredoHost(host)
     }
 
     private fun resolveExternalBrowserPackage(): String? {
@@ -604,27 +630,27 @@ class MainActivity : AppCompatActivity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.apply {
                 javaScriptEnabled = true
-                javaScriptCanOpenWindowsAutomatically = true
-                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
                 domStorageEnabled = true
                 @Suppress("DEPRECATION")
                 databaseEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                // Clean Chrome mobile UA (strip "; wv") for Google Sign-In OAuth popups
-                userAgentString = userAgentString.replace("; wv)", ")")
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val uri = request?.url ?: return false
-                    val host = uri.host?.lowercase() ?: ""
-                    if (host == "credoapp.tech" || host == "www.credoapp.tech") {
-                        if (uri.toString().contains("handoff=")) {
-                            closeInAppPopupWebView()
-                            openInExternalBrowser(uri)
-                            return true
-                        }
+                    val uri = request?.url ?: return true
+                    if (!uri.scheme.equals("https", ignoreCase = true)) {
+                        return true
+                    }
+                    if (isTrustedCredoUri(uri) && uri.toString().contains("handoff=")) {
+                        closeInAppPopupWebView()
+                        openInExternalBrowser(uri)
+                        return true
                     }
                     return false
                 }

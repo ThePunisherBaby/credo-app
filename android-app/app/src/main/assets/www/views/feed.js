@@ -68,23 +68,52 @@ export async function mount({ root, app, signal }) {
       </div>
     </header>
 
-    <section aria-label="${app.esc(d.feed.storiesTitle)}">
-      <div class="stories-strip" id="storiesStrip">
-        <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
-        <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
-        <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
-        <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
-      </div>
-    </section>
-    <hr class="stories-divider" />
-    <div id="feedPlatTopSlot"></div>
+    <div class="feed-desktop-grid">
+      <div class="feed-main-col">
+        <section class="feed-stories-card" aria-label="${app.esc(d.feed.storiesTitle)}">
+          <div class="stories-strip" id="storiesStrip">
+            <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
+            <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
+            <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
+            <div class="skeleton" style="width:66px;height:66px;border-radius:50%;flex-shrink:0"></div>
+          </div>
+        </section>
+        <hr class="stories-divider" />
+        <div id="feedPlatTopSlot"></div>
 
-    <div class="feed-list" id="feedList" aria-live="polite">
-      ${igSkeletonHTML(2)}
+        <div class="feed-list" id="feedList" aria-live="polite">
+          ${igSkeletonHTML(2)}
+        </div>
+        <div id="feedSentinel" style="height:40px;display:grid;place-items:center;color:var(--label-3);font-size:0.8rem;margin-top:4px;"></div>
+      </div>
+
+      <aside class="feed-context-rail" id="feedContextRail" aria-label="Resumen diario y comunidad">
+        <div class="feed-ctx-card" id="feedCtxGospel">
+          <div class="feed-ctx-head">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <strong>Evangelio del Día</strong>
+          </div>
+          <div class="skeleton" style="height:54px;border-radius:12px"></div>
+        </div>
+        <div class="feed-ctx-card" id="feedCtxLive">
+          <div class="feed-ctx-head">
+            <span class="live-dot" aria-hidden="true"></span>
+            <strong>Radio en Vivo</strong>
+          </div>
+          <div class="skeleton" style="height:48px;border-radius:12px"></div>
+        </div>
+        <div class="feed-ctx-card" id="feedCtxAccounts">
+          <div class="feed-ctx-head">
+            <strong>Cuentas destacadas</strong>
+            <a href="#/explore" class="feed-ctx-link">Ver todas</a>
+          </div>
+          <div class="skeleton" style="height:126px;border-radius:12px"></div>
+        </div>
+      </aside>
     </div>
-    <div id="feedSentinel" style="height:40px;display:grid;place-items:center;color:var(--label-3);font-size:0.8rem;margin-top:4px;"></div>
   `;
 
+  const storiesCard = root.querySelector('.feed-stories-card');
   const storiesStrip = root.querySelector('#storiesStrip');
   const feedPlatTopSlot = root.querySelector('#feedPlatTopSlot');
   const feedList = root.querySelector('#feedList');
@@ -99,7 +128,9 @@ export async function mount({ root, app, signal }) {
       return;
     }
     feedPlatTopSlot.innerHTML = topAds
-      .map((ad) => `
+      .map((ad) => {
+        const safeCta = app.safeUrl(ad.cta_url, { allowHash: true, allowRelative: false });
+        return `
         <aside class="credo-plat-banner" data-plat-banner="${ad.id}" style="margin:8px 12px">
           <div class="credo-plat-banner-left">
             ${ad.media_url ? `<img class="credo-plat-banner-img" src="${app.esc(ad.media_url)}" alt="" loading="lazy" />` : ''}
@@ -111,9 +142,10 @@ export async function mount({ root, app, signal }) {
               ${ad.body ? `<span style="display:block;font-size:0.74rem;opacity:0.78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${app.esc(ad.body)}</span>` : ''}
             </div>
           </div>
-          ${ad.cta_url ? `<a href="${app.esc(ad.cta_url)}" target="_blank" rel="noopener noreferrer" class="credo-plat-banner-cta" data-plat-banner-click="${ad.id}">${app.esc(ad.cta_text || 'Ver más')} ↗</a>` : ''}
+          ${safeCta ? `<a href="${app.esc(safeCta)}" target="_blank" rel="noopener noreferrer" class="credo-plat-banner-cta" data-plat-banner-click="${ad.id}">${app.esc(ad.cta_text || 'Ver más')} ↗</a>` : ''}
         </aside>
-      `)
+      `;
+      })
       .join('');
     topAds.forEach((ad) => app.trackPlatformAd?.(ad.id, 'impression'));
     feedPlatTopSlot.querySelectorAll('[data-plat-banner-click]').forEach((a) => {
@@ -156,7 +188,7 @@ export async function mount({ root, app, signal }) {
       parts.push(`
         <button type="button" class="story-item stagger-in" style="--stagger-i:${Math.min(idx, 5)}" data-story-idx="${idx}">
           <span class="story-ring${isVid ? ' is-video' : ''}${isSeen ? ' is-seen' : ''}">
-            <span class="story-ring-inner" style="background:${app.esc(st.author?.avatar_color || '#0F1E36')}">
+            <span class="story-ring-inner" style="background:${app.esc(app.safeCssColor(st.author?.avatar_color, '#0F1E36'))}">
               ${thumb
                 ? `<img src="${app.esc(thumb)}" alt="${app.esc(name)}" loading="lazy" width="62" height="62" />`
                 : `<span style="color:#fff;font-weight:800">${app.initials(st.author?.full_name || name)}</span>`}
@@ -169,6 +201,7 @@ export async function mount({ root, app, signal }) {
     });
 
     storiesStrip.innerHTML = parts.join('');
+    if (storiesCard) storiesCard.hidden = parts.length === 0;
     storiesStrip.onclick = (e) => {
       const stBtn = e.target.closest('[data-story-idx]');
       if (stBtn) {
@@ -367,9 +400,10 @@ export async function mount({ root, app, signal }) {
       `;
     }
 
+    const safePostSourceUrl = app.safeUrl(p.source_url, { allowHash: false, allowRelative: false });
     const sourcePillHtml = unitName
-      ? (p.source_url
-          ? `<a href="${app.esc(p.source_url)}" target="_blank" rel="noopener noreferrer" class="source-pill-box">${app.esc(unitName)}<span class="source-pill-arrow" aria-hidden="true">↗</span></a>`
+      ? (safePostSourceUrl
+          ? `<a href="${app.esc(safePostSourceUrl)}" target="_blank" rel="noopener noreferrer" class="source-pill-box">${app.esc(unitName)}<span class="source-pill-arrow" aria-hidden="true">↗</span></a>`
           : `<span class="source-pill-box">${app.esc(unitName)}</span>`)
       : '';
 
@@ -377,20 +411,22 @@ export async function mount({ root, app, signal }) {
     const isPlatformAd = Boolean(p.is_platform_ad && p.platform_ad_id);
     const isSponsored = isPlatformAd || Boolean(p.is_sponsored && p.campaign_id);
     const isEntSponsor = isSponsored && (p.org_badge_type === 'enterprise_gold' || isPlatformAd);
+    const safeCtaUrl = app.safeUrl(p.cta_url, { allowHash: true, allowRelative: false });
     const sponsorCtaHtml = isPlatformAd
-      ? (p.cta_url
-          ? `<a href="${app.esc(p.cta_url)}" target="_blank" rel="noopener noreferrer" class="ig-sponsored-cta-bar ig-sponsored-cta-bar--gold" data-plat-ad-cta="${p.platform_ad_id}"><span>${app.esc(p.cta_label || 'Más información')}</span><span>↗</span></a>`
+      ? (safeCtaUrl
+          ? `<a href="${app.esc(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" class="ig-sponsored-cta-bar ig-sponsored-cta-bar--gold" data-plat-ad-cta="${p.platform_ad_id}"><span>${app.esc(p.cta_label || 'Más información')}</span><span>↗</span></a>`
           : '')
       : isSponsored
         ? (p.cta_type === 'lead_form'
             ? `<button type="button" class="ig-sponsored-cta-bar${isEntSponsor ? ' ig-sponsored-cta-bar--gold' : ''}" data-camp-cta="${p.campaign_id}" data-camp-lead="1"><span>✦ ${app.esc(p.cta_label || 'Solicitar Información')}</span><span>Abrir formulario ↗</span></button>`
-            : `<a href="${app.esc(p.cta_url || '#/explore')}" target="_blank" rel="noopener noreferrer" class="ig-sponsored-cta-bar${isEntSponsor ? ' ig-sponsored-cta-bar--gold' : ''}" data-camp-cta="${p.campaign_id}"><span>${app.esc(p.cta_label || 'Más información')}</span><span>↗</span></a>`)
+            : `<a href="${app.esc(safeCtaUrl || '#/explore')}" target="_blank" rel="noopener noreferrer" class="ig-sponsored-cta-bar${isEntSponsor ? ' ig-sponsored-cta-bar--gold' : ''}" data-camp-cta="${p.campaign_id}"><span>${app.esc(p.cta_label || 'Más información')}</span><span>↗</span></a>`)
         : '';
 
+    const safeAuthorBg = app.safeCssColor(author.avatar_color, '#0F1E36');
     return `
       <article class="ig-post${deferClass}${staggerClass}"${staggerAttr} data-post-id="${p.id}"${isPlatformAd ? ` data-platform-ad="${p.platform_ad_id}"` : isSponsored ? ` data-sponsored-campaign="${p.campaign_id}"` : ''}>
         <header class="ig-post-head">
-          <a href="${isPlatformAd ? '#/feed' : `#/user/${author.id}`}" class="avatar${isEntSponsor ? ' ig-avatar-square' : ''}" data-zoomable data-zoom-name="${app.esc(authorDisplay)}" data-zoom-src="${app.esc(avUrl)}" data-zoom-bg="${app.esc(author.avatar_color || '#0F1E36')}" style="--av-bg:${app.esc(author.avatar_color || '#0F1E36')}" aria-label="${app.esc(author.full_name)}">
+          <a href="${isPlatformAd ? '#/feed' : `#/user/${author.id}`}" class="avatar${isEntSponsor ? ' ig-avatar-square' : ''}" data-zoomable data-zoom-name="${app.esc(authorDisplay)}" data-zoom-src="${app.esc(avUrl)}" data-zoom-bg="${app.esc(safeAuthorBg)}" style="--av-bg:${app.esc(safeAuthorBg)}" aria-label="${app.esc(author.full_name)}">
             ${avUrl ? `<img src="${app.esc(avUrl)}" alt="" loading="lazy" />` : app.initials(author.full_name)}
           </a>
           <div class="post-author-info">
@@ -726,7 +762,7 @@ export async function mount({ root, app, signal }) {
             <p class="t-footnote" style="margin:0">Completa tus datos y el equipo de <strong>${app.esc(post?.author?.full_name || 'la institución')}</strong> se pondrá en contacto contigo.</p>
             <div class="field"><label for="nlName">Nombre completo *</label><input id="nlName" name="full_name" required value="${app.esc(app.user?.full_name || '')}" /></div>
             <div class="field"><label for="nlEmail">Correo electrónico</label><input id="nlEmail" name="email" type="email" value="${app.esc(app.user?.email || '')}" /></div>
-            <div class="field"><label for="nlPhone">WhatsApp / Teléfono</label><input id="nlPhone" name="phone" type="tel" placeholder="+1 (809) 000-0000" /></div>
+            <div class="field"><label for="nlPhone">Teléfono de contacto</label><input id="nlPhone" name="phone" type="tel" placeholder="+1 (809) 000-0000" /></div>
             <div class="field"><label for="nlNotes">Consulta</label><textarea id="nlNotes" name="notes" rows="2" placeholder="¿En qué te podemos ayudar?"></textarea></div>
             <button type="submit" class="btn btn-gold btn-block">Enviar solicitud</button>
           </form>
@@ -864,6 +900,87 @@ export async function mount({ root, app, signal }) {
     { signal, ttlMs: 30_000 }
   ).catch(() => {});
 
+  // Desktop Contextual Rail hydration (non-blocking — never delays Feed first paint)
+  if (window.matchMedia?.('(min-width: 1120px)').matches) {
+    const ctxGospel = root.querySelector('#feedCtxGospel');
+    const ctxLive = root.querySelector('#feedCtxLive');
+    const ctxAccounts = root.querySelector('#feedCtxAccounts');
+
+    app.api('/api/v1/prayers/liturgy', { signal }).then((res) => {
+      if (signal.aborted || !ctxGospel) return;
+      const lit = res?.liturgy || res;
+      if (!lit?.gospel_title && !lit?.gospel_ref) {
+        ctxGospel.hidden = true;
+        return;
+      }
+      const excerpt = String(lit.gospel_text || lit.reflection || '').replace(/\s+/g, ' ').trim().slice(0, 118);
+      ctxGospel.innerHTML = `
+        <div class="feed-ctx-head">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          <strong>Evangelio del Día</strong>
+        </div>
+        ${lit.gospel_ref ? `<div class="feed-ctx-ref">${app.esc(lit.gospel_ref)}</div>` : ''}
+        <p class="feed-ctx-copy">${app.esc(excerpt ? `${excerpt}…` : lit.gospel_title)}</p>
+        <a href="#/prayer" class="feed-ctx-more">Leer liturgia completa →</a>
+      `;
+    }).catch(() => { if (ctxGospel) ctxGospel.hidden = true; });
+
+    app.api('/api/v1/live', { signal }).then((res) => {
+      if (signal.aborted || !ctxLive) return;
+      const hero = res?.hero || (res?.radios || [])[0];
+      if (!hero) { ctxLive.hidden = true; return; }
+      ctxLive.innerHTML = `
+        <div class="feed-ctx-head">
+          <span class="live-dot" aria-hidden="true"></span>
+          <strong>${app.esc(hero.name || 'Aire 96 FM')} · En vivo</strong>
+        </div>
+        <div class="feed-ctx-live-row">
+          <div class="feed-ctx-live-meta">
+            <span>${app.esc(hero.current_program || hero.tagline || 'Radio Católica')}</span>
+          </div>
+          <button type="button" class="feed-ctx-play-btn" id="feedCtxPlayBtn" aria-label="Escuchar en vivo">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="margin-left:2px" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+          </button>
+        </div>
+      `;
+      ctxLive.querySelector('#feedCtxPlayBtn')?.addEventListener('click', () => {
+        app.playLive?.(hero, { expandPlayer: false });
+      });
+    }).catch(() => { if (ctxLive) ctxLive.hidden = true; });
+
+    app.api('/api/v1/users?featured=1&limit=4', { signal }).then((res) => {
+      if (signal.aborted || !ctxAccounts) return;
+      const list = (res?.users || []).slice(0, 3);
+      if (list.length === 0) { ctxAccounts.hidden = true; return; }
+      ctxAccounts.innerHTML = `
+        <div class="feed-ctx-head">
+          <strong>Cuentas destacadas</strong>
+          <a href="#/explore" class="feed-ctx-link">Ver todas</a>
+        </div>
+        <div class="feed-ctx-users">
+          ${list.map((u) => {
+            const av = u.avatar_url && /^https?:\/\/(aire96fm\.com\.do|reflexionandolapalabra\.com)/i.test(u.avatar_url)
+              ? `/api/v1/media/proxy?url=${encodeURIComponent(u.avatar_url)}`
+              : (u.avatar_url || '');
+            const sub = u.current_office_title || d.ranks?.[u.ecclesiastical_rank] || 'Comunidad';
+            return `
+              <a href="#/user/${u.id}" class="feed-ctx-user">
+                <span class="avatar" style="--av-sz:36px;--av-bg:${app.esc(app.safeCssColor(u.avatar_color, '#0F1E36'))}">
+                  ${av ? `<img src="${app.esc(av)}" alt="" />` : app.initials(u.full_name)}
+                </span>
+                <span class="feed-ctx-user-copy">
+                  <strong>${app.esc(u.title_prefix ? `${u.title_prefix} ` : '')}${app.esc(u.full_name)}</strong>
+                  <small>${app.esc(sub)}</small>
+                </span>
+                <span class="feed-ctx-follow-pill">Ver</span>
+              </a>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }).catch(() => { if (ctxAccounts) ctxAccounts.hidden = true; });
+  }
+
   return {
     cleanup() {
       clearTimeout(searchTimer);
@@ -902,10 +1019,10 @@ function openPostDetailModal(post, app, d, onCountChange) {
       </div>
       ${imgUrl ? `<img src="${app.esc(imgUrl)}" alt="" style="width:100%;aspect-ratio:1/1;object-fit:cover" />` : ''}
       ${post.title ? `<h2 class="t-serif" style="margin:0;font-size:1.18rem;line-height:1.25">${app.esc(post.title)}</h2>` : ''}
-      ${post.scripture_ref ? `<span class="post-scripture-pill">📖 ${app.esc(post.scripture_ref)}</span>` : ''}
+      ${post.scripture_ref ? `<span class="post-scripture-pill">${app.esc(post.scripture_ref)}</span>` : ''}
       <p style="margin:0;font-size:0.92rem;line-height:1.58;white-space:pre-line">${app.esc(post.content)}</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px">
-        <button type="button" class="btn btn-gold btn-sm" id="openIgCommentsFromDetail">💬 Comentarios (${post.comments_count || 0})</button>
+        <button type="button" class="btn btn-gold btn-sm" id="openIgCommentsFromDetail">Comentarios (${post.comments_count || 0})</button>
         ${post.source_url ? `<a href="${app.esc(post.source_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-soft">Fuente oficial ↗</a>` : ''}
       </div>
     </article>

@@ -58,9 +58,39 @@ class CredoOfflineEngine(
         private const val TARGET_OFFLINE_POSTS = 100
         private const val MAX_IMG_CACHE_BYTES = 60L * 1024L * 1024L
         private const val MAX_SINGLE_IMG_BYTES = 4L * 1024L * 1024L
+        private const val MAX_DOWNLOAD_BYTES = 120L * 1024L * 1024L
         private const val MAX_API_BODY_BYTES = 2 * 1024 * 1024
         private const val MAX_PACK_IMG_WIDTH = 720
         private const val PACK_IMG_QUALITY = 66
+
+        private val TRUSTED_AUTH_HOSTS = setOf(
+            "credoapp.tech",
+            "www.credoapp.tech",
+            "media.credoapp.tech"
+        )
+
+        private val TRUSTED_DOWNLOAD_HOSTS = setOf(
+            "credoapp.tech",
+            "www.credoapp.tech",
+            "media.credoapp.tech",
+            "st91130.ispot.cc",
+            "i.ytimg.com",
+            "aire96fm.com.do",
+            "www.aire96fm.com.do",
+            "reflexionandolapalabra.com",
+            "www.reflexionandolapalabra.com"
+        )
+
+        private const val LOCAL_HTML_CSP =
+            "default-src 'self'; " +
+            "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://accounts.google.com https://static.cloudflareinsights.com; " +
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+            "font-src 'self' data: https://fonts.gstatic.com; " +
+            "img-src 'self' data: blob: https:; " +
+            "media-src 'self' blob: https://media.credoapp.tech https://st91130.ispot.cc https://paginas.moisespaulino.com; " +
+            "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://accounts.google.com https://*.firebaseapp.com; " +
+            "connect-src 'self' https://credoapp.tech https://www.credoapp.tech https://media.credoapp.tech https://st91130.ispot.cc https://*.googleapis.com https://accounts.google.com https://*.firebaseapp.com https://www.gstatic.com https://cloudflareinsights.com; " +
+            "object-src 'none'; base-uri 'self'"
 
         private val STATIC_ROUTE_ALIASES = mapOf(
             "/" to "index.html",
@@ -83,7 +113,10 @@ class CredoOfflineEngine(
             "/eliminar-cuenta" to "delete-account.html",
             "/desactivar-cuenta" to "delete-account.html",
             "/delete-account" to "delete-account.html",
-            "/baja" to "delete-account.html"
+            "/baja" to "delete-account.html",
+            "/eliminar-datos" to "index.html",
+            "/solicitud-eliminacion-datos" to "index.html",
+            "/data-deletion" to "index.html"
         )
 
         private val CACHEABLE_API_PREFIXES = listOf(
@@ -97,6 +130,7 @@ class CredoOfflineEngine(
             "/api/v1/live/channels",
             "/api/v1/rosary/today",
             "/api/v1/rosary/tracks",
+            "/api/v1/rosary/timeline",
             "/api/v1/units",
             "/api/v1/parishes",
             "/api/v1/users",
@@ -589,11 +623,11 @@ class CredoOfflineEngine(
             return notFoundResponse()
         }
 
-        // 3. Bundled ElevenLabs Rosary MP3s (/offline-rosary/<file>.mp3) with 206 Byte-Range streaming
+        // 3. Bundled ElevenLabs Rosary assets (/offline-rosary/<file>) with 206 Byte-Range streaming
         if (isCredoOrigin(host) && rawPath.startsWith("/offline-rosary/")) {
             val fileName = sanitizeFileName(rawPath.removePrefix("/offline-rosary/"))
             if (fileName.isNotEmpty() && bundledRosaryIndex.contains(fileName)) {
-                return serveAssetWithRange("rosary/$fileName", "audio/mpeg", request.requestHeaders)
+                return serveAssetWithRange("rosary/$fileName", guessMimeFromName(fileName), request.requestHeaders)
             }
             return notFoundResponse()
         }
@@ -793,7 +827,12 @@ class CredoOfflineEngine(
         val authorName = obj.optString("author_name", "").trim().take(120)
         val bodyText = obj.optString("body_text", "").trim().take(4000)
         val rawMediaUrl = resolveAbsoluteUrl(obj.optString("media_url", ""))
-        val thumbUrl = resolveAbsoluteUrl(obj.optString("thumb_url", ""))
+        val rawThumbUrl = resolveAbsoluteUrl(obj.optString("thumb_url", ""))
+        if (rawMediaUrl.isNotEmpty() && !isTrustedDownloadUrl(rawMediaUrl)) {
+            activeDownloads.remove(itemId)
+            return false
+        }
+        val thumbUrl = if (rawThumbUrl.isNotEmpty() && isTrustedDownloadUrl(rawThumbUrl)) rawThumbUrl else ""
         val authHeader = obj.optString("auth_header", "").trim()
         val metaJson = obj.optJSONObject("meta")?.toString() ?: "{}"
 
@@ -901,28 +940,41 @@ class CredoOfflineEngine(
         val tmpFile = File(downloadsDir, "$finalName.part")
         val finalFile = File(downloadsDir, finalName)
         val expectedLen = conn.contentLengthLong
+        if (expectedLen > MAX_DOWNLOAD_BYTES) {
+            conn.disconnect()
+            throw IllegalStateException("Archivo supera el límite permitido de 120 MB")
+        }
         var copied = 0L
         var lastPct = -1
 
-        conn.inputStream.use { input ->
-            FileOutputStream(tmpFile).use { output ->
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    output.write(buf, 0, read)
-                    copied += read
-                    if (expectedLen > 0L) {
-                        val pct = ((copied * 100L) / expectedLen).toInt().coerceIn(0, 99)
-                        if (pct != lastPct && pct - lastPct >= 3) {
-                            lastPct = pct
-                            onPercent(pct)
+        try {
+            conn.inputStream.use { input ->
+                FileOutputStream(tmpFile).use { output ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        copied += read
+                        if (copied > MAX_DOWNLOAD_BYTES) {
+                            throw IllegalStateException("Archivo supera el límite permitido de 120 MB")
+                        }
+                        output.write(buf, 0, read)
+                        if (expectedLen > 0L) {
+                            val pct = ((copied * 100L) / expectedLen).toInt().coerceIn(0, 99)
+                            if (pct != lastPct && pct - lastPct >= 3) {
+                                lastPct = pct
+                                onPercent(pct)
+                            }
                         }
                     }
                 }
             }
+        } catch (e: Exception) {
+            try { tmpFile.delete() } catch (_: Exception) {}
+            throw e
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
         if (finalFile.exists()) finalFile.delete()
         if (!tmpFile.renameTo(finalFile)) {
             tmpFile.copyTo(finalFile, overwrite = true)
@@ -1013,6 +1065,11 @@ class CredoOfflineEngine(
         return try {
             dbHelper.writableDatabase.delete("api_cache", null, null)
             imgCacheDir.listFiles()?.forEach { it.delete() }
+            try {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+            } catch (_: Exception) {}
             true
         } catch (_: Exception) {
             false
@@ -1040,19 +1097,20 @@ class CredoOfflineEngine(
             put("pack_posts_target", TARGET_OFFLINE_POSTS)
             put("pack_syncing", isSyncingPack.get())
             put("cache_bytes", imgBytes + dbBytes)
-            put("rosary_bundled_clips", bundledRosaryIndex.size)
+            put("rosary_bundled_clips", bundledRosaryIndex.count { it.endsWith(".mp3", ignoreCase = true) })
             put("shell_bundled_files", bundledWwwIndex.size)
             put("online", isOnline())
         }.toString()
     }
 
     fun getBundledRosaryManifestJson(): String {
+        val mp3Files = bundledRosaryIndex.filter { it.endsWith(".mp3", ignoreCase = true) }.sorted()
         val files = JSONArray()
-        bundledRosaryIndex.sorted().forEach { files.put("/offline-rosary/$it") }
+        mp3Files.forEach { files.put("/offline-rosary/$it") }
         return JSONObject().apply {
-            put("available", bundledRosaryIndex.isNotEmpty())
+            put("available", mp3Files.isNotEmpty())
             put("base_url", "/offline-rosary/")
-            put("count", bundledRosaryIndex.size)
+            put("count", mp3Files.size)
             put("files", files)
         }.toString()
     }
@@ -1094,12 +1152,21 @@ class CredoOfflineEngine(
         return try {
             val stream = appCtx.assets.open(assetPath)
             val encoding = if (mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg")) "utf-8" else null
+            val headers = HashMap<String, String>().apply {
+                put("Cache-Control", "no-cache")
+                put("X-Credo-Local-Asset", "1")
+                if (mime == "text/html") {
+                    put("Content-Security-Policy", LOCAL_HTML_CSP)
+                    put("X-Frame-Options", "SAMEORIGIN")
+                    put("Referrer-Policy", "strict-origin-when-cross-origin")
+                }
+            }
             WebResourceResponse(
                 mime,
                 encoding,
                 200,
                 "OK",
-                mapOf("Cache-Control" to "no-cache", "X-Credo-Local-Asset" to "1"),
+                headers,
                 stream
             )
         } catch (_: Exception) {
@@ -1250,6 +1317,16 @@ class CredoOfflineEngine(
     private fun notFoundResponse(): WebResourceResponse =
         WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream("Not Found".toByteArray()))
 
+    private fun isTrustedDownloadUrl(rawUrl: String): Boolean {
+        return try {
+            val u = URL(rawUrl)
+            if (!u.protocol.equals("https", ignoreCase = true)) return false
+            u.host.lowercase(Locale.US) in TRUSTED_DOWNLOAD_HOSTS
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun openHttp(
         urlStr: String,
         reqHeaders: Map<String, String>?,
@@ -1259,21 +1336,27 @@ class CredoOfflineEngine(
         var current = urlStr
         var redirects = 0
         while (redirects < 5) {
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+            val parsed = URL(current)
+            if (!parsed.protocol.equals("https", ignoreCase = true)) {
+                throw IllegalStateException("Solo se permiten conexiones HTTPS seguras")
+            }
+            val isCredoTrustedHost = parsed.host.lowercase(Locale.US) in TRUSTED_AUTH_HOSTS
+            val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = connectMs
                 readTimeout = readMs
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "CredoAndroid/${BuildConfig.VERSION_NAME}")
-                val webCookie = try { CookieManager.getInstance().getCookie(current) } catch (_: Exception) { null }
-                if (!webCookie.isNullOrBlank()) {
-                    setRequestProperty("Cookie", webCookie)
+                if (isCredoTrustedHost) {
+                    val webCookie = try { CookieManager.getInstance().getCookie(current) } catch (_: Exception) { null }
+                    if (!webCookie.isNullOrBlank()) {
+                        setRequestProperty("Cookie", webCookie)
+                    }
                 }
                 reqHeaders?.forEach { (k, v) ->
-                    if (k.equals("Authorization", ignoreCase = true) ||
-                        k.equals("Cookie", ignoreCase = true) ||
-                        k.equals("Accept", ignoreCase = true)
-                    ) {
+                    val isSensitive = k.equals("Authorization", ignoreCase = true) || k.equals("Cookie", ignoreCase = true)
+                    if (isSensitive && !isCredoTrustedHost) return@forEach
+                    if (isSensitive || k.equals("Accept", ignoreCase = true)) {
                         setRequestProperty(k, v)
                     }
                 }
@@ -1283,7 +1366,11 @@ class CredoOfflineEngine(
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (loc.isNullOrBlank()) throw IllegalStateException("Redirect sin destino")
-                current = URL(URL(current), loc).toString()
+                val nextUrl = URL(parsed, loc)
+                if (!nextUrl.protocol.equals("https", ignoreCase = true)) {
+                    throw IllegalStateException("Redirección HTTP insegura bloqueada")
+                }
+                current = nextUrl.toString()
                 redirects += 1
                 continue
             }

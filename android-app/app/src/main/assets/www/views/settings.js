@@ -37,7 +37,45 @@ export async function mount({ root, app, signal }) {
       </div>
     </header>
 
-    <div class="ios-list">
+    <div class="settings-desktop-grid">
+      <aside class="settings-side-nav" aria-label="Secciones de configuración">
+        <div class="settings-side-brand">
+          <img class="brand-logo" src="/icons/credo-192.png?v=88" alt="Credo" width="38" height="38" />
+          <div>
+            <strong>Credo</strong>
+            <span>Configuración</span>
+          </div>
+        </div>
+        <button type="button" class="settings-nav-item is-active" data-set-pane="appear">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>
+          <span>Apariencia e idioma</span>
+        </button>
+        ${app.user ? `
+          <button type="button" class="settings-nav-item" data-set-pane="security">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Seguridad y A2F</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-set-pane="account">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Privacidad y cuenta</span>
+          </button>
+        ` : ''}
+        <button type="button" class="settings-nav-item" data-set-pane="legal">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>Legal y Privacidad</span>
+        </button>
+        ${app.user ? `
+          <button type="button" class="settings-nav-logout" id="settingsSideLogoutBtn">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>${app.esc(d.profile.signOut || 'Cerrar sesión')}</span>
+          </button>
+        ` : ''}
+      </aside>
+
+      <div class="settings-main-col">
+        <section class="settings-pane is-active-pane" data-spane="appear">
+          <div class="t-caption settings-sec-kicker" id="setSecAppear">Apariencia e idioma</div>
+          <div class="ios-list">
       <div class="ios-row" style="flex-direction:column;align-items:stretch;gap:10px">
         <div>
           <div class="ios-row-label">${app.esc(d.profile.theme || 'Apariencia')}</div>
@@ -81,10 +119,12 @@ export async function mount({ root, app, signal }) {
         <button type="button" class="btn btn-sm btn-soft" id="replayOnbBtn">Abrir</button>
       </div>
     </div>
+        </section>
 
     ${app.user ? `
-      <div class="t-caption" style="font-weight:700;letter-spacing:0.06em;text-transform:uppercase;padding:4px 6px 6px;color:var(--label-2)">Seguridad, Pre-registro y A2F</div>
-      <div class="ios-list" id="settingsSecurityBox">
+      <section class="settings-pane" data-spane="security">
+        <div class="t-caption settings-sec-kicker">Seguridad, Pre-registro y A2F (opcional)</div>
+        <div class="ios-list" id="settingsSecurityBox">
         ${isPreregBasic ? `
           <div class="ios-row" style="flex-direction:column;align-items:stretch;gap:12px" id="preregUpgradeSection">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -149,8 +189,11 @@ export async function mount({ root, app, signal }) {
           `}
         </div>
       </div>
+      </section>
 
-      <div class="ios-list">
+      <section class="settings-pane" data-spane="account">
+        <div class="t-caption settings-sec-kicker">Privacidad y cuenta</div>
+        <div class="ios-list">
         <div class="ios-row">
           <div>
             <div class="ios-row-label">Foto y datos de perfil</div>
@@ -229,10 +272,12 @@ export async function mount({ root, app, signal }) {
           </div>
         `}
       </div>
+      </section>
     ` : ''}
 
-    <div class="t-caption" style="font-weight:700;letter-spacing:0.06em;text-transform:uppercase;padding:4px 6px 6px;color:var(--label-2)">Legal y Privacidad</div>
-    <div class="ios-list">
+    <section class="settings-pane" data-spane="legal">
+      <div class="t-caption settings-sec-kicker" id="setSecLegal">Legal y Privacidad</div>
+      <div class="ios-list">
       <a class="ios-row ios-row--link" href="/terminos" target="_blank" rel="noopener noreferrer">
         <div>
           <div class="ios-row-label">Términos y Condiciones</div>
@@ -264,7 +309,20 @@ export async function mount({ root, app, signal }) {
     </div>
 
     <p class="t-caption" style="text-align:center;padding:8px 0">Credo · Plataforma Católica Universal · <a href="/legal" target="_blank" rel="noopener noreferrer" style="color:var(--label-2);text-decoration:underline">Centro Legal</a></p>
+    </section>
+      </div>
+    </div>
   `;
+
+  root.querySelectorAll('[data-set-pane]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetPane = btn.dataset.setPane;
+      root.querySelectorAll('[data-set-pane]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      root.querySelectorAll('.settings-pane').forEach((pane) => {
+        pane.classList.toggle('is-active-pane', pane.dataset.spane === targetPane);
+      });
+    });
+  });
 
   root.querySelectorAll('#themePicker .seg-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -333,7 +391,7 @@ export async function mount({ root, app, signal }) {
       panel.innerHTML = `
         <div class="a2f-enroll-card">
           <div class="a2f-qr-frame">
-            ${enroll.qr_svg || ''}
+            <img src="data:image/svg+xml;utf8,${encodeURIComponent(String(enroll.qr_svg || ''))}" width="172" height="172" alt="Código QR A2F" style="display:block;width:100%;height:100%" />
           </div>
           <div class="a2f-enroll-body">
             <div class="a2f-enroll-hint">
@@ -442,7 +500,7 @@ export async function mount({ root, app, signal }) {
     app.openOfflineDownloadsModal?.();
   });
 
-  root.querySelector('#settingsLogoutBtn')?.addEventListener('click', () => {
+  const triggerLogout = () => {
     if (typeof app.logout === 'function') {
       app.logout();
     } else if (typeof app.setAuth === 'function') {
@@ -450,7 +508,9 @@ export async function mount({ root, app, signal }) {
       app.toast('Sesión cerrada');
     }
     location.hash = '#/profile';
-  });
+  };
+  root.querySelector('#settingsLogoutBtn')?.addEventListener('click', triggerLogout);
+  root.querySelector('#settingsSideLogoutBtn')?.addEventListener('click', triggerLogout);
 
   return { cleanup() {} };
 }

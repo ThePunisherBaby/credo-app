@@ -1,28 +1,28 @@
-// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v100)
-const SHELL_CACHE = 'credo-shell-v100';
+// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v114)
+const SHELL_CACHE = 'credo-shell-v114';
 const IMG_CACHE = 'credo-img-v2';
 const MAX_IMG_ENTRIES = 160;
 
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=100',
-  '/credo-one.css?v=83',
-  '/app.js?v=100',
-  '/avatar-cropper.js?v=100',
-  '/credo-one-sheet.js?v=100',
-  '/whop-elements-helper.js?v=100',
-  '/springs.mjs?v=100',
+  '/styles.css?v=114',
+  '/credo-one.css?v=114',
+  '/app.js?v=114',
+  '/avatar-cropper.js?v=114',
+  '/credo-one-sheet.js?v=114',
+  '/whop-elements-helper.js?v=114',
+  '/springs.mjs?v=114',
   '/glass.js?v=23',
-  '/audio-engine.js?v=100',
-  '/i18n.js?v=100',
-  '/views/feed.js?v=100',
-  '/views/explore.js?v=100',
-  '/views/prayer.js?v=100',
-  '/views/profile.js?v=100',
-  '/views/studio.js?v=100',
-  '/views/vids.js?v=100',
-  '/views/parishes.js?v=100',
-  '/views/settings.js?v=100',
+  '/audio-engine.js?v=114',
+  '/i18n.js?v=114',
+  '/views/feed.js?v=114',
+  '/views/explore.js?v=114',
+  '/views/prayer.js?v=114',
+  '/views/profile.js?v=114',
+  '/views/studio.js?v=114',
+  '/views/vids.js?v=114',
+  '/views/parishes.js?v=114',
+  '/views/settings.js?v=114',
   '/icons/credo-192.png?v=88',
   '/icons/art_rosary.jpg',
   '/icons/art_music.jpg',
@@ -72,7 +72,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept Credo Core OS (/diosesmiguia), Whop Elements Mirror, Admin API, /admin 404 trap, Legal pages, or robots.txt
+  // Never intercept internal admin/vault paths, Whop Elements Mirror, Admin API, Legal pages, or robots.txt
   if (
     url.pathname.startsWith('/_qvault-') ||
     url.pathname.startsWith('/whop-elements/') ||
@@ -97,14 +97,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Proxied & uploaded images -> Cache-First (0ms instant feed/profile/radio photos!)
+  // 1. Proxied & uploaded images -> Cache-First (skip private/no-store responses)
   if (url.pathname.startsWith('/api/v1/media/')) {
     event.respondWith(
       caches.open(IMG_CACHE).then(async (cache) => {
         const hit = await cache.match(req);
         if (hit) return hit;
         const net = await fetch(req);
-        if (net && net.ok && net.status === 200) {
+        const cc = String(net?.headers?.get('Cache-Control') || '').toLowerCase();
+        const isPrivateOrNoStore = cc.includes('no-store') || cc.includes('private');
+        if (net && net.ok && net.status === 200 && !isPrivateOrNoStore) {
           cache.put(req, net.clone()).then(() => trimImageCache(cache));
         }
         return net;
@@ -149,4 +151,10 @@ self.addEventListener('fetch', (event) => {
       return net;
     })
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event?.data?.type === 'CLEAR_AUTH_CACHE') {
+    event.waitUntil(caches.delete(IMG_CACHE).catch(() => {}));
+  }
 });

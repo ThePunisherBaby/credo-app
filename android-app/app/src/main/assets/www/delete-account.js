@@ -38,12 +38,37 @@ function getToken() {
   try { return localStorage.getItem('credo-token') || ''; } catch { return ''; }
 }
 
+function clearClientSessionCaches() {
+  try {
+    localStorage.removeItem('credo-token');
+    localStorage.removeItem('credo-user-cache');
+    localStorage.removeItem('credo-user');
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('credo_c3:')) toRemove.push(k);
+    }
+    toRemove.forEach((k) => {
+      try { localStorage.removeItem(k); } catch {}
+    });
+  } catch {}
+  try {
+    navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_AUTH_CACHE' });
+  } catch {}
+  try {
+    window.CredoNative?.clearOfflineCache?.();
+  } catch {}
+}
+
 function saveSession(token, user) {
   state.token = token || '';
   state.user = user || null;
+  if (!token) {
+    clearClientSessionCaches();
+    return;
+  }
   try {
-    if (token) localStorage.setItem('credo-token', token);
-    else localStorage.removeItem('credo-token');
+    localStorage.setItem('credo-token', token);
     if (user) localStorage.setItem('credo-user-cache', JSON.stringify(user));
     else localStorage.removeItem('credo-user-cache');
   } catch {}
@@ -180,6 +205,12 @@ const el = {
   portalLoginErr: document.getElementById('portalLoginErr'),
   portalLoginBtn: document.getElementById('portalLoginBtn'),
   portalGoogleLoginBtn: document.getElementById('portalGoogleLoginBtn'),
+  preregDeleteForm: document.getElementById('preregDeleteForm'),
+  preregPhoneInput: document.getElementById('preregPhoneInput'),
+  preregPhraseLabel: document.getElementById('preregPhraseLabel'),
+  preregPhraseInput: document.getElementById('preregPhraseInput'),
+  preregDelErr: document.getElementById('preregDelErr'),
+  preregExecuteBtn: document.getElementById('preregExecuteBtn'),
 };
 
 function setAction(nextAction, { syncUrl = true } = {}) {
@@ -197,8 +228,8 @@ function setAction(nextAction, { syncUrl = true } = {}) {
   el.modeDeactivateBtn.setAttribute('aria-selected', String(!isDelete));
 
   el.step1Summary.textContent = isDelete
-    ? 'Te enviaremos un código de 6 dígitos a tu correo para confirmar la eliminación permanente de tu cuenta.'
-    : 'Te enviaremos un código de 6 dígitos a tu correo para confirmar la desactivación temporal de tu cuenta.';
+    ? 'Te enviaremos un código de 6 dígitos a tu correo electrónico (no requiere A2F) para confirmar la eliminación permanente de tu cuenta.'
+    : 'Te enviaremos un código de 6 dígitos a tu correo electrónico (no requiere A2F) para confirmar la desactivación temporal de tu cuenta.';
   el.sendStartBox.hidden = false;
   el.sendStatusBox.hidden = true;
   el.step1Form.hidden = true;
@@ -222,6 +253,16 @@ function setAction(nextAction, { syncUrl = true } = {}) {
   el.step3PhraseInput.placeholder = phrase;
   el.executeBtn.className = `btn ${isDelete ? 'btn-danger' : 'btn-warn'}`;
   el.executeBtn.textContent = isDelete ? 'Eliminar mi cuenta' : 'Desactivar mi cuenta';
+  if (el.preregPhraseLabel) el.preregPhraseLabel.textContent = `Escribe ${phrase} para confirmar`;
+  if (el.preregPhraseInput) {
+    el.preregPhraseInput.placeholder = phrase;
+    el.preregPhraseInput.value = '';
+  }
+  if (el.preregExecuteBtn) {
+    el.preregExecuteBtn.className = `btn ${isDelete ? 'btn-danger' : 'btn-warn'}`;
+    el.preregExecuteBtn.textContent = isDelete ? 'Eliminar mi cuenta' : 'Desactivar mi cuenta';
+  }
+  if (el.preregDelErr) el.preregDelErr.hidden = true;
 
   if (syncUrl) {
     const nextQs = isDelete ? '?accion=eliminar' : '?accion=desactivar';
@@ -317,11 +358,9 @@ async function loadSession() {
     return;
   }
   try {
-    const [meRes, secRes] = await Promise.all([
-      api('/api/v1/auth/me'),
-      api('/api/v1/auth/2fa/status'),
-    ]);
+    const meRes = await api('/api/v1/auth/me');
     if (!meRes?.user) throw new Error('Sesión expirada');
+    const secRes = await api('/api/v1/auth/2fa/status').catch(() => ({}));
     state.user = meRes.user;
     state.secStatus = secRes || {};
     renderSignedInView();
@@ -613,6 +652,51 @@ el.step3Form.addEventListener('submit', async (ev) => {
     el.step3Err.hidden = false;
     el.executeBtn.disabled = false;
     el.executeBtn.textContent = isDelete ? 'Eliminar mi cuenta' : 'Desactivar mi cuenta';
+  }
+});
+
+el.preregDeleteForm?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if (el.preregDelErr) el.preregDelErr.hidden = true;
+  const isDelete = state.action === 'delete';
+  const expected = isDelete ? 'ELIMINAR' : 'DESACTIVAR';
+  const phone = String(el.preregPhoneInput?.value || '').trim();
+  const typed = String(el.preregPhraseInput?.value || '').trim();
+  if (typed !== expected) {
+    if (el.preregDelErr) {
+      el.preregDelErr.textContent = `Debes escribir exactamente ${expected} en mayúsculas para confirmar.`;
+      el.preregDelErr.hidden = false;
+    }
+    el.preregPhraseInput?.focus();
+    return;
+  }
+  if (el.preregExecuteBtn) {
+    el.preregExecuteBtn.disabled = true;
+    el.preregExecuteBtn.textContent = isDelete ? 'Eliminando cuenta…' : 'Desactivando cuenta…';
+  }
+  try {
+    const res = await api('/api/v1/auth/account/lifecycle/prereg-execute', {
+      method: 'POST',
+      body: { action: state.action, phone, confirmation_text: typed },
+    });
+    saveSession('', null);
+    el.wizardSection.hidden = true;
+    el.doneSection.hidden = false;
+    el.doneTitle.textContent = isDelete ? 'Cuenta eliminada' : 'Cuenta desactivada';
+    el.doneMsg.textContent =
+      res.message ||
+      (isDelete
+        ? 'Tu cuenta y todos tus datos han sido eliminados permanentemente.'
+        : 'Tu cuenta ha sido desactivada.');
+  } catch (err) {
+    if (el.preregDelErr) {
+      el.preregDelErr.textContent = err.message || 'No se pudo completar la operación.';
+      el.preregDelErr.hidden = false;
+    }
+    if (el.preregExecuteBtn) {
+      el.preregExecuteBtn.disabled = false;
+      el.preregExecuteBtn.textContent = isDelete ? 'Eliminar mi cuenta' : 'Desactivar mi cuenta';
+    }
   }
 });
 

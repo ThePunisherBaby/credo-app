@@ -1,6 +1,6 @@
 // views/explore.js — Explorar: Búsqueda Universal, Radios Católicas En Vivo, Presbíteros, Vids y Publicaciones
 
-import { audioEngine } from '../audio-engine.js?v=100';
+import { audioEngine } from '../audio-engine.js?v=114';
 
 function proxyImg(url) {
   if (!url) return '';
@@ -195,6 +195,36 @@ export async function mount({ root, app, signal, params }) {
     `;
   }
 
+  function renderFeaturedAccountCards(users) {
+    if (!users || users.length === 0) {
+      return `<div class="empty-box">${searchingRemote ? 'Buscando cuentas…' : 'No se encontraron cuentas destacadas.'}</div>`;
+    }
+    return `
+      <div class="explore-featured-grid">
+        ${users.map((u) => {
+          const av = proxyImg(u.avatar_url);
+          const isCto = app.isCtoUser(u);
+          const rank = d.ranks[u.ecclesiastical_rank] || u.ecclesiastical_rank || 'Comunidad';
+          const roleLbl = isCto ? 'CEO' : (u.current_office_title || rank);
+          return `
+            <a href="#/user/${u.id}" class="explore-feat-card">
+              <span class="avatar explore-feat-av" style="--av-sz:52px;--av-bg:${app.esc(app.safeCssColor(u.avatar_color, '#0F1E36'))}">
+                ${av ? `<img src="${app.esc(av)}" alt="" loading="lazy" />` : app.initials(u.full_name)}
+              </span>
+              <strong class="explore-feat-name">
+                <span>${app.esc(u.title_prefix ? `${u.title_prefix} ` : '')}${app.esc(u.full_name)}</span>
+                ${app.renderCtoInsignia(u)}
+                ${app.renderPlanInsignia(u)}
+              </strong>
+              <span class="explore-feat-role">${app.esc(roleLbl)}</span>
+              <span class="explore-feat-cta">Ver perfil</span>
+            </a>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
   function renderAccountRows(users) {
     if (!users || users.length === 0) {
       return `<div class="empty-box">${searchingRemote ? 'Buscando cuentas…' : 'No se encontraron cuentas con ese nombre.'}</div>`;
@@ -208,7 +238,7 @@ export async function mount({ root, app, signal, params }) {
           const subtitle = u.current_office_title || (isCto ? 'CEO · Credo' : rank);
           return `
             <a href="#/user/${u.id}" class="entity-row">
-              <span class="avatar" data-zoomable data-zoom-name="${app.esc(`${u.title_prefix ? `${u.title_prefix} ` : ''}${u.full_name}`)}" data-zoom-src="${app.esc(av)}" style="--av-bg:${app.esc(u.avatar_color || '#0F1E36')}">
+              <span class="avatar" data-zoomable data-zoom-name="${app.esc(`${u.title_prefix ? `${u.title_prefix} ` : ''}${u.full_name}`)}" data-zoom-src="${app.esc(av)}" style="--av-bg:${app.esc(app.safeCssColor(u.avatar_color, '#0F1E36'))}">
                 ${av ? `<img src="${app.esc(av)}" alt="" />` : app.initials(u.full_name)}
               </span>
               <div class="entity-main">
@@ -235,13 +265,13 @@ export async function mount({ root, app, signal, params }) {
     return `
       <div class="explore-vids-grid">
         ${items.map((v) => {
-          const thumb = v.thumbnail_url || (v.youtube_id ? `https://i.ytimg.com/vi/${v.youtube_id}/hqdefault.jpg` : '');
+          const thumb = v.thumbnail_url || (v.youtube_id ? `https://i.ytimg.com/vi/${encodeURIComponent(v.youtube_id)}/hqdefault.jpg` : '');
           const playing = activeVideoSlug === `vid-${v.id}`;
           return `
             <article class="explore-vid-card">
               <div class="explore-vid-thumb">
                 ${playing && v.youtube_id
-                  ? `<iframe src="https://www.youtube.com/embed/${app.esc(v.youtube_id)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
+                  ? `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(v.youtube_id)}?autoplay=1&playsinline=1&rel=0" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
                   : `
                     ${thumb ? `<img src="${app.esc(thumb)}" alt="" loading="lazy" />` : ''}
                     <button type="button" class="video-play-overlay" data-play-vid="vid-${app.esc(v.id)}" aria-label="Reproducir video">
@@ -266,8 +296,10 @@ export async function mount({ root, app, signal, params }) {
     if (!posts || posts.length === 0) return `<div class="empty-box">No hay publicaciones con ese criterio.</div>`;
     return `
       <div class="entity-list">
-        ${posts.map((p) => `
-          <a href="${p.source_url ? app.esc(p.source_url) : '#/feed'}" ${p.source_url ? 'target="_blank" rel="noopener noreferrer"' : ''} class="entity-row">
+        ${posts.map((p) => {
+          const safeSrc = app.safeUrl(p.source_url, { allowHash: false, allowRelative: false });
+          return `
+          <a href="${safeSrc ? app.esc(safeSrc) : '#/feed'}" ${safeSrc ? 'target="_blank" rel="noopener noreferrer"' : ''} class="entity-row">
             ${p.image_url
               ? `<img src="${app.esc(proxyImg(p.image_url))}" alt="" width="48" height="48" style="border-radius:10px;object-fit:cover;flex-shrink:0" loading="lazy" />`
               : `<span class="avatar" style="--av-bg:#0A84FF">✝</span>`}
@@ -277,9 +309,10 @@ export async function mount({ root, app, signal, params }) {
                 ${app.esc(p.channel_name || p.author?.full_name || 'Credo')} · ${app.relTime(p.created_at)}
               </div>
             </div>
-            <span class="t-caption">${p.source_url ? '↗' : '›'}</span>
+            <span class="t-caption">${safeSrc ? '↗' : '›'}</span>
           </a>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
     `;
   }
@@ -386,7 +419,7 @@ export async function mount({ root, app, signal, params }) {
                     ${art ? `<img src="${app.esc(art)}" alt="" width="42" height="42" />` : ''}
                     <div>
                       <strong style="display:block;font-size:0.84rem;line-height:1.2">${app.esc(ch.name)}</strong>
-                      <span class="t-caption" style="color:${active ? 'var(--gold-text)' : 'var(--label-2)'}">${active ? '⏸ Escuchando' : `▶ ${app.esc(ch.frequency || 'En Vivo')}`}</span>
+                      <span class="t-caption" style="color:${active ? 'var(--gold-text)' : 'var(--label-2)'}">${active ? 'Escuchando ahora' : app.esc(ch.frequency || 'En Vivo')}</span>
                     </div>
                   </button>
                 `;
@@ -438,10 +471,13 @@ export async function mount({ root, app, signal, params }) {
       ` : ''}
 
       <div class="section-bar">
-        <h2 class="t-title-3">Cuentas Destacadas</h2>
+        <div>
+          <h2 class="t-title-3" style="margin:0">Cuentas destacadas en tu zona</h2>
+          <p class="t-caption" style="margin:2px 0 0">Seleccionadas según tu región, relevancia e interacciones</p>
+        </div>
         <button type="button" class="btn btn-sm btn-soft" data-jump-filter="accounts">Ver todas</button>
       </div>
-      ${renderAccountRows(fAccounts.slice(0, 6))}
+      ${renderFeaturedAccountCards(fAccounts.slice(0, 4))}
 
       ${fVids.length > 0 ? `
         <div class="section-bar" style="margin-top:20px">

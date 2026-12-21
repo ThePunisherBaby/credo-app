@@ -408,7 +408,7 @@
       <div>
         <h1 id="pageTitle">Desactivar o eliminar tu cuenta</h1>
         <p class="muted" style="margin-top:6px">
-          Elige si deseas pausar tu cuenta temporalmente o eliminarla de forma permanente. Ambos procesos requieren verificación por correo electrónico, contraseña y confirmación escrita.
+          Elige si deseas pausar tu cuenta temporalmente o eliminarla de forma permanente. Verificamos tu identidad por correo electrónico y contraseña (o Google), sin requerir A2F.
         </p>
       </div>
 
@@ -483,15 +483,31 @@
           </div>
         </div>
 
-        <div id="preregNotice" class="callout callout--warn" hidden style="margin-top:14px">
-          <span class="callout-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          </span>
-          <div style="display:flex;flex-direction:column;gap:8px">
-            <h2 style="font-size:0.95rem">Agrega primero tu correo y contraseña</h2>
-            <p class="muted" style="font-size:0.84rem">Tu cuenta está en modo pre-registro y aún no tiene un correo real donde recibir el código de confirmación.</p>
-            <a href="/#/settings" class="btn btn-primary btn-sm" style="align-self:flex-start;text-decoration:none">Completar en Configuración</a>
+        <div id="preregNotice" class="callout callout--warn" hidden style="margin-top:14px;flex-direction:column;gap:12px">
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <span class="callout-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
+            <div>
+              <h2 style="font-size:0.95rem;margin-bottom:3px">Confirmación directa para cuenta de pre-registro</h2>
+              <p class="muted" style="font-size:0.84rem">No necesitas correo ni A2F: confirma tu número de teléfono registrado y escribe la palabra de confirmación.</p>
+            </div>
           </div>
+          <form id="preregDeleteForm" class="form" novalidate style="width:100%">
+            <div class="field">
+              <label for="preregPhoneInput">Teléfono registrado (o últimos 4 dígitos)</label>
+              <input id="preregPhoneInput" name="phone" type="text" inputmode="tel" autocomplete="tel" placeholder="Ej. 809 555 1234" required />
+            </div>
+            <div class="field">
+              <label for="preregPhraseInput" id="preregPhraseLabel">Escribe ELIMINAR para confirmar</label>
+              <input id="preregPhraseInput" name="confirmation_text" type="text" autocomplete="off" autocapitalize="characters" placeholder="ELIMINAR" required />
+            </div>
+            <div id="preregDelErr" class="err-msg" hidden role="alert"></div>
+            <div class="actions">
+              <a href="/#/settings" class="btn btn-soft" style="text-decoration:none">Cancelar</a>
+              <button type="submit" class="btn btn-danger" id="preregExecuteBtn">Eliminar mi cuenta</button>
+            </div>
+          </form>
         </div>
 
         <div id="wizardBody" style="display:flex;flex-direction:column;gap:16px;margin-top:14px">
@@ -523,8 +539,8 @@
 
             <form id="step1Form" method="post" class="form" hidden novalidate>
               <div class="field">
-                <label for="otpCodeInput">Código de 6 dígitos</label>
-                <span id="otpCodeHint" class="hint">Revisa tu bandeja de entrada o correo no deseado. Expira en 10 minutos.</span>
+                <label for="otpCodeInput">Código de 6 dígitos enviado a tu correo</label>
+                <span id="otpCodeHint" class="hint">Es un código enviado a tu correo electrónico (no es código A2F). Expira en 10 minutos.</span>
                 <input id="otpCodeInput" name="code" class="code-input" type="text" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="one-time-code" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" aria-describedby="otpCodeHint" aria-invalid="false" placeholder="000000" required />
               </div>
               <div id="step1Err" class="err-msg" hidden role="alert"></div>
@@ -612,7 +628,7 @@
       <ul class="info-list">
         <li><strong>Desactivar cuenta:</strong> oculta temporalmente tu perfil, publicaciones e historias y cierra todas tus sesiones. Puedes reactivar tu cuenta en cualquier momento volviendo a iniciar sesión.</li>
         <li><strong>Eliminar cuenta:</strong> borra de forma permanente e irreversible tu perfil, publicaciones, comentarios, reacciones, guardados, mensajes privados, fotografías biométricas de verificación y archivos subidos.</li>
-        <li><strong>Eliminación selectiva sin borrar tu cuenta:</strong> si solo deseas eliminar ciertas categorías de datos (publicidad, publicaciones, mensajes o historial) manteniendo tu cuenta activa, utiliza la <a href="/eliminar-datos">Solicitud de eliminación de datos</a> desde tu Perfil.</li>
+        <li><strong>Eliminación selectiva sin borrar tu cuenta:</strong> si solo deseas eliminar ciertas categorías de datos (publicidad, publicaciones, mensajes o historial) manteniendo tu cuenta activa, utiliza la <a href="/eliminar-datos">Solicitud de eliminación de datos</a> desde <strong>Configuración → Privacidad y cuenta</strong>.</li>
         <li><strong>Retención legal mínima:</strong> si realizaste pagos o suscripciones, los registros mínimos exigidos por normativa contable o antifraude pueden conservarse disociados durante el plazo legal aplicable.</li>
       </ul>
       <p class="muted" style="font-size:0.84rem">
@@ -625,6 +641,6 @@
     </p>
   </main>
 
-  <script type="module" src="/delete-account.js?v=100"></script>
+  <script type="module" src="/delete-account.js?v=114"></script>
 </body>
 </html>

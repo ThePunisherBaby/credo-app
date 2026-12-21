@@ -1,7 +1,7 @@
 // app.js — Credo Apple-Grade Core Router, Persistent Player, Liquid Glass & On-Demand View Loader
 // STRICTLY mounts ONLY the active route's ES module and DOM into #appView.
 
-import { detectLocale, getDict } from './i18n.js?v=100';
+import { detectLocale, getDict } from './i18n.js?v=114';
 import {
   attachDismissableSheet,
   createSpringPill,
@@ -18,10 +18,10 @@ import {
   springPopElement,
   syncSheetDepthState,
   MOTION,
-} from './springs.mjs?v=100';
+} from './springs.mjs?v=114';
 import { enhanceLiquidGlass } from './glass.js?v=23';
-import { audioEngine } from './audio-engine.js?v=100';
-import { createCredoOneController } from './credo-one-sheet.js?v=100';
+import { audioEngine } from './audio-engine.js?v=114';
+import { createCredoOneController } from './credo-one-sheet.js?v=114';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -189,6 +189,28 @@ class CredoApp {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  safeUrl(raw, { allowHash = true, allowRelative = true, fallback = '' } = {}) {
+    const s = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (!s) return fallback;
+    if (allowHash && /^#\/[A-Za-z0-9_/?=&.%-]*$/.test(s)) return s;
+    if (allowRelative && s.startsWith('/') && !s.startsWith('//')) return s;
+    try {
+      const u = new URL(s);
+      if (u.protocol === 'https:' || u.protocol === 'http:') return u.href;
+    } catch {}
+    return fallback;
+  }
+
+  safeCssColor(raw, fallback = '#0F1E36') {
+    const s = String(raw ?? '').trim();
+    if (!s || s.length > 180) return fallback;
+    if (/[;{}<>'"\\]|url\s*\(|expression\s*\(|@import|javascript:/i.test(s)) return fallback;
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(s)) return s;
+    if (/^(?:rgb|rgba|hsl|hsla|linear-gradient|radial-gradient)\([a-z0-9#%,.\s+-]+\)$/i.test(s)) return s;
+    if (/^var\(--[a-z0-9-]+\)$/i.test(s)) return s;
+    return fallback;
   }
 
   initials(name) {
@@ -555,10 +577,10 @@ class CredoApp {
         }
       });
       // Preload core ES view modules silently so dock switching never waits for JS parsing
-      import('./views/explore.js?v=100').catch(() => {});
-      import('./views/prayer.js?v=100').catch(() => {});
-      import('./views/profile.js?v=100').catch(() => {});
-      import('./views/vids.js?v=100').catch(() => {});
+      import('./views/explore.js?v=114').catch(() => {});
+      import('./views/prayer.js?v=114').catch(() => {});
+      import('./views/profile.js?v=114').catch(() => {});
+      import('./views/vids.js?v=114').catch(() => {});
     };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(warm, { timeout: 900 });
@@ -923,21 +945,33 @@ class CredoApp {
   }
 
   async bootstrap() {
-    // Support Super-Admin Safe Impersonation (?impersonate=<jwt>)
+    // Support Super-Admin Safe Single-Use Impersonation (?imp_code=<64-hex>)
     const bootParams = new URLSearchParams(location.search);
-    const impToken = bootParams.get('impersonate');
-    if (impToken) {
-      try {
-        const prevTok = localStorage.getItem('credo-token') || '';
-        if (prevTok && !sessionStorage.getItem('credo-admin-backup')) {
-          sessionStorage.setItem('credo-admin-backup', prevTok);
-        }
-        this.token = impToken.trim();
-        this.user = null;
-        localStorage.setItem('credo-token', this.token);
-        localStorage.removeItem('credo-user-cache');
-      } catch {}
+    const impCode = String(bootParams.get('imp_code') || '').trim();
+    if (/^[a-f0-9]{64}$/i.test(impCode)) {
       history.replaceState(null, '', `/${location.hash || '#/feed'}`);
+      try {
+        const ex = await this.api('/api/v1/auth/impersonate/exchange', {
+          method: 'POST',
+          body: { code: impCode },
+        });
+        if (ex?.token) {
+          try {
+            const prevTok = localStorage.getItem('credo-token') || '';
+            if (prevTok && !sessionStorage.getItem('credo-admin-backup')) {
+              sessionStorage.setItem('credo-admin-backup', prevTok);
+            }
+            this.token = String(ex.token).trim();
+            this.user = null;
+            localStorage.setItem('credo-token', this.token);
+            localStorage.removeItem('credo-user-cache');
+            localStorage.removeItem('credo-user');
+            this.clearLocalCache();
+          } catch {}
+        }
+      } catch (err) {
+        this.toast(err?.message || 'El código de impersonación expiró o no es válido.');
+      }
     }
 
     // Support Secure One-Time Mobile App -> External Web Browser Session Handoff (?handoff=<64-hex>)
@@ -1118,8 +1152,12 @@ class CredoApp {
             try {
               localStorage.removeItem('credo-token');
               localStorage.removeItem('credo-user-cache');
+              localStorage.removeItem('credo-user');
               sessionStorage.removeItem('credo-launch-dismissed');
             } catch {}
+            this.clearLocalCache();
+            try { navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_AUTH_CACHE' }); } catch {}
+            try { window.CredoNative?.clearOfflineCache?.(); } catch {}
             this.renderChrome();
             this.renderImpersonationBar();
             const launchGate = document.getElementById('credoLaunchGate');
@@ -1193,10 +1231,19 @@ class CredoApp {
         const backup = sessionStorage.getItem('credo-admin-backup');
         sessionStorage.removeItem('credo-admin-backup');
         localStorage.removeItem('credo-user-cache');
+        localStorage.removeItem('credo-user');
         if (backup) localStorage.setItem('credo-token', backup);
         else localStorage.removeItem('credo-token');
       } catch {}
-      location.href = sessionStorage.getItem('credo-vault-return') || '/';
+      this.clearLocalCache();
+      let ret = '/';
+      try {
+        const storedRet = String(sessionStorage.getItem('credo-vault-return') || '').trim();
+        if (storedRet.startsWith('/') && !storedRet.startsWith('//')) {
+          ret = storedRet;
+        }
+      } catch {}
+      location.href = ret;
     });
   }
 
@@ -1224,7 +1271,12 @@ class CredoApp {
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-            ${bottomAd.cta_url ? `<a href="${this.esc(bottomAd.cta_url)}" target="_blank" rel="noopener noreferrer" class="credo-plat-banner-cta" data-plat-click="${bottomAd.id}">${this.esc(bottomAd.cta_text || 'Ver más')} ↗</a>` : ''}
+            ${(() => {
+              const safeBottomCta = this.safeUrl(bottomAd.cta_url, { allowHash: true, allowRelative: false });
+              return safeBottomCta
+                ? `<a href="${this.esc(safeBottomCta)}" target="_blank" rel="noopener noreferrer" class="credo-plat-banner-cta" data-plat-click="${bottomAd.id}">${this.esc(bottomAd.cta_text || 'Ver más')} ↗</a>`
+                : '';
+            })()}
             <button type="button" class="credo-plat-banner-close" aria-label="Cerrar anuncio">✕</button>
           </div>
         `;
@@ -1264,7 +1316,12 @@ class CredoApp {
               <h2 style="margin:0;font-size:1.18rem;line-height:1.25">${this.esc(interAd.title)}</h2>
               ${interAd.body ? `<p style="margin:0;font-size:0.86rem;color:#A1A1AA;line-height:1.48">${this.esc(interAd.body)}</p>` : ''}
               <div style="display:flex;gap:8px;margin-top:6px">
-                ${interAd.cta_url ? `<a href="${this.esc(interAd.cta_url)}" target="_blank" rel="noopener noreferrer" id="credoInterCta" style="flex:1;text-align:center;padding:11px 14px;border-radius:10px;background:#0A84FF;color:#fff;font-weight:700;text-decoration:none;font-size:0.88rem">${this.esc(interAd.cta_text || 'Abrir')} ↗</a>` : ''}
+                ${(() => {
+                  const safeInterCta = this.safeUrl(interAd.cta_url, { allowHash: true, allowRelative: false });
+                  return safeInterCta
+                    ? `<a href="${this.esc(safeInterCta)}" target="_blank" rel="noopener noreferrer" id="credoInterCta" style="flex:1;text-align:center;padding:11px 14px;border-radius:10px;background:#0A84FF;color:#fff;font-weight:700;text-decoration:none;font-size:0.88rem">${this.esc(interAd.cta_text || 'Abrir')} ↗</a>`
+                    : '';
+                })()}
                 <button type="button" id="credoInterSkip" style="padding:11px 14px;border-radius:10px;background:#1A1A22;border:1px solid #2E2E38;color:#E5E7EB;font-weight:700;cursor:pointer;font-size:0.84rem">Cerrar</button>
               </div>
             </div>
@@ -1325,17 +1382,17 @@ class CredoApp {
     const warmRoute = (navId) => {
       if (!navId) return;
       if (navId === 'feed') {
-        import('./views/feed.js?v=100').catch(() => {});
+        import('./views/feed.js?v=114').catch(() => {});
         if (!this._isFresh('/api/v1/posts?scope=global&limit=6&offset=0', 15_000)) {
           this.api('/api/v1/posts?scope=global&limit=6&offset=0', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'vids') {
-        import('./views/vids.js?v=100').catch(() => {});
+        import('./views/vids.js?v=114').catch(() => {});
         if (!this._isFresh('/api/v1/vids', 20_000)) {
           this.api('/api/v1/vids', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'explore') {
-        import('./views/explore.js?v=100').catch(() => {});
+        import('./views/explore.js?v=114').catch(() => {});
         if (!this._isFresh('/api/v1/live', 30_000)) {
           this.api('/api/v1/live', { ttlMs: 30_000 }).catch(() => {});
         }
@@ -1343,12 +1400,12 @@ class CredoApp {
           this.api('/api/v1/users?featured=true&limit=20', { ttlMs: 25_000 }).catch(() => {});
         }
       } else if (navId === 'prayer') {
-        import('./views/prayer.js?v=100').catch(() => {});
+        import('./views/prayer.js?v=114').catch(() => {});
         if (!this._isFresh('/api/v1/prayers/intentions?filter=recent', 20_000)) {
           this.api('/api/v1/prayers/intentions?filter=recent', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'profile') {
-        import('./views/profile.js?v=100').catch(() => {});
+        import('./views/profile.js?v=114').catch(() => {});
         if (this.user?.id) {
           const uPath = `/api/v1/posts?author_id=${this.user.id}&limit=24`;
           if (!this._isFresh(uPath, 20_000)) {
@@ -1368,7 +1425,7 @@ class CredoApp {
       const href = el.getAttribute('href') || '';
       const m = href.match(/^#\/user\/(\d+)/);
       if (m) {
-        import('./views/parishes.js?v=100').catch(() => {});
+        import('./views/parishes.js?v=114').catch(() => {});
         const p1 = `/api/v1/users/${m[1]}`;
         if (!this._isFresh(p1, 25_000)) this.api(p1, { ttlMs: 25_000 }).catch(() => {});
       }
@@ -1870,7 +1927,9 @@ class CredoApp {
 
   renderChrome(immediatePill = false) {
     const d = this.dict();
-    const cur = this.parseRoute().tab;
+    const parsedRoute = this.parseRoute();
+    const cur = parsedRoute.tab;
+    const desktopActiveNav = parsedRoute.route === 'settings' ? 'settings' : cur;
 
     // Desktop Rail Nav with Vertical Sliding Liquid Glass Spring Pill
     const desktopNav = document.getElementById('desktopNav');
@@ -1885,24 +1944,32 @@ class CredoApp {
         desktopNav.prepend(railIndicator);
       }
       if (!desktopNav.querySelector('.rail-link')) {
-        const railHtml = NAV_TABS.map(
-          (t) => `
+        const settingsGearSvg =
+          '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+        const railHtml =
+          NAV_TABS.map(
+            (t) => `
           <a href="${t.hash}" class="rail-link" data-nav="${t.id}">
             ${t.icon}
             <span class="rail-label">${this.esc(d.nav[t.id])}</span>
           </a>`
-        ).join('');
+          ).join('') +
+          `
+          <a href="#/settings" class="rail-link" data-nav="settings">
+            ${settingsGearSvg}
+            <span class="rail-label">${this.esc(d.profile.settings || 'Configuración')}</span>
+          </a>`;
         desktopNav.insertAdjacentHTML('beforeend', railHtml);
         this._railPill = createVerticalSpringPill(desktopNav, railIndicator);
       }
       let activeRail = null;
       desktopNav.querySelectorAll('.rail-link').forEach((link) => {
         const id = link.dataset.nav;
-        const isActive = cur === id;
+        const isActive = desktopActiveNav === id;
         link.classList.toggle('is-active', isActive);
         link.setAttribute('aria-current', isActive ? 'page' : 'false');
         const lbl = link.querySelector('.rail-label');
-        if (lbl) lbl.textContent = d.nav[id];
+        if (lbl) lbl.textContent = id === 'settings' ? (d.profile.settings || 'Configuración') : d.nav[id];
         if (isActive) activeRail = link;
       });
       if (activeRail && this._railPill) {
@@ -2022,7 +2089,7 @@ class CredoApp {
         ? `/api/v1/media/proxy?url=${encodeURIComponent(u.avatar_url)}`
         : u?.avatar_url;
       accBtn.innerHTML = `
-        <span class="avatar" style="--av-sz:36px;--av-bg:${this.esc(u?.avatar_color || '#0A84FF')}">
+        <span class="avatar" style="--av-sz:36px;--av-bg:${this.esc(this.safeCssColor(u?.avatar_color, '#0A84FF'))}">
           ${avUrl ? `<img src="${this.esc(avUrl)}" alt="" />` : (u ? this.initials(u.full_name) : '✝')}
         </span>
         <span style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center">
@@ -2199,6 +2266,7 @@ class CredoApp {
     this._prevTabIdx = newIdx !== -1 ? newIdx : prevIdx;
     this._prevRoute = route;
 
+    document.body.dataset.route = route || 'feed';
     document.body.classList.toggle('is-vids-mode', route === 'vids');
     try { window.CredoNative?.setImmersive?.(route === 'vids'); } catch {}
     this.renderChrome();
@@ -2238,15 +2306,15 @@ class CredoApp {
     // Lazy-import ONLY the required view module
     let mod;
     try {
-      if (route === 'feed') mod = await import('./views/feed.js?v=100');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=100');
-      else if (route === 'vids') mod = await import('./views/vids.js?v=100');
-      else if (route === 'explore') mod = await import('./views/explore.js?v=100');
-      else if (route === 'prayer') mod = await import('./views/prayer.js?v=100');
-      else if (route === 'user') mod = await import('./views/parishes.js?v=100');
-      else if (route === 'settings') mod = await import('./views/settings.js?v=100');
-      else if (route === 'profile') mod = await import('./views/profile.js?v=100');
-      else mod = await import('./views/feed.js?v=100');
+      if (route === 'feed') mod = await import('./views/feed.js?v=114');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=114');
+      else if (route === 'vids') mod = await import('./views/vids.js?v=114');
+      else if (route === 'explore') mod = await import('./views/explore.js?v=114');
+      else if (route === 'prayer') mod = await import('./views/prayer.js?v=114');
+      else if (route === 'user') mod = await import('./views/parishes.js?v=114');
+      else if (route === 'settings') mod = await import('./views/settings.js?v=114');
+      else if (route === 'profile') mod = await import('./views/profile.js?v=114');
+      else mod = await import('./views/feed.js?v=114');
     } catch (err) {
       root.innerHTML = `<div class="empty-box">${this.esc(this.formatSpanishError(err))}</div>`;
       return;
@@ -2549,7 +2617,7 @@ class CredoApp {
       <div class="ig-cs-scroll" id="igCsScroll">
         ${author.full_name || captionFull ? `
           <div class="ig-cs-caption">
-            <span class="avatar" style="--av-sz:34px;--av-bg:${this.esc(author.avatar_color || '#0F1E36')}">
+            <span class="avatar" style="--av-sz:34px;--av-bg:${this.esc(this.safeCssColor(author.avatar_color, '#0F1E36'))}">
               ${authorAv ? `<img src="${this.esc(authorAv)}" alt="" />` : this.initials(author.full_name || 'Credo')}
             </span>
             <div class="ig-cs-main">
@@ -2585,7 +2653,7 @@ class CredoApp {
           ${EMOJIS.map((em) => `<button type="button" class="ig-cs-emoji-btn" data-cs-emoji="${em}">${em}</button>`).join('')}
         </div>
         <div class="ig-cs-input-row">
-          <span class="avatar" style="--av-sz:34px;--av-bg:${this.esc(this.user?.avatar_color || '#0A84FF')}">
+          <span class="avatar" style="--av-sz:34px;--av-bg:${this.esc(this.safeCssColor(this.user?.avatar_color, '#0A84FF'))}">
             ${meAv ? `<img src="${this.esc(meAv)}" alt="" />` : (this.user ? this.initials(this.user.full_name) : '✝')}
           </span>
           <div class="ig-cs-pill">
@@ -2648,7 +2716,7 @@ class CredoApp {
           const dispName = c.author?.full_name || handle;
           return `
             <div class="ig-cs-item" data-cid="${this.esc(cid)}">
-              <span class="avatar" style="--av-sz:34px;--av-bg:${this.esc(c.author?.avatar_color || '#1E3A5F')}">
+              <span class="avatar" style="--av-sz:34px;--av-bg:${this.esc(this.safeCssColor(c.author?.avatar_color, '#1E3A5F'))}">
                 ${cAv ? `<img src="${this.esc(cAv)}" alt="" loading="lazy" />` : this.initials(dispName)}
               </span>
               <div class="ig-cs-main">
@@ -2845,13 +2913,13 @@ class CredoApp {
       const stageMediaHtml = st.video_url
         ? `<div class="story-video-wrap">${imgSrc ? `<img src="${this.esc(imgSrc)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0" />` : ''}<video class="story-video-el" style="position:relative;z-index:1" src="${this.esc(st.video_url)}" autoplay playsinline loop ${muted ? 'muted' : ''}></video></div>`
         : st.youtube_id
-          ? `<div class="story-video-wrap">${imgSrc ? `<img src="${this.esc(imgSrc)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0" />` : ''}<iframe class="story-video-frame" style="position:relative;z-index:1" src="${this.esc(ytUrl)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`
+          ? `<div class="story-video-wrap">${imgSrc ? `<img src="${this.esc(imgSrc)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0" />` : ''}<iframe class="story-video-frame" style="position:relative;z-index:1" src="${this.esc(ytUrl)}" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`
           : (imgSrc ? `<img class="story-stage-bg" src="${this.esc(imgSrc)}" alt="" />` : '');
 
       const durMs = isVideoStory ? 18000 : 6000;
 
       dlg.innerHTML = `
-        <div class="story-stage" style="background:${this.esc(st.bg_gradient || '#0B1424')}">
+        <div class="story-stage" style="background:${this.esc(this.safeCssColor(st.bg_gradient, '#0B1424'))}">
           ${isVideoStory && imgSrc ? `<img class="story-stage-bg" src="${this.esc(imgSrc)}" alt="" style="filter:blur(28px) saturate(1.4);opacity:0.45" />` : ''}
           ${stageMediaHtml}
           <div class="story-stage-scrim" style="${isVideoStory ? 'pointer-events:none;background:linear-gradient(to bottom,rgba(0,0,0,0.65),transparent 24%,transparent 68%,rgba(0,0,0,0.88))' : ''}"></div>
@@ -2861,7 +2929,7 @@ class CredoApp {
             </div>
             <div class="story-top">
               <div style="display:flex;align-items:center;gap:10px;min-width:0">
-                <span class="avatar" style="--av-sz:36px;--av-bg:${this.esc(st.author?.avatar_color || '#0F1E36')}">
+                <span class="avatar" style="--av-sz:36px;--av-bg:${this.esc(this.safeCssColor(st.author?.avatar_color, '#0F1E36'))}">
                   ${authorAv ? `<img src="${this.esc(authorAv)}" alt="" />` : this.initials(st.author?.full_name)}
                 </span>
                 <div style="min-width:0">
@@ -2964,6 +3032,63 @@ class CredoApp {
       );
     }
     show(0);
+  }
+
+  _buildLegalSummaryCardsHtml(prefix, { prechecked = false } = {}) {
+    const chk = prechecked ? ' checked' : '';
+    const checkSvg = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5 8.2 14.2 15.6 6.4"/></svg>`;
+    return `
+      <div class="credo-terms-cards" id="${prefix}TermsCards">
+        <div class="credo-terms-card credo-terms-card--simple">
+          <label class="credo-terms-simple-row" for="${prefix}TermTos">
+            <span class="credo-terms-circle-check">
+              <input id="${prefix}TermTos" name="terms_tos" type="checkbox"${chk} required />
+              <span class="credo-terms-circle-ui" aria-hidden="true">${checkSvg}</span>
+            </span>
+            <span class="credo-terms-simple-copy">
+              Acepto los <a class="credo-terms-inline-link" href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y la <a class="credo-terms-inline-link" href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a> del registro en Credo.
+            </span>
+          </label>
+        </div>
+      </div>
+    `;
+  }
+
+  _bindLegalSummaryCards(root, prefix, onChange) {
+    const wrap = root?.querySelector(`#${prefix}TermsCards`);
+    if (!wrap || wrap.dataset.boundLegal === '1') return;
+    wrap.dataset.boundLegal = '1';
+    wrap.querySelectorAll('.credo-terms-inline-link').forEach((a) => {
+      a.addEventListener('click', (e) => e.stopPropagation());
+    });
+    wrap.querySelectorAll('.credo-terms-card input[type="checkbox"]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const card = inp.closest('.credo-terms-card');
+        if (inp.checked) card?.classList.remove('is-error');
+        onChange?.(inp);
+      });
+    });
+  }
+
+  _validateLegalSummaryCards(root, prefix) {
+    const wrap = root?.querySelector(`#${prefix}TermsCards`);
+    if (!wrap) return { ok: true, firstMissing: null };
+    let firstMissing = null;
+    wrap.querySelectorAll('.credo-terms-card').forEach((card) => {
+      if (card.hidden) {
+        card.classList.remove('is-error');
+        return;
+      }
+      const inp = card.querySelector('input[type="checkbox"]');
+      if (!inp) return;
+      if (!inp.checked) {
+        card.classList.add('is-error');
+        if (!firstMissing) firstMissing = inp;
+      } else {
+        card.classList.remove('is-error');
+      }
+    });
+    return { ok: !firstMissing, firstMissing };
   }
 
   renderAuthWidget(container, { initialMode = 'login', uidPrefix = 'm', onAuthenticated } = {}) {
@@ -3183,6 +3308,62 @@ class CredoApp {
       return () => clearTimeout(timerId);
     };
 
+    let topBackHandler = null;
+
+    const ICON_LAY = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+    const ICON_CLERGY = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4"/><path d="M10 4h4"/><path d="M6 10l6-4 6 4v11H6V10Z"/><path d="M10 21v-5a2 2 0 0 1 4 0v5"/></svg>`;
+    const ICON_GLOBE = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19"/><path d="M12 2.5a14.5 14.5 0 0 1 0 19"/><path d="M12 2.5a14.5 14.5 0 0 0 0 19"/></svg>`;
+    const ICON_CHEVRON_LEFT = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>`;
+    const ICON_GALLERY_SM = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-6 6-2-2-5 5"/></svg>`;
+    const ICON_ROLE_CHECK = `<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5 8.2 14.2 15.6 6.4"/></svg>`;
+
+    const updateTopChrome = ({
+      step = 1,
+      total = 2,
+      showProgress = true,
+      showHero = true,
+      showSeg = true,
+      heroTitle = 'Entrar a Credo',
+      heroSub = 'Tu espacio de fe y comunidad',
+      heroBeforeSeg = true,
+      showBack = false,
+      onBack = null,
+    } = {}) => {
+      const topBar = container.querySelector(`#${uidPrefix}TopBar`);
+      const topBackBtn = container.querySelector(`#${uidPrefix}TopBackBtn`);
+      const hairlineTrack = container.querySelector(`#${uidPrefix}HairlineTrack`);
+      const heroEl = container.querySelector(`#${uidPrefix}AuthHero`);
+      const heroTitleEl = container.querySelector(`#${uidPrefix}HeroTitle`);
+      const heroSubEl = container.querySelector(`#${uidPrefix}HeroSub`);
+      const modeSegEl = container.querySelector(`#${uidPrefix}ModeSeg`);
+
+      topBackHandler = showBack ? onBack : null;
+      if (topBar) topBar.hidden = !showProgress && !showBack;
+      if (topBackBtn) topBackBtn.hidden = !showBack;
+      if (hairlineTrack) {
+        hairlineTrack.hidden = !showProgress;
+        hairlineTrack.setAttribute('aria-valuemax', String(total));
+        hairlineTrack.setAttribute('aria-valuenow', String(step));
+        hairlineTrack.innerHTML = Array.from({ length: total }, (_, idx) => {
+          const filled = idx < step;
+          return `<span class="auth-hairline-seg${filled ? ' is-filled' : ''}"></span>`;
+        }).join('');
+      }
+      if (heroEl) {
+        heroEl.hidden = !showHero;
+        heroEl.classList.toggle('auth-hero--compact', !heroBeforeSeg);
+      }
+      if (heroTitleEl) heroTitleEl.textContent = heroTitle;
+      if (heroSubEl) heroSubEl.textContent = heroSub;
+      if (modeSegEl) {
+        modeSegEl.hidden = !showSeg;
+        modeSegEl.style.order = heroBeforeSeg ? '3' : '2';
+      }
+      if (heroEl) {
+        heroEl.style.order = heroBeforeSeg ? '2' : '3';
+      }
+    };
+
     const render = (animateDir = 0) => {
       stopCamera();
       const isReg = mode === 'register';
@@ -3190,20 +3371,37 @@ class CredoApp {
       const isClergy = roleKind === 'clergy';
       const tpl = getSelectedTemplate();
 
-      // Mount segmented pill bar ONCE so Liquid Glass pill glides continuously between Iniciar sesión & Crear cuenta!
+      // Mount top chrome + segmented pill bar ONCE so Liquid Glass pill glides continuously between Iniciar sesión & Crear cuenta!
       let modeSeg = container.querySelector(`#${uidPrefix}ModeSeg`);
       let authStage = container.querySelector(`#${uidPrefix}AuthStage`);
       if (!modeSeg || !authStage) {
         container.innerHTML = `
-          <div class="segmented" id="${uidPrefix}ModeSeg" style="margin-bottom:12px"${isRec ? ' hidden' : ''}>
-            <button type="button" class="seg-btn${!isReg ? ' is-active' : ''}" data-amode="login">${this.esc(d.profile.signIn)}</button>
-            <button type="button" class="seg-btn${isReg ? ' is-active' : ''}" data-amode="register">Crear cuenta</button>
+          <div class="auth-shell-root">
+            <div class="auth-top-bar" id="${uidPrefix}TopBar" style="order:1">
+              <button type="button" class="auth-top-back" id="${uidPrefix}TopBackBtn" aria-label="Volver" hidden>${ICON_CHEVRON_LEFT}</button>
+              <div class="auth-hairline-track" id="${uidPrefix}HairlineTrack" role="progressbar" aria-label="Progreso" aria-valuemin="1" aria-valuemax="2" aria-valuenow="1"></div>
+            </div>
+
+            <div class="auth-hero" id="${uidPrefix}AuthHero" style="order:2">
+              <img class="auth-hero-icon" src="/icons/credo-192.png?v=88" alt="Credo" width="60" height="60" />
+              <h1 class="auth-hero-title" id="${uidPrefix}HeroTitle">Entrar a Credo</h1>
+              <p class="auth-hero-sub" id="${uidPrefix}HeroSub">Tu espacio de fe y comunidad</p>
+            </div>
+
+            <div class="segmented auth-mode-seg" id="${uidPrefix}ModeSeg" style="order:3"${isRec ? ' hidden' : ''}>
+              <button type="button" class="seg-btn${!isReg ? ' is-active' : ''}" data-amode="login">Iniciar sesión</button>
+              <button type="button" class="seg-btn${isReg ? ' is-active' : ''}" data-amode="register">Crear cuenta</button>
+            </div>
+
+            <div id="${uidPrefix}AuthStage" style="order:4"></div>
           </div>
-          <div id="${uidPrefix}AuthStage"></div>
         `;
         modeSeg = container.querySelector(`#${uidPrefix}ModeSeg`);
         authStage = container.querySelector(`#${uidPrefix}AuthStage`);
         attachSegSpringPills(container);
+        container.querySelector(`#${uidPrefix}TopBackBtn`)?.addEventListener('click', () => {
+          topBackHandler?.();
+        });
         modeSeg?.addEventListener('click', (e) => {
           const b = e.target.closest('[data-amode]');
           if (!b || b.dataset.amode === mode) return;
@@ -3216,6 +3414,39 @@ class CredoApp {
         modeSeg.hidden = isRec;
         modeSeg.querySelectorAll('[data-amode]').forEach((btn) => {
           btn.classList.toggle('is-active', btn.dataset.amode === mode);
+        });
+      }
+
+      if (isRec) {
+        updateTopChrome({
+          showProgress: false,
+          showHero: false,
+          showSeg: false,
+          showBack: false,
+        });
+      } else if (!isReg) {
+        updateTopChrome({
+          step: 1,
+          total: 2,
+          showProgress: true,
+          showHero: true,
+          showSeg: true,
+          heroTitle: 'Entrar a Credo',
+          heroSub: 'Tu espacio de fe y comunidad',
+          heroBeforeSeg: true,
+          showBack: false,
+        });
+      } else {
+        updateTopChrome({
+          step: 1,
+          total: 4,
+          showProgress: true,
+          showHero: true,
+          showSeg: true,
+          heroTitle: 'Crea tu cuenta',
+          heroSub: 'Elige cómo quieres unirte a la comunidad',
+          heroBeforeSeg: true,
+          showBack: false,
         });
       }
 
@@ -3295,321 +3526,359 @@ class CredoApp {
             `}
           </div>
         ` : !isReg ? `
-          <form id="${uidPrefix}LoginForm" style="display:flex;flex-direction:column;gap:12px">
-            <div class="field">
-              <label for="${uidPrefix}LogId">Correo o usuario</label>
-              <input id="${uidPrefix}LogId" name="identifier" type="text" value="${this.esc(prefillLoginIdentifier)}" placeholder="tu@correo.com" required autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" />
-            </div>
-            <div class="field">
-              <label for="${uidPrefix}LogPass">Contraseña</label>
-              <div class="pass-wrap">
-                <input id="${uidPrefix}LogPass" name="password" type="password" placeholder="••••••••" required autocomplete="current-password" />
-                <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}LogPass" aria-pressed="false">Mostrar</button>
+          <form id="${uidPrefix}LoginForm" class="auth-wiz-form" novalidate>
+            <section class="auth-wiz-step" id="${uidPrefix}LogStep1" data-lstep="1">
+              <button type="button" class="credo-google-btn" id="${uidPrefix}LogGoogleBtn">${ICON_GOOGLE}<span>Continuar con Google</span></button>
+              <div class="credo-oauth-divider"><span>o inicia sesión con tu correo</span></div>
+
+              <div class="field">
+                <label for="${uidPrefix}LogId">Correo o usuario</label>
+                <input id="${uidPrefix}LogId" name="identifier" type="text" value="${this.esc(prefillLoginIdentifier)}" placeholder="tu@correo.com" required autocomplete="username" enterkeyhint="next" autocorrect="off" autocapitalize="none" spellcheck="false" />
               </div>
-            </div>
-            <div class="credo-forgot-row">
-              <button type="button" class="credo-forgot-btn" id="${uidPrefix}ForgotBtn">¿Olvidaste tu contraseña?</button>
-            </div>
-            <div class="credo-terms-sign-wrap">
-              <button type="button" class="credo-terms-sign-btn" id="${uidPrefix}LogTermsBtn" aria-pressed="false">
-                <span class="credo-terms-sign-left">
-                  <span class="credo-terms-check-orb" aria-hidden="true">
-                    <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 10.4 8.4 14 15.4 6.6"/></svg>
-                  </span>
-                  <span class="credo-terms-sign-copy">
-                    <strong id="${uidPrefix}LogTermsTitle">Aceptar Términos y Condiciones</strong>
-                    <small id="${uidPrefix}LogTermsSub">Toca para firmar digitalmente con clave cifrada</small>
-                  </span>
-                </span>
-                <span class="credo-terms-hash-tag" id="${uidPrefix}LogTermsTag">HASH</span>
-              </button>
-              <div class="credo-terms-links">
-                Consultar <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> y <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad</a>
+              <div class="field">
+                <label for="${uidPrefix}LogPass">Contraseña</label>
+                <div class="pass-wrap">
+                  <input id="${uidPrefix}LogPass" name="password" type="password" placeholder="••••••••" required autocomplete="current-password" enterkeyhint="next" />
+                  <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}LogPass" aria-pressed="false">Mostrar</button>
+                </div>
               </div>
-            </div>
-            <div class="field" id="${uidPrefix}Log2faWrap" hidden>
-              <label for="${uidPrefix}Log2fa">Código A2F (Google Authenticator)</label>
-              <input id="${uidPrefix}Log2fa" name="totp_code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" placeholder="000000" />
-            </div>
-            <div id="${uidPrefix}LogErr" class="claim-form-err" hidden role="alert"></div>
-            <button type="submit" class="btn btn-gold btn-block" id="${uidPrefix}LogSubmit">${this.esc(d.profile.signIn)}</button>
-            <div class="credo-oauth-divider"><span>o continúa con</span></div>
-            <button type="button" class="credo-google-btn" id="${uidPrefix}LogGoogleBtn">${ICON_GOOGLE}<span>Continuar con Google</span></button>
+              <div class="credo-forgot-row">
+                <button type="button" class="credo-forgot-btn" id="${uidPrefix}ForgotBtn">¿Olvidaste tu contraseña?</button>
+              </div>
+              <div id="${uidPrefix}LogStep1Err" class="claim-form-err" hidden role="alert"></div>
+              <button type="button" class="btn btn-gold btn-block auth-cta-pill" id="${uidPrefix}LogNextBtn">Siguiente</button>
+            </section>
+
+            <section class="auth-wiz-step" id="${uidPrefix}LogStep2" data-lstep="2" hidden>
+              <div class="auth-wiz-header">
+                <h2 class="auth-wiz-head" id="${uidPrefix}LogStep2Head" tabindex="-1">Último paso</h2>
+                <p class="auth-wiz-sub" id="${uidPrefix}LogStep2Sub">Confirma para completar tu acceso a Credo</p>
+              </div>
+              ${this._buildLegalSummaryCardsHtml(`${uidPrefix}Log`)}
+              <div class="field" id="${uidPrefix}Log2faWrap" hidden>
+                <label for="${uidPrefix}Log2fa">Código A2F (Google Authenticator)</label>
+                <input id="${uidPrefix}Log2fa" name="totp_code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" enterkeyhint="done" placeholder="000000" />
+              </div>
+              <div id="${uidPrefix}LogErr" class="claim-form-err" hidden role="alert"></div>
+              <div class="auth-wiz-nav">
+                <button type="button" class="btn btn-soft auth-wiz-back" id="${uidPrefix}LogBackBtn">Atrás</button>
+                <button type="submit" class="btn btn-gold auth-wiz-submit auth-cta-pill" id="${uidPrefix}LogSubmit">Entrar a Credo</button>
+              </div>
+            </section>
           </form>
         ` : `
-          <form id="${uidPrefix}RegForm" class="credo-reg-form" novalidate>
-            <div class="reg-role-cards" role="group" aria-label="Tipo de registro">
-              <button type="button" class="reg-role-btn" data-rkind="lay" aria-pressed="${!isClergy}">
-                <strong>Fiel Laico</strong>
-                <small>Verificación con documento y selfie</small>
-              </button>
-              <button type="button" class="reg-role-btn" data-rkind="clergy" aria-pressed="${isClergy}">
-                <strong>Clero / Consagrados</strong>
-                <small>Sacerdotes, diáconos, monjas e iglesias</small>
-              </button>
-            </div>
-            ${!isClergy ? `
-              <div class="credo-oauth-quick">
-                <button type="button" class="credo-google-btn" id="${uidPrefix}RegGoogleBtn">${ICON_GOOGLE}<span>Continuar con Google</span></button>
-                <div class="credo-oauth-divider"><span>o regístrate con tu documento</span></div>
-              </div>
-            ` : ''}
+          <form id="${uidPrefix}RegForm" class="credo-reg-form auth-wiz-form" novalidate>
+            <!-- STEP 1: CLEAN PROFILE SELECTION + GOOGLE AT TOP (NO CAMERA CLUTTER) -->
+            <section class="auth-wiz-step" id="${uidPrefix}RegStep1" data-rstep="1">
+              <button type="button" class="credo-google-btn" id="${uidPrefix}RegGoogleBtn">${ICON_GOOGLE}<span>Continuar con Google</span></button>
+              <div class="credo-oauth-divider"><span>o elige tu tipo de perfil</span></div>
 
-            ${isClergy ? `
-              <div style="padding:9px 11px;border-radius:10px;background:light-dark(rgba(10,132,255,0.08),rgba(10,132,255,0.16));font-size:0.78rem;line-height:1.38;color:var(--label)">
-                <strong>Solicitud oficial:</strong> Las cuentas de presbíteros, diáconos, vida consagrada e iglesias pasan por confirmación en el panel de Credo antes de activarse.
+              <div class="auth-role-stack" role="group" aria-label="Tipo de perfil">
+                <button type="button" class="auth-role-card" data-rkind="lay" aria-pressed="${!isClergy}">
+                  <span class="auth-role-ico" aria-hidden="true">${ICON_LAY}</span>
+                  <span class="auth-role-copy">
+                    <strong>Fiel Laico</strong>
+                    <small>Comunidad, oración y perfil verificado</small>
+                  </span>
+                  <span class="auth-role-radio" aria-hidden="true">${ICON_ROLE_CHECK}</span>
+                </button>
+                <button type="button" class="auth-role-card" data-rkind="clergy" aria-pressed="${isClergy}">
+                  <span class="auth-role-ico" aria-hidden="true">${ICON_CLERGY}</span>
+                  <span class="auth-role-copy">
+                    <strong>Clero / Consagrados</strong>
+                    <small>Sacerdotes, diáconos, religiosas e iglesias</small>
+                  </span>
+                  <span class="auth-role-radio" aria-hidden="true">${ICON_ROLE_CHECK}</span>
+                </button>
               </div>
-              <div class="field">
-                <label for="${uidPrefix}RegRank">Ministerio en la Iglesia</label>
-                <select id="${uidPrefix}RegRank" name="ecclesiastical_rank">
-                  <option value="priest">Sacerdote / Presbítero</option>
-                  <option value="deacon">Diácono</option>
-                  <option value="religious">Religiosa / Monja / Religioso</option>
-                  <option value="seminarian">Seminarista</option>
-                  <option value="monsignor">Monseñor</option>
-                  <option value="bishop">Obispo / Arzobispo</option>
-                  <option value="church">Parroquia / Iglesia</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="${uidPrefix}RegOffice">Parroquia, Diócesis o Congregación</label>
-                <input id="${uidPrefix}RegOffice" name="current_office_title" type="text" required placeholder="Ej. Parroquia San Juan Bautista" />
-              </div>
-            ` : '<input type="hidden" name="ecclesiastical_rank" value="lay" />'}
 
-            <!-- STEP 1: COUNTRY SELECTOR + MINIMALIST CAMERA VIEWFINDER -->
-            <div class="id-step-card" id="${uidPrefix}IdStepCard">
-              <div class="id-step-head">
-                <span class="id-step-num" id="${uidPrefix}Step1Badge">1</span>
-                <div>
-                  <div class="id-step-title">Documento de identidad</div>
-                  <div class="id-step-sub" id="${uidPrefix}MoldInstr">Selecciona tu país y fotografía el frente de tu documento.</div>
+              <button type="button" class="btn btn-gold btn-block auth-cta-pill" id="${uidPrefix}RegNext1Btn">Siguiente</button>
+            </section>
+
+            <!-- STEP 2: DEDICATED APPLE-WALLET IDENTITY VERIFICATION -->
+            <section class="auth-wiz-step" id="${uidPrefix}RegStep2" data-rstep="2" hidden>
+              <div class="auth-wiz-header">
+                <h2 class="auth-wiz-head" id="${uidPrefix}RegStep2Head" tabindex="-1">Verifica tu identidad</h2>
+                <p class="auth-wiz-sub" id="${uidPrefix}MoldInstr">Fotografía el frente de tu documento oficial</p>
+              </div>
+
+              <div class="auth-clergy-box" id="${uidPrefix}ClergyFieldsBox"${isClergy ? '' : ' hidden'}>
+                <div class="auth-clergy-notice">
+                  <strong>Solicitud oficial:</strong> Las cuentas de presbíteros, diáconos, vida consagrada e iglesias pasan por confirmación en el panel de Credo antes de activarse.
+                </div>
+                <div class="field">
+                  <label for="${uidPrefix}RegRank">Ministerio en la Iglesia</label>
+                  <select id="${uidPrefix}RegRank" name="ecclesiastical_rank">
+                    <option value="priest">Sacerdote / Presbítero</option>
+                    <option value="deacon">Diácono</option>
+                    <option value="religious">Religiosa / Monja / Religioso</option>
+                    <option value="seminarian">Seminarista</option>
+                    <option value="monsignor">Monseñor</option>
+                    <option value="bishop">Obispo / Arzobispo</option>
+                    <option value="church">Parroquia / Iglesia</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="${uidPrefix}RegOffice">Parroquia, Diócesis o Congregación</label>
+                  <input id="${uidPrefix}RegOffice" name="current_office_title" type="text" placeholder="Ej. Parroquia San Juan Bautista" />
                 </div>
               </div>
 
-              <div class="field" style="margin:0">
-                <label for="${uidPrefix}CountrySel">País del documento</label>
-                <div class="credo-select-wrap">
-                  <select id="${uidPrefix}CountrySel" name="country_code" class="credo-select-clean">
+              <div class="auth-id-stage" id="${uidPrefix}IdStepCard">
+                <div class="auth-country-pill">
+                  <span class="auth-country-ico" aria-hidden="true">${ICON_GLOBE}</span>
+                  <select id="${uidPrefix}CountrySel" name="country_code" class="auth-country-select" aria-label="País del documento">
                     ${buildCountryOptionsHtml(idCatalog.countries, selectedCountry)}
                   </select>
-                  <svg class="credo-select-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                  <svg class="auth-country-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </div>
-              </div>
 
-              <!-- Clean Minimalist Camera / Photo Frame (no overlapping boxes) -->
-              <div class="id-viewfinder" id="${uidPrefix}IdViewfinder" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
-                <div class="id-vf-corner tl" aria-hidden="true"></div>
-                <div class="id-vf-corner tr" aria-hidden="true"></div>
-                <div class="id-vf-corner bl" aria-hidden="true"></div>
-                <div class="id-vf-corner br" aria-hidden="true"></div>
-                <div class="id-vf-scanline" id="${uidPrefix}IdScanline" hidden aria-hidden="true"></div>
+                <!-- Clean Obsidian Document Scanner Viewfinder -->
+                <div class="id-viewfinder auth-id-scanner" id="${uidPrefix}IdViewfinder" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
+                  <div class="auth-id-silhouette" aria-hidden="true">
+                    <div class="auth-id-sil-bar"></div>
+                    <div class="auth-id-sil-row">
+                      <div class="auth-id-sil-photo"></div>
+                      <div class="auth-id-sil-lines"><span></span><span></span><span></span></div>
+                    </div>
+                  </div>
+                  <div class="auth-id-beam" aria-hidden="true"></div>
+                  <div class="id-vf-corner tl" aria-hidden="true"></div>
+                  <div class="id-vf-corner tr" aria-hidden="true"></div>
+                  <div class="id-vf-corner bl" aria-hidden="true"></div>
+                  <div class="id-vf-corner br" aria-hidden="true"></div>
+                  <div class="id-vf-scanline" id="${uidPrefix}IdScanline" hidden aria-hidden="true"></div>
 
-                <button type="button" class="id-vf-idle" id="${uidPrefix}IdVfIdle">
-                  <span class="id-vf-icon-ring">${SVG.cameraLg}</span>
-                  <span class="id-vf-label">Encuadra tu documento aquí</span>
-                </button>
+                  <button type="button" class="id-vf-idle" id="${uidPrefix}IdVfIdle">
+                    <span class="id-vf-icon-ring">${SVG.cameraLg}</span>
+                    <span class="id-vf-label">Encuadra tu documento aquí</span>
+                  </button>
 
-                <video id="${uidPrefix}IdVideo" class="id-vf-video" autoplay playsinline muted hidden></video>
-                <img id="${uidPrefix}IdPhotoPrev" class="id-vf-preview" alt="Vista previa de documento" hidden />
-              </div>
-
-              <!-- Active Camera Shutter Bar (shown only while live video is open) -->
-              <div class="id-cam-actions" id="${uidPrefix}IdCamBar" hidden>
-                <button type="button" class="btn btn-gold id-btn-inline" id="${uidPrefix}IdCamSnapBtn">${SVG.shutter}<span>Tomar foto</span></button>
-                <button type="button" class="btn-ghost-sm" id="${uidPrefix}IdCamCloseBtn">Cancelar</button>
-              </div>
-
-              <!-- Clean Action Buttons -->
-              <div class="id-btn-row" id="${uidPrefix}IdActionRow">
-                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}IdCamOpenBtn">${SVG.camera}<span>Foto</span></button>
-                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}IdUploadBtn">${SVG.upload}<span>Subir</span></button>
-              </div>
-              <input id="${uidPrefix}IdPhotoFile" type="file" accept="image/*" hidden />
-
-              <div id="${uidPrefix}IdStatus" hidden></div>
-              <div id="${uidPrefix}IdChecks" class="id-checks-grid" hidden></div>
-              <div id="${uidPrefix}SuggestCountryWrap" hidden></div>
-            </div>
-
-            <!-- STEP 2: SELFIE BIOMETRIC VERIFICATION -->
-            <div class="id-step-card id-step-card--locked" id="${uidPrefix}SelfieStepCard">
-              <div class="id-step-head">
-                <span class="id-step-num" id="${uidPrefix}Step2Badge">2</span>
-                <div>
-                  <div class="id-step-title">Comprobación facial</div>
-                  <div class="id-step-sub">Toma una selfie para confirmar que eres el titular y aplicar tus datos.</div>
+                  <video id="${uidPrefix}IdVideo" class="id-vf-video" autoplay playsinline muted hidden></video>
+                  <img id="${uidPrefix}IdPhotoPrev" class="id-vf-preview" alt="Vista previa de documento" hidden />
                 </div>
+
+                <div class="id-cam-actions" id="${uidPrefix}IdCamBar" hidden>
+                  <button type="button" class="btn btn-gold id-btn-inline" id="${uidPrefix}IdCamSnapBtn">${SVG.shutter}<span>Capturar</span></button>
+                  <button type="button" class="btn-ghost-sm" id="${uidPrefix}IdCamCloseBtn">Cancelar</button>
+                </div>
+
+                <div class="auth-id-actions" id="${uidPrefix}IdActionRow">
+                  <button type="button" class="auth-id-btn auth-id-btn--primary" id="${uidPrefix}IdCamOpenBtn">${SVG.camera}<span>Tomar foto</span></button>
+                  <button type="button" class="auth-id-btn auth-id-btn--neutral" id="${uidPrefix}IdUploadBtn">${ICON_GALLERY_SM}<span>Subir imagen</span></button>
+                </div>
+                <input id="${uidPrefix}IdPhotoFile" type="file" accept="image/*" hidden />
+
+                <div id="${uidPrefix}IdStatus" hidden></div>
+                <div id="${uidPrefix}IdChecks" class="id-checks-grid" hidden></div>
+                <div id="${uidPrefix}SuggestCountryWrap" hidden></div>
               </div>
 
-              <!-- Live Front Camera Box (shown only when Taking Selfie) -->
-              <div id="${uidPrefix}SelfieCamBox" class="id-cam-box" hidden>
-                <div class="id-cam-viewport id-cam-viewport--selfie">
-                  <video id="${uidPrefix}SelfieVideo" autoplay playsinline muted class="is-mirrored"></video>
-                  <div class="selfie-oval-guide" aria-hidden="true">
-                    <div class="selfie-oval-ring"></div>
-                    <span>Centra tu rostro</span>
+              <!-- Calm Face-ID next-step teaser (expands automatically after ID scan) -->
+              <div class="auth-selfie-teaser" id="${uidPrefix}SelfieTeaserRow">
+                ${SVG.faceId}
+                <span>Siguiente paso: comprobación facial (selfie)</span>
+              </div>
+
+              <!-- Progressive Selfie Verification Card (revealed after ID scan) -->
+              <div class="id-step-card id-step-card--locked" id="${uidPrefix}SelfieStepCard" hidden>
+                <div class="id-step-head">
+                  <span class="id-step-num" id="${uidPrefix}Step2Badge">2</span>
+                  <div>
+                    <div class="id-step-title">Comprobación facial</div>
+                    <div class="id-step-sub">Toma una selfie para confirmar que eres el titular y aplicar tus datos.</div>
                   </div>
                 </div>
-                <div class="id-cam-actions">
-                  <button type="button" class="btn btn-gold id-btn-inline" id="${uidPrefix}SelfieCamSnapBtn">${SVG.shutter}<span>Capturar selfie</span></button>
-                  <button type="button" class="btn-ghost-sm" id="${uidPrefix}SelfieCamCloseBtn">Cancelar</button>
+
+                <div id="${uidPrefix}SelfieCamBox" class="id-cam-box" hidden>
+                  <div class="id-cam-viewport id-cam-viewport--selfie">
+                    <video id="${uidPrefix}SelfieVideo" autoplay playsinline muted class="is-mirrored"></video>
+                    <div class="selfie-oval-guide" aria-hidden="true">
+                      <div class="selfie-oval-ring"></div>
+                      <span>Centra tu rostro</span>
+                    </div>
+                  </div>
+                  <div class="id-cam-actions">
+                    <button type="button" class="btn btn-gold id-btn-inline" id="${uidPrefix}SelfieCamSnapBtn">${SVG.shutter}<span>Capturar selfie</span></button>
+                    <button type="button" class="btn-ghost-sm" id="${uidPrefix}SelfieCamCloseBtn">Cancelar</button>
+                  </div>
+                </div>
+
+                <img id="${uidPrefix}SelfiePrev" class="selfie-preview-img" alt="Vista previa de selfie" hidden />
+
+                <div class="id-btn-row" id="${uidPrefix}SelfieBtns">
+                  <button type="button" class="cedula-ocr-btn" id="${uidPrefix}SelfieCamOpenBtn" disabled>${SVG.faceId}<span>Tomar selfie</span></button>
+                  <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}SelfieUploadBtn" disabled>${SVG.upload}<span>Subir selfie</span></button>
+                </div>
+                <input id="${uidPrefix}SelfieFile" type="file" accept="image/*" hidden />
+
+                <div id="${uidPrefix}SelfieStatus" hidden></div>
+              </div>
+
+              <!-- Progressive Extracted Identity Fields (revealed after ID scan / manual review) -->
+              <div class="id-extracted-card" id="${uidPrefix}VerifiedFieldsCard" hidden>
+                <div class="id-extracted-head" id="${uidPrefix}VerifiedFieldsHead">
+                  ${SVG.lock}
+                  <span>Datos extraídos del documento</span>
+                </div>
+
+                <div class="field" id="${uidPrefix}NameGroup">
+                  <label for="${uidPrefix}RegName">Nombre y apellidos completos</label>
+                  <input
+                    id="${uidPrefix}RegName"
+                    name="full_name"
+                    type="text"
+                    required
+                    readonly
+                    autocomplete="name"
+                    aria-invalid="false"
+                    placeholder="Se llena al confirmar tu selfie"
+                  />
+                  <div id="${uidPrefix}NameErr" class="field-error-msg">
+                    ${SVG.alert}
+                    <span id="${uidPrefix}NameErrTxt">Completa tu nombre y apellidos del documento.</span>
+                  </div>
+                </div>
+
+                <div class="field" id="${uidPrefix}CedulaGroup">
+                  <label for="${uidPrefix}RegCedula" id="${uidPrefix}DocNumLabel">${this.esc(tpl?.id_number?.label || 'Número de documento')}</label>
+                  <input
+                    id="${uidPrefix}RegCedula"
+                    name="cedula"
+                    type="text"
+                    required
+                    readonly
+                    autocorrect="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    aria-invalid="false"
+                    placeholder="Se llena al confirmar tu selfie"
+                  />
+                  <div id="${uidPrefix}CedulaErr" class="field-error-msg">
+                    ${SVG.alert}
+                    <span id="${uidPrefix}CedulaErrTxt">Número de documento no válido.</span>
+                  </div>
+                </div>
+
+                <div id="${uidPrefix}ManualFallbackBar" class="id-manual-bar" hidden>
+                  <button type="button" class="id-manual-link" id="${uidPrefix}EnableManualBtn">
+                    ¿Documento dañado o borroso? Enviar fotos a revisión manual
+                  </button>
                 </div>
               </div>
 
-              <img id="${uidPrefix}SelfiePrev" class="selfie-preview-img" alt="Vista previa de selfie" hidden />
-
-              <div class="id-btn-row" id="${uidPrefix}SelfieBtns">
-                <button type="button" class="cedula-ocr-btn" id="${uidPrefix}SelfieCamOpenBtn" disabled>${SVG.faceId}<span>Tomar selfie</span></button>
-                <button type="button" class="cedula-ocr-btn cedula-ocr-btn--alt" id="${uidPrefix}SelfieUploadBtn" disabled>${SVG.upload}<span>Subir selfie</span></button>
+              <div id="${uidPrefix}RegStep2IdErr" class="claim-form-err" hidden role="alert"></div>
+              <div class="auth-wiz-nav">
+                <button type="button" class="btn btn-soft auth-wiz-back" id="${uidPrefix}RegBack2Btn">Atrás</button>
+                <button type="button" class="btn btn-gold auth-wiz-next auth-cta-pill" id="${uidPrefix}RegNext2Btn">Siguiente</button>
               </div>
-              <input id="${uidPrefix}SelfieFile" type="file" accept="image/*" hidden />
+            </section>
 
-              <div id="${uidPrefix}SelfieStatus" hidden></div>
-            </div>
-
-            <!-- AUTO-FILLED IDENTITY FIELDS -->
-            <div class="id-extracted-card" id="${uidPrefix}VerifiedFieldsCard">
-              <div class="id-extracted-head" id="${uidPrefix}VerifiedFieldsHead">
-                ${SVG.lock}
-                <span>Datos extraídos del documento</span>
+            <!-- STEP 3: DEDICATED ACCOUNT CREDENTIALS -->
+            <section class="auth-wiz-step" id="${uidPrefix}RegStep3" data-rstep="3" hidden>
+              <div class="auth-wiz-header">
+                <h2 class="auth-wiz-head" id="${uidPrefix}RegStep3Head" tabindex="-1">Tus datos de acceso</h2>
+                <p class="auth-wiz-sub">Protege tu cuenta con tu teléfono, correo y clave</p>
               </div>
 
-              <div class="field" id="${uidPrefix}NameGroup">
-                <label for="${uidPrefix}RegName">Nombre y apellidos completos</label>
+              <div class="field" id="${uidPrefix}PhoneGroup">
+                <label for="${uidPrefix}RegPhone">Teléfono</label>
                 <input
-                  id="${uidPrefix}RegName"
-                  name="full_name"
-                  type="text"
+                  id="${uidPrefix}RegPhone"
+                  name="phone"
+                  type="tel"
                   required
-                  readonly
-                  autocomplete="name"
-                  aria-invalid="false"
-                  placeholder="Se llena al confirmar tu selfie"
-                />
-                <div id="${uidPrefix}NameErr" class="field-error-msg">
-                  ${SVG.alert}
-                  <span id="${uidPrefix}NameErrTxt">Completa tu nombre y apellidos del documento.</span>
-                </div>
-              </div>
-
-              <div class="field" id="${uidPrefix}CedulaGroup">
-                <label for="${uidPrefix}RegCedula" id="${uidPrefix}DocNumLabel">${this.esc(tpl?.id_number?.label || 'Número de documento')}</label>
-                <input
-                  id="${uidPrefix}RegCedula"
-                  name="cedula"
-                  type="text"
-                  required
-                  readonly
-                  autocorrect="off"
-                  autocapitalize="characters"
-                  spellcheck="false"
-                  aria-invalid="false"
-                  placeholder="Se llena al confirmar tu selfie"
-                />
-                <div id="${uidPrefix}CedulaErr" class="field-error-msg">
-                  ${SVG.alert}
-                  <span id="${uidPrefix}CedulaErrTxt">Número de documento no válido.</span>
-                </div>
-              </div>
-
-              <div id="${uidPrefix}ManualFallbackBar" class="id-manual-bar" hidden>
-                <button type="button" class="id-manual-link" id="${uidPrefix}EnableManualBtn">
-                  ¿Documento dañado o borroso? Enviar fotos a revisión manual
-                </button>
-              </div>
-            </div>
-
-            <!-- STEP 3: ACCOUNT CREDENTIALS -->
-            <div class="field" id="${uidPrefix}PhoneGroup">
-              <label for="${uidPrefix}RegPhone">Teléfono / WhatsApp</label>
-              <input
-                id="${uidPrefix}RegPhone"
-                name="phone"
-                type="tel"
-                required
-                autocomplete="tel"
-                enterkeyhint="next"
-                aria-invalid="false"
-                placeholder="+1 809-000-0000"
-              />
-              <div id="${uidPrefix}PhoneErr" class="field-error-msg">
-                ${SVG.alert}<span>Ingresa un número de teléfono válido.</span>
-              </div>
-            </div>
-
-            <div class="field" id="${uidPrefix}EmailGroup">
-              <label for="${uidPrefix}RegEmail">Correo electrónico</label>
-              <div class="credo-email-verify-row">
-                <input
-                  id="${uidPrefix}RegEmail"
-                  name="email"
-                  type="email"
-                  required
-                  autocomplete="username"
-                  spellcheck="false"
+                  autocomplete="tel"
                   enterkeyhint="next"
                   aria-invalid="false"
-                  placeholder="tu@correo.com"
+                  placeholder="+1 809 555 0142"
                 />
-                <button type="button" class="credo-email-verify-btn" id="${uidPrefix}SendEmailOtpBtn">Enviar código</button>
-              </div>
-              <div id="${uidPrefix}EmailVerifiedBadge" class="credo-email-verified-badge" hidden>
-                ${SVG.check}<span>Correo verificado con código</span>
-              </div>
-              <div id="${uidPrefix}EmailOtpBox" class="credo-email-otp-box" hidden>
-                <div class="credo-email-otp-head">
-                  <span id="${uidPrefix}EmailOtpPrompt">Ingresa el código de 6 dígitos enviado a tu correo:</span>
-                  <button type="button" class="credo-otp-resend-link" id="${uidPrefix}RegResendOtpBtn">Reenviar</button>
+                <div id="${uidPrefix}PhoneErr" class="field-error-msg">
+                  ${SVG.alert}<span>Ingresa un número de teléfono válido.</span>
                 </div>
-                ${buildOtpStripHtml(`${uidPrefix}RegOtpStrip`, 'Código de correo')}
-                <div id="${uidPrefix}EmailOtpStatus" class="credo-otp-status" hidden></div>
               </div>
-              <div id="${uidPrefix}EmailErr" class="field-error-msg">
-                ${SVG.alert}<span>Ingresa un correo electrónico válido.</span>
-              </div>
-            </div>
 
-            <div class="field" id="${uidPrefix}PassGroup">
-              <label for="${uidPrefix}RegPass">Contraseña (mín. 6 caracteres)</label>
-              <div class="pass-wrap">
-                <input
-                  id="${uidPrefix}RegPass"
-                  name="password"
-                  type="password"
-                  minlength="6"
-                  required
-                  autocomplete="new-password"
-                  enterkeyhint="done"
-                  aria-invalid="false"
-                  placeholder="Mínimo 6 caracteres"
-                />
-                <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}RegPass" aria-pressed="false">Mostrar</button>
+              <div class="field" id="${uidPrefix}EmailGroup">
+                <label for="${uidPrefix}RegEmail">Correo electrónico</label>
+                <div class="auth-email-combo">
+                  <input
+                    id="${uidPrefix}RegEmail"
+                    name="email"
+                    type="email"
+                    required
+                    autocomplete="username"
+                    spellcheck="false"
+                    enterkeyhint="next"
+                    aria-invalid="false"
+                    placeholder="maria@correo.com"
+                  />
+                  <button type="button" class="auth-email-pill-btn" id="${uidPrefix}SendEmailOtpBtn">Enviar código</button>
+                </div>
+                <p class="auth-field-helper">Enviaremos un código de 6 dígitos</p>
+                <div id="${uidPrefix}EmailVerifiedBadge" class="credo-email-verified-badge" hidden>
+                  ${SVG.check}<span>Correo verificado con código</span>
+                </div>
+                <div id="${uidPrefix}EmailOtpBox" class="credo-email-otp-box" hidden>
+                  <div class="credo-email-otp-head">
+                    <span id="${uidPrefix}EmailOtpPrompt">Ingresa el código de 6 dígitos enviado a tu correo:</span>
+                    <button type="button" class="credo-otp-resend-link" id="${uidPrefix}RegResendOtpBtn">Reenviar</button>
+                  </div>
+                  ${buildOtpStripHtml(`${uidPrefix}RegOtpStrip`, 'Código de correo')}
+                  <div id="${uidPrefix}EmailOtpStatus" class="credo-otp-status" hidden></div>
+                </div>
+                <div id="${uidPrefix}EmailErr" class="field-error-msg">
+                  ${SVG.alert}<span>Ingresa un correo electrónico válido.</span>
+                </div>
               </div>
-              <div id="${uidPrefix}PassErr" class="field-error-msg">
-                ${SVG.alert}<span>La contraseña debe tener al menos 6 caracteres.</span>
+
+              <div class="field" id="${uidPrefix}PassGroup">
+                <label for="${uidPrefix}RegPass">Contraseña</label>
+                <div class="pass-wrap">
+                  <input
+                    id="${uidPrefix}RegPass"
+                    name="password"
+                    type="password"
+                    minlength="6"
+                    required
+                    autocomplete="new-password"
+                    enterkeyhint="next"
+                    aria-invalid="false"
+                    placeholder="••••••••"
+                  />
+                  <button type="button" class="pass-toggle-btn" data-toggle-pass="${uidPrefix}RegPass" aria-pressed="false">Mostrar</button>
+                </div>
+                <div class="auth-pass-strength" aria-hidden="true">
+                  <span class="auth-pass-strength-fill" id="${uidPrefix}PassStrengthFill"></span>
+                </div>
+                <p class="auth-field-helper">Mínimo 6 caracteres</p>
+                <div id="${uidPrefix}PassErr" class="field-error-msg">
+                  ${SVG.alert}<span>La contraseña debe tener al menos 6 caracteres.</span>
+                </div>
               </div>
-            </div>
 
-            <div class="credo-legal-box" id="${uidPrefix}TermsGroup">
-              <label class="credo-legal-check">
-                <input id="${uidPrefix}RegTerms" name="terms_accepted" type="checkbox" required />
-                <span>
-                  Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a> (incluyendo exoneración por fuerza mayor, ciberataques de terceros y pérdida de datos) y la
-                  <a href="/privacidad" target="_blank" rel="noopener noreferrer">Política de Privacidad y Biometría</a>, y declaro bajo fe de juramento que el documento y la selfie me pertenecen y son auténticos.
-                </span>
-              </label>
-              <div id="${uidPrefix}TermsErr" class="field-error-msg">
-                ${SVG.alert}<span>Debes aceptar los Términos y Condiciones y la Política de Privacidad para continuar.</span>
+              <div id="${uidPrefix}RegStep3Err" class="claim-form-err" hidden role="alert"></div>
+              <div class="auth-wiz-nav">
+                <button type="button" class="btn btn-soft auth-wiz-back" id="${uidPrefix}RegBack3Btn">Atrás</button>
+                <button type="button" class="btn btn-gold auth-wiz-next auth-cta-pill" id="${uidPrefix}RegNext3Btn">Siguiente</button>
               </div>
-            </div>
+            </section>
 
-            <div id="${uidPrefix}RegGlobalErr" class="claim-form-err" hidden role="alert"></div>
-            <div id="${uidPrefix}LiveAnnouncer" class="visually-hidden" aria-live="polite"></div>
-
-            <button type="submit" class="btn btn-gold btn-block" id="${uidPrefix}RegSubmit">
-              ${isClergy ? 'Enviar solicitud verificada' : 'Crear cuenta verificada'}
-            </button>
+            <!-- STEP 4: FINAL TERMS & 4-LINE BLUE LEGAL SUMMARIES -->
+            <section class="auth-wiz-step" id="${uidPrefix}RegStep4" data-rstep="4" hidden>
+              <div class="auth-wiz-header">
+                <h2 class="auth-wiz-head" id="${uidPrefix}RegStep4Head" tabindex="-1">Último paso</h2>
+                <p class="auth-wiz-sub" id="${uidPrefix}RegStep4Sub">Confirma para crear tu cuenta y entrar a Credo</p>
+              </div>
+              ${this._buildLegalSummaryCardsHtml(`${uidPrefix}Reg`, { includeIdentityOath: true })}
+              <div id="${uidPrefix}RegGlobalErr" class="claim-form-err" hidden role="alert"></div>
+              <div id="${uidPrefix}LiveAnnouncer" class="visually-hidden" aria-live="polite"></div>
+              <div class="auth-wiz-nav">
+                <button type="button" class="btn btn-soft auth-wiz-back" id="${uidPrefix}RegBack4Btn">Atrás</button>
+                <button type="submit" class="btn btn-gold auth-wiz-submit auth-cta-pill" id="${uidPrefix}RegSubmit">
+                  ${isClergy ? 'Enviar solicitud verificada' : 'Entrar a Credo'}
+                </button>
+              </div>
+            </section>
           </form>
         `}
       `;
@@ -3629,12 +3898,20 @@ class CredoApp {
         });
       });
 
+      const clergyBox = container.querySelector(`#${uidPrefix}ClergyFieldsBox`);
       container.querySelectorAll('[data-rkind]').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (btn.dataset.rkind === roleKind) return;
-          const dir = btn.dataset.rkind === 'clergy' ? 1 : -1;
           roleKind = btn.dataset.rkind;
-          render(dir);
+          container.querySelectorAll('[data-rkind]').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.rkind === roleKind));
+          });
+          if (clergyBox) clergyBox.hidden = roleKind !== 'clergy';
+          const regSub = container.querySelector(`#${uidPrefix}RegSubmit`);
+          if (regSub && regSub.textContent !== 'Continuar con Google') {
+            regSub.textContent = roleKind === 'clergy' ? 'Enviar solicitud verificada' : 'Entrar a Credo';
+          }
+          this.springs?.springPopElement(btn, 1.02);
         });
       });
 
@@ -3795,140 +4072,174 @@ class CredoApp {
 
       const loginForm = container.querySelector(`#${uidPrefix}LoginForm`);
       if (loginForm) {
-        let loginTermsSigned = false;
-        const termsBtn = container.querySelector(`#${uidPrefix}LogTermsBtn`);
-        const termsTitle = container.querySelector(`#${uidPrefix}LogTermsTitle`);
-        const termsSub = container.querySelector(`#${uidPrefix}LogTermsSub`);
-        const termsTag = container.querySelector(`#${uidPrefix}LogTermsTag`);
+        let logStep = 1;
+        let pendingAuthMethod = pendingGoogleIdToken ? 'google' : 'password';
+        const step1El = container.querySelector(`#${uidPrefix}LogStep1`);
+        const step2El = container.querySelector(`#${uidPrefix}LogStep2`);
+        const step2Head = container.querySelector(`#${uidPrefix}LogStep2Head`);
+        const step2Sub = container.querySelector(`#${uidPrefix}LogStep2Sub`);
+        const step1Err = container.querySelector(`#${uidPrefix}LogStep1Err`);
         const errBox = container.querySelector(`#${uidPrefix}LogErr`);
         const logGoogleBtn = container.querySelector(`#${uidPrefix}LogGoogleBtn`);
+        const logNextBtn = container.querySelector(`#${uidPrefix}LogNextBtn`);
+        const logBackBtn = container.querySelector(`#${uidPrefix}LogBackBtn`);
+        const subBtn = container.querySelector(`#${uidPrefix}LogSubmit`);
         const logIdInp = container.querySelector(`#${uidPrefix}LogId`);
         const logPassInp = container.querySelector(`#${uidPrefix}LogPass`);
 
-        const setTermsSignedUi = (signed) => {
-          loginTermsSigned = Boolean(signed);
-          termsBtn?.classList.toggle('is-signed', loginTermsSigned);
-          termsBtn?.classList.remove('is-error');
-          termsBtn?.setAttribute('aria-pressed', String(loginTermsSigned));
-          if (termsTitle) {
-            termsTitle.textContent = loginTermsSigned
-              ? 'Términos y Condiciones aceptados'
-              : 'Aceptar Términos y Condiciones';
+        const syncStep2Copy = () => {
+          const isGoogle = pendingAuthMethod === 'google' || Boolean(pendingGoogleIdToken);
+          if (step2Sub) {
+            step2Sub.textContent = isGoogle
+              ? 'Un paso más para continuar con Google. Marca para aceptar los términos del registro.'
+              : 'Marca para confirmar y entrar a Credo';
           }
-          if (termsSub) {
-            termsSub.textContent = loginTermsSigned
-              ? 'Firma criptográfica lista para verificación'
-              : 'Toca para firmar digitalmente con clave cifrada';
-          }
-          if (termsTag) {
-            termsTag.textContent = loginTermsSigned ? '✓ HASH' : 'HASH';
+          if (subBtn) {
+            subBtn.textContent = pendingGoogleIdToken
+              ? 'Verificar código y entrar'
+              : isGoogle
+                ? 'Continuar con Google'
+                : 'Entrar a Credo';
           }
         };
 
+        const goToLoginStep = (nextStep, dir = 1, { focusTarget } = {}) => {
+          logStep = nextStep;
+          if (step1El) step1El.hidden = nextStep !== 1;
+          if (step2El) step2El.hidden = nextStep !== 2;
+          if (step1Err) step1Err.hidden = true;
+          if (errBox && !pendingGoogleIdToken) errBox.hidden = true;
+          updateTopChrome({
+            step: nextStep,
+            total: 2,
+            showProgress: true,
+            showHero: nextStep === 1,
+            showSeg: nextStep === 1,
+            heroTitle: 'Entrar a Credo',
+            heroSub: 'Tu espacio de fe y comunidad',
+            heroBeforeSeg: true,
+            showBack: nextStep > 1,
+            onBack: () => logBackBtn?.click(),
+          });
+          syncStep2Copy();
+          const activeEl = nextStep === 1 ? step1El : step2El;
+          if (activeEl) {
+            springMorphPanel(activeEl, { xOffset: dir * 18, yOffset: 6 });
+          }
+          setTimeout(() => {
+            if (focusTarget) focusTarget.focus();
+            else if (nextStep === 2) step2Head?.focus();
+            else logIdInp?.focus();
+          }, 40);
+        };
+
+        this._bindLegalSummaryCards(loginForm, `${uidPrefix}Log`, () => {
+          if (errBox) errBox.hidden = true;
+        });
+
         if (pendingGoogleIdToken) {
-          setTermsSignedUi(true);
+          loginForm.querySelectorAll(`#${uidPrefix}LogTermsCards input[type="checkbox"]`).forEach((inp) => {
+            inp.checked = true;
+          });
           const otpWrap = container.querySelector(`#${uidPrefix}Log2faWrap`);
           const otpInp = container.querySelector(`#${uidPrefix}Log2fa`);
           if (otpWrap) otpWrap.hidden = false;
-          if (logIdInp) logIdInp.required = false;
-          if (logPassInp) logPassInp.required = false;
+          goToLoginStep(2, 0, { focusTarget: otpInp });
           if (errBox) {
             errBox.textContent = 'Ingresa el código de 6 dígitos de tu Google Authenticator para completar tu acceso con Google.';
             errBox.hidden = false;
           }
-          setTimeout(() => otpInp?.focus(), 60);
         }
 
         [logIdInp, logPassInp].forEach((inp) => {
           inp?.addEventListener('input', () => {
+            if (step1Err) step1Err.hidden = true;
             if (pendingGoogleIdToken) {
               pendingGoogleIdToken = '';
-              if (logIdInp) logIdInp.required = true;
-              if (logPassInp) logPassInp.required = true;
+              pendingAuthMethod = 'password';
+            }
+          });
+          inp?.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (inp === logIdInp && !String(logPassInp?.value || '')) {
+              logPassInp?.focus();
+            } else {
+              advanceLoginStep1();
             }
           });
         });
 
         container.querySelector(`#${uidPrefix}ForgotBtn`)?.addEventListener('click', () => {
-          const typedId = String(container.querySelector(`#${uidPrefix}LogId`)?.value || '').trim();
+          const typedId = String(logIdInp?.value || '').trim();
           recState.identifier = typedId;
           recState.step = 'request';
           mode = 'recover';
           render(1);
         });
 
-        termsBtn?.addEventListener('click', () => {
-          setTermsSignedUi(!loginTermsSigned);
-          if (loginTermsSigned && errBox) errBox.hidden = true;
-          this.springs?.springPopElement(termsBtn, 1.03);
-        });
-
-        logGoogleBtn?.addEventListener('click', async () => {
-          if (!loginTermsSigned) {
-            termsBtn?.classList.add('is-error');
-            if (errBox) {
-              errBox.textContent = 'Pulsa el botón «Aceptar Términos y Condiciones» para confirmar tu firma digital.';
-              errBox.hidden = false;
+        const advanceLoginStep1 = () => {
+          const idVal = String(logIdInp?.value || '').trim();
+          const passVal = String(logPassInp?.value || '');
+          if (!idVal) {
+            if (step1Err) {
+              step1Err.textContent = 'Ingresa tu correo electrónico o nombre de usuario.';
+              step1Err.hidden = false;
             }
-            termsBtn?.focus();
+            logIdInp?.focus();
             return;
           }
-          if (errBox) errBox.hidden = true;
-          logGoogleBtn.disabled = true;
-          const labelSpan = logGoogleBtn.querySelector('span');
-          const origTxt = labelSpan ? labelSpan.textContent : '';
-          if (labelSpan) labelSpan.textContent = 'Conectando con Google…';
-          try {
-            const res = await this.authenticateWithGoogle({ termsAccepted: true });
-            if (res?.cancelled) {
-              if (labelSpan) labelSpan.textContent = origTxt || 'Continuar con Google';
-              logGoogleBtn.disabled = false;
-              return;
+          if (!passVal) {
+            if (step1Err) {
+              step1Err.textContent = 'Ingresa tu contraseña para continuar.';
+              step1Err.hidden = false;
             }
-            if (res?.requires_2fa) {
-              pendingGoogleIdToken = res.idToken || '';
-              if (logIdInp) logIdInp.required = false;
-              if (logPassInp) logPassInp.required = false;
-              const otpWrap = container.querySelector(`#${uidPrefix}Log2faWrap`);
-              const otpInp = container.querySelector(`#${uidPrefix}Log2fa`);
-              if (otpWrap) otpWrap.hidden = false;
-              if (errBox) {
-                errBox.textContent = res.message || 'Ingresa tu código A2F de Google Authenticator.';
-                errBox.hidden = false;
-              }
-              if (labelSpan) labelSpan.textContent = origTxt || 'Continuar con Google';
-              logGoogleBtn.disabled = false;
-              otpInp?.focus();
-              return;
-            }
-            pendingGoogleIdToken = '';
-            this._applySession(res);
-            onAuthenticated?.(res);
-          } catch (err) {
-            if (errBox) {
-              errBox.textContent = this.formatSpanishError(err) || 'No se pudo iniciar sesión con Google.';
-              errBox.hidden = false;
-            }
-            if (labelSpan) labelSpan.textContent = origTxt || 'Continuar con Google';
-            logGoogleBtn.disabled = false;
+            logPassInp?.focus();
+            return;
           }
+          pendingAuthMethod = 'password';
+          goToLoginStep(2, 1);
+        };
+
+        logNextBtn?.addEventListener('click', advanceLoginStep1);
+
+        logGoogleBtn?.addEventListener('click', () => {
+          pendingAuthMethod = 'google';
+          goToLoginStep(2, 1);
+        });
+
+        logBackBtn?.addEventListener('click', () => {
+          pendingGoogleIdToken = '';
+          pendingAuthMethod = 'password';
+          const otpWrap = container.querySelector(`#${uidPrefix}Log2faWrap`);
+          if (otpWrap) otpWrap.hidden = true;
+          goToLoginStep(1, -1);
         });
 
         loginForm.addEventListener('submit', async (ev) => {
           ev.preventDefault();
-          const fd = new FormData(loginForm);
-          const subBtn = container.querySelector(`#${uidPrefix}LogSubmit`);
-          if (!loginTermsSigned) {
-            termsBtn?.classList.add('is-error');
-            if (errBox) {
-              errBox.textContent = 'Pulsa el botón «Aceptar Términos y Condiciones» para confirmar tu firma digital.';
-              errBox.hidden = false;
-            }
-            termsBtn?.focus();
+          if (logStep === 1) {
+            advanceLoginStep1();
             return;
           }
-          errBox.hidden = true;
-          subBtn.disabled = true;
+          const legalCheck = this._validateLegalSummaryCards(loginForm, `${uidPrefix}Log`);
+          if (!legalCheck.ok) {
+            if (errBox) {
+              errBox.textContent = 'Marca la casilla para aceptar los términos del registro y continuar.';
+              errBox.hidden = false;
+            }
+            legalCheck.firstMissing?.focus();
+            return;
+          }
+          if (errBox) errBox.hidden = true;
+          const fd = new FormData(loginForm);
+          const origLabel = subBtn ? subBtn.textContent : d.profile.signIn;
+          if (subBtn) {
+            subBtn.disabled = true;
+            subBtn.textContent = pendingAuthMethod === 'google' && !pendingGoogleIdToken
+              ? 'Conectando con Google…'
+              : 'Verificando…';
+          }
           try {
             const res = pendingGoogleIdToken
               ? await this.authenticateWithGoogle({
@@ -3936,22 +4247,35 @@ class CredoApp {
                   totpCode: String(fd.get('totp_code') || '').trim(),
                   cachedIdToken: pendingGoogleIdToken,
                 })
-              : await this.api('/api/v1/auth/login', {
-                  method: 'POST',
-                  body: {
-                    identifier: fd.get('identifier'),
-                    password: fd.get('password'),
-                    totp_code: String(fd.get('totp_code') || '').trim(),
-                    terms_accepted: true,
-                  },
-                });
+              : pendingAuthMethod === 'google'
+                ? await this.authenticateWithGoogle({ termsAccepted: true })
+                : await this.api('/api/v1/auth/login', {
+                    method: 'POST',
+                    body: {
+                      identifier: fd.get('identifier'),
+                      password: fd.get('password'),
+                      totp_code: String(fd.get('totp_code') || '').trim(),
+                      terms_accepted: true,
+                    },
+                  });
+            if (res?.cancelled) {
+              if (subBtn) {
+                subBtn.disabled = false;
+                subBtn.textContent = origLabel;
+              }
+              return;
+            }
             if (res?.requires_2fa) {
+              if (res.idToken) pendingGoogleIdToken = res.idToken;
               const otpWrap = container.querySelector(`#${uidPrefix}Log2faWrap`);
               const otpInp = container.querySelector(`#${uidPrefix}Log2fa`);
               if (otpWrap) otpWrap.hidden = false;
-              errBox.textContent = res.message || 'Ingresa tu código A2F de Google Authenticator.';
-              errBox.hidden = false;
-              subBtn.disabled = false;
+              syncStep2Copy();
+              if (errBox) {
+                errBox.textContent = res.message || 'Ingresa tu código A2F de Google Authenticator.';
+                errBox.hidden = false;
+              }
+              if (subBtn) subBtn.disabled = false;
               otpInp?.focus();
               return;
             }
@@ -3959,9 +4283,14 @@ class CredoApp {
             this._applySession(res);
             onAuthenticated?.(res);
           } catch (err) {
-            errBox.textContent = this.formatSpanishError(err) || 'Credenciales incorrectas.';
-            errBox.hidden = false;
-            subBtn.disabled = false;
+            if (errBox) {
+              errBox.textContent = this.formatSpanishError(err) || 'Credenciales incorrectas.';
+              errBox.hidden = false;
+            }
+            if (subBtn) {
+              subBtn.disabled = false;
+              subBtn.textContent = origLabel;
+            }
           }
         });
         return;
@@ -3970,54 +4299,84 @@ class CredoApp {
       const regForm = container.querySelector(`#${uidPrefix}RegForm`);
       if (!regForm) return;
 
-      const regGoogleBtn = container.querySelector(`#${uidPrefix}RegGoogleBtn`);
-      regGoogleBtn?.addEventListener('click', async () => {
-        const regTermsInp = container.querySelector(`#${uidPrefix}RegTerms`);
-        const regTermsGrp = container.querySelector(`#${uidPrefix}TermsGroup`);
-        const regGlobalErr = container.querySelector(`#${uidPrefix}RegGlobalErr`);
-        if (regGlobalErr) regGlobalErr.hidden = true;
-        if (!regTermsInp?.checked) {
-          regTermsGrp?.classList.add('field--mismatch');
-          linkAriaError(regTermsInp, `${uidPrefix}TermsErr`, true);
-          if (regGlobalErr) {
-            regGlobalErr.textContent = 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para continuar con Google.';
-            regGlobalErr.hidden = false;
-          }
-          regTermsInp?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          regTermsInp?.focus();
-          return;
-        }
-        regTermsGrp?.classList.remove('field--mismatch');
-        linkAriaError(regTermsInp, `${uidPrefix}TermsErr`, false);
+      let regStep = 1;
+      let regViaGoogle = false;
+      const regStep1El = container.querySelector(`#${uidPrefix}RegStep1`);
+      const regStep2El = container.querySelector(`#${uidPrefix}RegStep2`);
+      const regStep3El = container.querySelector(`#${uidPrefix}RegStep3`);
+      const regStep4El = container.querySelector(`#${uidPrefix}RegStep4`);
+      const regStep2Head = container.querySelector(`#${uidPrefix}RegStep2Head`);
+      const regStep3Head = container.querySelector(`#${uidPrefix}RegStep3Head`);
+      const regStep4Head = container.querySelector(`#${uidPrefix}RegStep4Head`);
+      const regStep4Sub = container.querySelector(`#${uidPrefix}RegStep4Sub`);
+      const regStep2IdErr = container.querySelector(`#${uidPrefix}RegStep2IdErr`);
+      const regStep3Err = container.querySelector(`#${uidPrefix}RegStep3Err`);
+      const regNext1Btn = container.querySelector(`#${uidPrefix}RegNext1Btn`);
+      const regBack2Btn = container.querySelector(`#${uidPrefix}RegBack2Btn`);
+      const regNext2Btn = container.querySelector(`#${uidPrefix}RegNext2Btn`);
+      const regBack3Btn = container.querySelector(`#${uidPrefix}RegBack3Btn`);
+      const regNext3Btn = container.querySelector(`#${uidPrefix}RegNext3Btn`);
+      const regBack4Btn = container.querySelector(`#${uidPrefix}RegBack4Btn`);
+      const regOathCard = container.querySelector(`#${uidPrefix}RegTermsCards [data-oath-card]`);
+      const regSubmitBtnEarly = container.querySelector(`#${uidPrefix}RegSubmit`);
+      const selfieTeaserRow = container.querySelector(`#${uidPrefix}SelfieTeaserRow`);
+      const verifiedFieldsCard = container.querySelector(`#${uidPrefix}VerifiedFieldsCard`);
+      const passStrengthFill = container.querySelector(`#${uidPrefix}PassStrengthFill`);
 
-        regGoogleBtn.disabled = true;
-        const labelSpan = regGoogleBtn.querySelector('span');
-        const origTxt = labelSpan ? labelSpan.textContent : '';
-        if (labelSpan) labelSpan.textContent = 'Conectando con Google…';
-        try {
-          const res = await this.authenticateWithGoogle({ termsAccepted: true });
-          if (res?.cancelled) {
-            if (labelSpan) labelSpan.textContent = origTxt || 'Continuar con Google';
-            regGoogleBtn.disabled = false;
-            return;
-          }
-          if (res?.requires_2fa) {
-            pendingGoogleIdToken = res.idToken || '';
-            mode = 'login';
-            render(-1);
-            return;
-          }
-          stopCamera();
-          this._applySession(res);
-          onAuthenticated?.(res);
-        } catch (err) {
-          if (regGlobalErr) {
-            regGlobalErr.textContent = this.formatSpanishError(err) || 'No se pudo completar el registro con Google.';
-            regGlobalErr.hidden = false;
-          }
-          if (labelSpan) labelSpan.textContent = origTxt || 'Continuar con Google';
-          regGoogleBtn.disabled = false;
+      const goToRegStep = (nextStep, dir = 1) => {
+        if (regStep === 2 && nextStep !== 2) stopCamera();
+        regStep = nextStep;
+        if (regStep1El) regStep1El.hidden = nextStep !== 1;
+        if (regStep2El) regStep2El.hidden = nextStep !== 2;
+        if (regStep3El) regStep3El.hidden = nextStep !== 3;
+        if (regStep4El) regStep4El.hidden = nextStep !== 4;
+        if (regStep2IdErr) regStep2IdErr.hidden = true;
+        if (regStep3Err) regStep3Err.hidden = true;
+        const gErr = container.querySelector(`#${uidPrefix}RegGlobalErr`);
+        if (gErr) gErr.hidden = true;
+        if (regOathCard) regOathCard.hidden = regViaGoogle;
+        if (regStep4Sub) {
+          regStep4Sub.textContent = regViaGoogle
+            ? 'Un paso más para continuar con Google. Revisa y acepta estos resúmenes breves.'
+            : 'Revisa estos resúmenes breves y marca para entrar a Credo';
         }
+        if (regSubmitBtnEarly) {
+          regSubmitBtnEarly.textContent = regViaGoogle
+            ? 'Continuar con Google'
+            : roleKind === 'clergy'
+              ? 'Enviar solicitud verificada'
+              : 'Entrar a Credo';
+        }
+        updateTopChrome({
+          step: nextStep,
+          total: 4,
+          showProgress: true,
+          showHero: nextStep === 1,
+          showSeg: nextStep === 1,
+          heroTitle: 'Crea tu cuenta',
+          heroSub: 'Elige cómo quieres unirte a la comunidad',
+          heroBeforeSeg: true,
+          showBack: nextStep > 1,
+          onBack: () => {
+            if (regStep === 4) regBack4Btn?.click();
+            else if (regStep === 3) regBack3Btn?.click();
+            else if (regStep === 2) regBack2Btn?.click();
+          },
+        });
+        const activeEl =
+          nextStep === 1 ? regStep1El : nextStep === 2 ? regStep2El : nextStep === 3 ? regStep3El : regStep4El;
+        if (activeEl) springMorphPanel(activeEl, { xOffset: dir * 18, yOffset: 6 });
+        setTimeout(() => {
+          if (nextStep === 2) regStep2Head?.focus();
+          else if (nextStep === 3) regStep3Head?.focus();
+          else if (nextStep === 4) regStep4Head?.focus();
+        }, 40);
+      };
+
+      const regGoogleBtn = container.querySelector(`#${uidPrefix}RegGoogleBtn`);
+      regGoogleBtn?.addEventListener('click', () => {
+        regViaGoogle = true;
+        goToRegStep(4, 1);
       });
 
       // Inline Email 6-Digit OTP Verification State
@@ -4264,9 +4623,12 @@ class CredoApp {
         manualMode = false;
         selfieStepCard.classList.add('id-step-card--locked');
         selfieStepCard.classList.remove('id-step-card--done');
+        selfieStepCard.hidden = true;
+        if (verifiedFieldsCard) verifiedFieldsCard.hidden = true;
+        if (selfieTeaserRow) selfieTeaserRow.hidden = false;
         idStepCard.classList.remove('id-step-card--done');
-        step1Badge.textContent = '1';
-        step2Badge.textContent = '2';
+        if (step1Badge) step1Badge.textContent = '1';
+        if (step2Badge) step2Badge.textContent = '2';
         selfieCamOpenBtn.disabled = true;
         selfieUploadBtn.disabled = true;
         selfieCamOpenBtn.innerHTML = `${SVG.faceId}<span>Tomar selfie</span>`;
@@ -4369,12 +4731,15 @@ class CredoApp {
           if (res.verified && res.scan_token) {
             scanToken = res.scan_token;
             idStepCard.classList.add('id-step-card--done');
-            step1Badge.innerHTML = SVG.check;
+            if (step1Badge) step1Badge.innerHTML = SVG.check;
             setPill(idStatus, 'ok', SVG.shieldOk, res.message);
 
             verifiedFieldsHead.innerHTML = `${SVG.lock}<span>Datos leídos (${this.esc(lastExtracted?.country_name || '')}) · confirma tu selfie</span>`;
 
-            // Unlock Step 2 and scroll smoothly into view
+            // Reveal progressive Selfie + Extracted Fields cards cleanly
+            if (selfieTeaserRow) selfieTeaserRow.hidden = true;
+            selfieStepCard.hidden = false;
+            if (verifiedFieldsCard) verifiedFieldsCard.hidden = false;
             selfieStepCard.classList.remove('id-step-card--locked');
             selfieCamOpenBtn.disabled = false;
             selfieUploadBtn.disabled = false;
@@ -4393,6 +4758,7 @@ class CredoApp {
               });
             }
             if (res.can_submit_manual && cedulaPhotoId) {
+              if (verifiedFieldsCard) verifiedFieldsCard.hidden = false;
               manualBar.hidden = false;
             }
           }
@@ -4629,18 +4995,190 @@ class CredoApp {
         });
       });
 
-      const termsInpLive = container.querySelector(`#${uidPrefix}RegTerms`);
-      const termsGrpLive = container.querySelector(`#${uidPrefix}TermsGroup`);
-      termsInpLive?.addEventListener('change', () => {
-        if (termsInpLive.checked) {
-          termsGrpLive?.classList.remove('field--mismatch');
-          linkAriaError(termsInpLive, `${uidPrefix}TermsErr`, false);
+      this._bindLegalSummaryCards(regForm, `${uidPrefix}Reg`, () => {
+        if (globalErr) globalErr.hidden = true;
+      });
+
+      const regPassInp = container.querySelector(`#${uidPrefix}RegPass`);
+      regPassInp?.addEventListener('input', () => {
+        if (!passStrengthFill) return;
+        const val = String(regPassInp.value || '');
+        const pct = Math.min(100, Math.round((val.length / 10) * 100));
+        passStrengthFill.style.width = `${val.length ? Math.max(14, pct) : 0}%`;
+        passStrengthFill.classList.toggle('is-strong', val.length >= 8);
+      });
+
+      const validateRegStep2Id = () => {
+        if (regStep2IdErr) regStep2IdErr.hidden = true;
+        if (roleKind === 'clergy') {
+          const officeInp = container.querySelector(`#${uidPrefix}RegOffice`);
+          if (!String(officeInp?.value || '').trim()) {
+            if (regStep2IdErr) {
+              regStep2IdErr.textContent = 'Indica tu parroquia, diócesis o congregación para continuar.';
+              regStep2IdErr.hidden = false;
+            }
+            officeInp?.focus();
+            return false;
+          }
+        }
+        if (!identityProofToken && !manualMode) {
+          if (regStep2IdErr) {
+            regStep2IdErr.textContent = !scanToken
+              ? 'Fotografía o sube el frente de tu documento de identidad para continuar.'
+              : 'Toma o sube tu selfie para confirmar tu rostro y cargar tus datos.';
+            regStep2IdErr.hidden = false;
+          }
+          (!scanToken ? idStepCard : selfieStepCard)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return false;
+        }
+        const cleanName = String(nameInput?.value || '').trim();
+        const cleanDoc = String(cedulaInput?.value || '').trim();
+        if (cleanName.split(/\s+/).filter(Boolean).length < 2) {
+          if (verifiedFieldsCard) verifiedFieldsCard.hidden = false;
+          nameGroup?.classList.add('field--mismatch');
+          linkAriaError(nameInput, `${uidPrefix}NameErr`, true);
+          nameInput?.focus();
+          return false;
+        }
+        if (!cleanDoc) {
+          if (verifiedFieldsCard) verifiedFieldsCard.hidden = false;
+          cedulaGroup?.classList.add('field--mismatch');
+          linkAriaError(cedulaInput, `${uidPrefix}CedulaErr`, true);
+          cedulaInput?.focus();
+          return false;
+        }
+        return true;
+      };
+
+      const validateRegStep3Creds = () => {
+        if (regStep3Err) regStep3Err.hidden = true;
+        const pInp = container.querySelector(`#${uidPrefix}RegPhone`);
+        const eInp = container.querySelector(`#${uidPrefix}RegEmail`);
+        const pwInp = container.querySelector(`#${uidPrefix}RegPass`);
+        const cleanPhone = String(pInp?.value || '').trim();
+        const cleanEmail = String(eInp?.value || '').trim();
+        const cleanPass = String(pwInp?.value || '');
+        if (cleanPhone.replace(/\D/g, '').length < 8) {
+          linkAriaError(pInp, `${uidPrefix}PhoneErr`, true);
+          pInp?.focus();
+          return false;
+        }
+        if (!cleanEmail.includes('@')) {
+          linkAriaError(eInp, `${uidPrefix}EmailErr`, true);
+          eInp?.focus();
+          return false;
+        }
+        if (this._emailOtpStatus?.required_for_register && !emailVerificationToken) {
+          if (regStep3Err) {
+            regStep3Err.textContent = 'Verifica tu correo electrónico con el código de 6 dígitos antes de continuar.';
+            regStep3Err.hidden = false;
+          }
+          sendEmailOtpBtn?.focus();
+          return false;
+        }
+        if (cleanPass.length < 6) {
+          linkAriaError(pwInp, `${uidPrefix}PassErr`, true);
+          pwInp?.focus();
+          return false;
+        }
+        return true;
+      };
+
+      regNext1Btn?.addEventListener('click', () => {
+        regViaGoogle = false;
+        goToRegStep(2, 1);
+      });
+      regBack2Btn?.addEventListener('click', () => {
+        goToRegStep(1, -1);
+      });
+      regNext2Btn?.addEventListener('click', () => {
+        if (!validateRegStep2Id()) return;
+        regViaGoogle = false;
+        goToRegStep(3, 1);
+      });
+      regBack3Btn?.addEventListener('click', () => {
+        goToRegStep(2, -1);
+      });
+      regNext3Btn?.addEventListener('click', () => {
+        if (!validateRegStep3Creds()) return;
+        regViaGoogle = false;
+        goToRegStep(4, 1);
+      });
+      regPassInp?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        regNext3Btn?.click();
+      });
+      regBack4Btn?.addEventListener('click', () => {
+        if (regViaGoogle) {
+          regViaGoogle = false;
+          goToRegStep(1, -1);
+        } else {
+          goToRegStep(3, -1);
         }
       });
 
       regForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        if (regStep === 1) {
+          regNext1Btn?.click();
+          return;
+        }
+        if (regStep === 2) {
+          regNext2Btn?.click();
+          return;
+        }
+        if (regStep === 3) {
+          regNext3Btn?.click();
+          return;
+        }
+
         globalErr.hidden = true;
+        const legalCheck = this._validateLegalSummaryCards(regForm, `${uidPrefix}Reg`);
+        if (!legalCheck.ok) {
+          globalErr.textContent = 'Marca la casilla para aceptar los términos del registro y continuar.';
+          globalErr.hidden = false;
+          legalCheck.firstMissing?.focus();
+          return;
+        }
+
+        if (regViaGoogle) {
+          submitBtn.disabled = true;
+          const origLabel = submitBtn.textContent;
+          submitBtn.textContent = 'Conectando con Google…';
+          try {
+            const res = await this.authenticateWithGoogle({ termsAccepted: true });
+            if (res?.cancelled) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = origLabel;
+              return;
+            }
+            if (res?.requires_2fa) {
+              pendingGoogleIdToken = res.idToken || '';
+              mode = 'login';
+              render(-1);
+              return;
+            }
+            stopCamera();
+            this._applySession(res);
+            onAuthenticated?.(res);
+          } catch (err) {
+            globalErr.textContent = this.formatSpanishError(err) || 'No se pudo completar el registro con Google.';
+            globalErr.hidden = false;
+            submitBtn.disabled = false;
+            submitBtn.textContent = origLabel;
+          }
+          return;
+        }
+
+        if (!validateRegStep2Id()) {
+          goToRegStep(2, -1);
+          return;
+        }
+        if (!validateRegStep3Creds()) {
+          goToRegStep(3, -1);
+          return;
+        }
 
         const fd = new FormData(regForm);
         const cleanName = String(fd.get('full_name') || '').trim();
@@ -4648,62 +5186,6 @@ class CredoApp {
         const cleanEmail = String(fd.get('email') || '').trim();
         const cleanPass = String(fd.get('password') || '');
         const cleanDoc = String(fd.get('cedula') || '').trim();
-
-        if (!identityProofToken && !manualMode) {
-          globalErr.textContent = !scanToken
-            ? 'Paso 1 pendiente: toma la foto de tu documento de identidad.'
-            : 'Paso 2 pendiente: toma tu selfie para confirmar tu rostro y colocar tus datos.';
-          globalErr.hidden = false;
-          (!scanToken ? idStepCard : selfieStepCard).scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
-
-        if (cleanName.split(/\s+/).filter(Boolean).length < 2) {
-          nameGroup.classList.add('field--mismatch');
-          linkAriaError(nameInput, `${uidPrefix}NameErr`, true);
-          nameInput.focus();
-          return;
-        }
-        if (!cleanDoc) {
-          cedulaGroup.classList.add('field--mismatch');
-          linkAriaError(cedulaInput, `${uidPrefix}CedulaErr`, true);
-          cedulaInput.focus();
-          return;
-        }
-        if (cleanPhone.replace(/\D/g, '').length < 8) {
-          const pInp = container.querySelector(`#${uidPrefix}RegPhone`);
-          linkAriaError(pInp, `${uidPrefix}PhoneErr`, true);
-          pInp?.focus();
-          return;
-        }
-        if (!cleanEmail.includes('@')) {
-          const eInp = container.querySelector(`#${uidPrefix}RegEmail`);
-          linkAriaError(eInp, `${uidPrefix}EmailErr`, true);
-          eInp?.focus();
-          return;
-        }
-        if (this._emailOtpStatus?.required_for_register && !emailVerificationToken) {
-          globalErr.textContent = 'Verifica tu correo electrónico con el código de 6 dígitos antes de crear tu cuenta.';
-          globalErr.hidden = false;
-          sendEmailOtpBtn?.focus();
-          return;
-        }
-        if (cleanPass.length < 6) {
-          const pwInp = container.querySelector(`#${uidPrefix}RegPass`);
-          linkAriaError(pwInp, `${uidPrefix}PassErr`, true);
-          pwInp?.focus();
-          return;
-        }
-        const termsInp = container.querySelector(`#${uidPrefix}RegTerms`);
-        const termsGrp = container.querySelector(`#${uidPrefix}TermsGroup`);
-        if (!termsInp?.checked) {
-          termsGrp?.classList.add('field--mismatch');
-          linkAriaError(termsInp, `${uidPrefix}TermsErr`, true);
-          termsInp?.focus();
-          return;
-        }
-        termsGrp?.classList.remove('field--mismatch');
-        linkAriaError(termsInp, `${uidPrefix}TermsErr`, false);
 
         submitBtn.disabled = true;
         const origLabel = submitBtn.textContent;
@@ -4719,8 +5201,8 @@ class CredoApp {
               password: cleanPass,
               cedula: cleanDoc,
               country_code: countrySel.value === 'AUTO' ? lastExtracted?.country_code || 'DO' : countrySel.value || 'DO',
-              ecclesiastical_rank: fd.get('ecclesiastical_rank') || 'lay',
-              current_office_title: fd.get('current_office_title') || '',
+              ecclesiastical_rank: roleKind === 'clergy' ? (fd.get('ecclesiastical_rank') || 'priest') : 'lay',
+              current_office_title: roleKind === 'clergy' ? (fd.get('current_office_title') || '') : '',
               preferred_locale: this.locale,
               identity_proof_token: identityProofToken || undefined,
               cedula_photo_id: cedulaPhotoId || undefined,
@@ -4808,7 +5290,7 @@ class CredoApp {
       'Activar tu Perfil Oficial',
       `
       <div class="claim-hero-card">
-        <span class="avatar" style="--av-sz:56px;--av-bg:${this.esc(p.avatar_color || '#0F1E36')}">
+        <span class="avatar" style="--av-sz:56px;--av-bg:${this.esc(this.safeCssColor(p.avatar_color, '#0F1E36'))}">
           ${p.avatar_url ? `<img src="${this.esc(p.avatar_url)}" alt="" />` : this.esc(this.initials(p.full_name || 'C'))}
         </span>
         <div class="claim-hero-meta">
@@ -5010,8 +5492,11 @@ class CredoApp {
     try {
       localStorage.removeItem('credo-token');
       localStorage.removeItem('credo-user-cache');
+      localStorage.removeItem('credo-user');
     } catch {}
     this.clearLocalCache();
+    try { navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_AUTH_CACHE' }); } catch {}
+    try { window.CredoNative?.clearOfflineCache?.(); } catch {}
     this.toast('Sesión cerrada');
     this.renderChrome();
   }
@@ -5582,7 +6067,7 @@ class CredoApp {
                 <span class="prereg-aside-ico">${svgBolt}</span>
                 <div>
                   <strong>Pre-registro en 30 segundos</strong>
-                  <span>Solo tu nombre, edad y WhatsApp para empezar al instante.</span>
+                  <span>Solo tu nombre, edad y teléfono para empezar al instante.</span>
                 </div>
               </div>
               <div class="prereg-aside-item">
@@ -5612,61 +6097,77 @@ class CredoApp {
               </div>
             </div>
 
-            <form id="launchPreregForm" class="prereg-form" novalidate>
-              <div class="prereg-field">
-                <label for="preregName">Tu nombre completo</label>
-                <input id="preregName" name="full_name" type="text" required autocomplete="name" placeholder="Ej. María Altagracia Pérez" />
+            <form id="launchPreregForm" class="prereg-form auth-wiz-form" novalidate>
+              <div class="auth-hairline-track auth-hairline-track--prereg" id="preregProgress" role="progressbar" aria-label="Pasos de registro rápido" aria-valuemin="1" aria-valuemax="2" aria-valuenow="1">
+                <span class="auth-hairline-seg is-filled" data-pstep-dot="1"></span>
+                <span class="auth-hairline-seg" data-pstep-dot="2"></span>
               </div>
 
-              <div class="prereg-row-2">
-                <div class="prereg-field">
-                  <label for="preregAge">Edad</label>
-                  <input id="preregAge" name="age" type="number" min="13" max="120" required inputmode="numeric" placeholder="65" />
-                </div>
-                <div class="prereg-field">
-                  <label for="preregWhats">Número de WhatsApp</label>
-                  <input id="preregWhats" name="whatsapp" type="tel" required autocomplete="tel" placeholder="Ej. 809 555 1234" />
-                </div>
-              </div>
+              <section class="auth-wiz-step" id="preregStep1" data-pstep="1">
+                <button type="button" class="credo-google-btn credo-google-btn--prereg" id="preregGoogleBtn">${ICON_GOOGLE}<span>Continuar con Google</span></button>
+                <div class="credo-oauth-divider"><span>o crea tu cuenta fácil</span></div>
 
-              <div class="prereg-photo-box">
-                <div class="prereg-avatar-ring" id="preregAvatarRing">
-                  <span id="preregAvatarFallback">${svgUser}</span>
-                  <img id="preregAvatarImg" alt="Tu foto de perfil" hidden />
-                  <svg id="preregMeshOverlay" class="prereg-mesh-svg" viewBox="0 0 100 100" hidden></svg>
+                <div class="prereg-field">
+                  <label for="preregName">Tu nombre completo</label>
+                  <input id="preregName" name="full_name" type="text" required autocomplete="name" enterkeyhint="next" placeholder="Ej. María Altagracia Pérez" />
                 </div>
 
-                <div class="prereg-photo-controls">
-                  <div id="preregCamWrap" class="prereg-cam-wrap" hidden>
-                    <video id="preregCamVideo" autoplay playsinline muted></video>
-                    <div class="prereg-photo-actions">
-                      <button type="button" class="prereg-photo-btn" id="preregSnapBtn">${svgCam}<span>Tomar ahora</span></button>
-                      <button type="button" class="prereg-photo-btn" id="preregCancelCamBtn">Cancelar</button>
+                <div class="prereg-row-2">
+                  <div class="prereg-field">
+                    <label for="preregAge">Edad</label>
+                    <input id="preregAge" name="age" type="number" min="13" max="120" required inputmode="numeric" enterkeyhint="next" placeholder="65" />
+                  </div>
+                  <div class="prereg-field">
+                    <label for="preregWhats">Número de teléfono</label>
+                    <input id="preregWhats" name="whatsapp" type="tel" required autocomplete="tel" enterkeyhint="next" placeholder="Ej. 809 555 1234" />
+                  </div>
+                </div>
+
+                <div class="prereg-photo-box">
+                  <div class="prereg-avatar-ring" id="preregAvatarRing">
+                    <span id="preregAvatarFallback">${svgUser}</span>
+                    <img id="preregAvatarImg" alt="Tu foto de perfil" hidden />
+                    <svg id="preregMeshOverlay" class="prereg-mesh-svg" viewBox="0 0 100 100" hidden></svg>
+                  </div>
+
+                  <div class="prereg-photo-controls">
+                    <div id="preregCamWrap" class="prereg-cam-wrap" hidden>
+                      <video id="preregCamVideo" autoplay playsinline muted></video>
+                      <div class="prereg-photo-actions">
+                        <button type="button" class="prereg-photo-btn" id="preregSnapBtn">${svgCam}<span>Tomar ahora</span></button>
+                        <button type="button" class="prereg-photo-btn" id="preregCancelCamBtn">Cancelar</button>
+                      </div>
+                    </div>
+
+                    <div class="prereg-photo-actions" id="preregPhotoBtns">
+                      <button type="button" class="prereg-photo-btn" id="preregCamBtn">${svgCam}<span>Tomar foto</span></button>
+                      <button type="button" class="prereg-photo-btn" id="preregGalleryBtn">${svgGallery}<span>Elegir foto</span></button>
+                    </div>
+                    <input id="preregPhotoFile" type="file" accept="image/*" hidden />
+
+                    <div class="prereg-bio-pill" id="preregBioStatus">
+                      ${svgShield}
+                      <span>Foto de perfil (si se ve tu rostro, lo protegemos con 50 puntos cifrados)</span>
                     </div>
                   </div>
-
-                  <div class="prereg-photo-actions" id="preregPhotoBtns">
-                    <button type="button" class="prereg-photo-btn" id="preregCamBtn">${svgCam}<span>Tomar foto</span></button>
-                    <button type="button" class="prereg-photo-btn" id="preregGalleryBtn">${svgGallery}<span>Elegir foto</span></button>
-                  </div>
-                  <input id="preregPhotoFile" type="file" accept="image/*" hidden />
-
-                  <div class="prereg-bio-pill" id="preregBioStatus">
-                    ${svgShield}
-                    <span>Foto de perfil (si se ve tu rostro, lo protegemos con 50 puntos cifrados)</span>
-                  </div>
                 </div>
-              </div>
 
-              <label class="prereg-terms">
-                <input id="preregTerms" type="checkbox" checked required />
-                <span>Acepto los <a href="/terminos" target="_blank" rel="noopener">Términos y Condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener">Política de Privacidad</a> de Credo.</span>
-              </label>
+                <div id="preregStep1Err" class="prereg-err" hidden role="alert"></div>
+                <button type="button" class="prereg-submit-btn" id="preregNextBtn">Siguiente</button>
+              </section>
 
-              <div id="preregErr" class="prereg-err" hidden role="alert"></div>
-              <button type="submit" class="prereg-submit-btn" id="preregSubmitBtn">Crear mi cuenta y entrar</button>
-              <div class="credo-oauth-divider"><span>o entra con tu correo</span></div>
-              <button type="button" class="credo-google-btn credo-google-btn--prereg" id="preregGoogleBtn">${ICON_GOOGLE}<span>Continuar con Google</span></button>
+              <section class="auth-wiz-step" id="preregStep2" data-pstep="2" hidden>
+                <div class="auth-wiz-header">
+                  <h3 class="auth-wiz-head" id="preregStep2Head" tabindex="-1">Último paso</h3>
+                  <p class="auth-wiz-sub" id="preregStep2Sub">Confirma para crear tu cuenta y entrar a Credo.</p>
+                </div>
+                ${this._buildLegalSummaryCardsHtml('prereg')}
+                <div id="preregErr" class="prereg-err" hidden role="alert"></div>
+                <div class="auth-wiz-nav">
+                  <button type="button" class="btn btn-soft auth-wiz-back" id="preregBackBtn">Atrás</button>
+                  <button type="submit" class="prereg-submit-btn auth-wiz-submit" id="preregSubmitBtn">Crear mi cuenta y entrar</button>
+                </div>
+              </section>
             </form>
 
             <div class="prereg-alt-links">
@@ -5681,9 +6182,18 @@ class CredoApp {
       const nameInput = gate.querySelector('#preregName');
       const ageInput = gate.querySelector('#preregAge');
       const waInput = gate.querySelector('#preregWhats');
-      const termsInput = gate.querySelector('#preregTerms');
+      const step1El = gate.querySelector('#preregStep1');
+      const step2El = gate.querySelector('#preregStep2');
+      const step2Head = gate.querySelector('#preregStep2Head');
+      const step2Sub = gate.querySelector('#preregStep2Sub');
+      const step1Err = gate.querySelector('#preregStep1Err');
       const errBox = gate.querySelector('#preregErr');
+      const nextBtn = gate.querySelector('#preregNextBtn');
+      const backBtn = gate.querySelector('#preregBackBtn');
       const submitBtn = gate.querySelector('#preregSubmitBtn');
+      const preregDots = [...gate.querySelectorAll('#preregProgress [data-pstep-dot]')];
+      let preregStep = 1;
+      let preregViaGoogle = false;
 
       const ring = gate.querySelector('#preregAvatarRing');
       const fallbackEl = gate.querySelector('#preregAvatarFallback');
@@ -5800,7 +6310,7 @@ class CredoApp {
         fileInput.value = '';
         if (!file) return;
         try {
-          const { openAvatarCropper } = await import('./avatar-cropper.js?v=100');
+          const { openAvatarCropper } = await import('./avatar-cropper.js?v=114');
           const cropped = await openAvatarCropper(file, {
             title: 'Encuadrar tu foto',
             outputSize: 640,
@@ -5815,37 +6325,151 @@ class CredoApp {
         }
       });
 
-      form?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        errBox.hidden = true;
+      const goToPreregStep = (nextStep, dir = 1) => {
+        if (preregStep === 1 && nextStep !== 1) closeInlineCam();
+        preregStep = nextStep;
+        if (step1El) step1El.hidden = nextStep !== 1;
+        if (step2El) step2El.hidden = nextStep !== 2;
+        if (step1Err) step1Err.hidden = true;
+        if (errBox) errBox.hidden = true;
+        if (step2Sub) {
+          step2Sub.textContent = preregViaGoogle
+            ? 'Un paso más para continuar con Google. Marca para aceptar los términos del registro.'
+            : 'Marca para confirmar y entrar a Credo.';
+        }
+        if (submitBtn) {
+          submitBtn.textContent = preregViaGoogle ? 'Continuar con Google' : 'Crear mi cuenta y entrar';
+        }
+        preregDots.forEach((seg) => {
+          const n = Number(seg.dataset.pstepDot);
+          seg.classList.toggle('is-filled', n <= preregStep);
+        });
+        gate.querySelector('#preregProgress')?.setAttribute('aria-valuenow', String(preregStep));
+        const activeEl = nextStep === 1 ? step1El : step2El;
+        if (activeEl) springMorphPanel(activeEl, { xOffset: dir * 18, yOffset: 6 });
+        setTimeout(() => {
+          if (nextStep === 2) step2Head?.focus();
+          else nameInput?.focus();
+        }, 40);
+      };
+
+      this._bindLegalSummaryCards(form, 'prereg', () => {
+        if (errBox) errBox.hidden = true;
+      });
+
+      const validatePreregStep1 = () => {
+        if (step1Err) step1Err.hidden = true;
         const fullName = String(nameInput.value || '').trim();
         const ageVal = Number(ageInput.value);
         const waVal = String(waInput.value || '').trim();
-
         if (fullName.length < 2) {
-          errBox.textContent = 'Por favor escribe tu nombre completo.';
-          errBox.hidden = false;
+          step1Err.textContent = 'Por favor escribe tu nombre completo.';
+          step1Err.hidden = false;
           nameInput.focus();
-          return;
+          return false;
         }
         if (!Number.isInteger(ageVal) || ageVal < 13 || ageVal > 120) {
-          errBox.textContent = 'Por favor escribe tu edad (por ejemplo 62).';
-          errBox.hidden = false;
+          step1Err.textContent = 'Por favor escribe tu edad (por ejemplo 62).';
+          step1Err.hidden = false;
           ageInput.focus();
-          return;
+          return false;
         }
         if (waVal.replace(/\D/g, '').length < 8) {
-          errBox.textContent = 'Por favor escribe tu número de WhatsApp.';
-          errBox.hidden = false;
+          step1Err.textContent = 'Por favor escribe tu número de teléfono.';
+          step1Err.hidden = false;
           waInput.focus();
+          return false;
+        }
+        return true;
+      };
+
+      [nameInput, ageInput, waInput].forEach((inp) => {
+        inp?.addEventListener('input', () => {
+          if (step1Err) step1Err.hidden = true;
+        });
+        inp?.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          if (inp === nameInput && !String(ageInput?.value || '').trim()) ageInput?.focus();
+          else if (inp === ageInput && !String(waInput?.value || '').trim()) waInput?.focus();
+          else nextBtn?.click();
+        });
+      });
+
+      nextBtn?.addEventListener('click', () => {
+        if (!validatePreregStep1()) return;
+        preregViaGoogle = false;
+        goToPreregStep(2, 1);
+      });
+
+      backBtn?.addEventListener('click', () => {
+        preregViaGoogle = false;
+        goToPreregStep(1, -1);
+      });
+
+      gate.querySelector('#preregGoogleBtn')?.addEventListener('click', () => {
+        preregViaGoogle = true;
+        goToPreregStep(2, 1);
+      });
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (preregStep === 1) {
+          nextBtn?.click();
           return;
         }
-        if (!termsInput.checked) {
-          errBox.textContent = 'Por favor marca la casilla de Términos y Privacidad.';
+        errBox.hidden = true;
+        const legalCheck = this._validateLegalSummaryCards(form, 'prereg');
+        if (!legalCheck.ok) {
+          errBox.textContent = 'Marca la casilla para aceptar los términos del registro y continuar.';
           errBox.hidden = false;
-          termsInput.focus();
+          legalCheck.firstMissing?.focus();
           return;
         }
+
+        if (preregViaGoogle) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Conectando con Google…';
+          try {
+            const res = await this.authenticateWithGoogle({ termsAccepted: true });
+            if (res?.cancelled) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = 'Continuar con Google';
+              return;
+            }
+            if (res?.requires_2fa) {
+              dismissGate(true);
+              this.openAuthModal('login');
+              this.toast(res.message || 'Ingresa tu código A2F para continuar.');
+              return;
+            }
+            this._applySession(res);
+            if (lastSplashAdId) {
+              trackSplash(lastSplashAdId, 'impression');
+              try { localStorage.setItem(`credo-splash-seen-${lastSplashAdId}-u${res.user.id}`, String(Date.now())); } catch {}
+            }
+            if (res.is_new_user) {
+              renderWelcomeDone(res.user, { face_secured: false });
+            } else {
+              dismissGate(true);
+              this.toast('¡Bienvenido/a a Credo!');
+            }
+          } catch (err) {
+            errBox.textContent = this.formatSpanishError(err) || 'No se pudo iniciar sesión con Google.';
+            errBox.hidden = false;
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Continuar con Google';
+          }
+          return;
+        }
+
+        if (!validatePreregStep1()) {
+          goToPreregStep(1, -1);
+          return;
+        }
+        const fullName = String(nameInput.value || '').trim();
+        const ageVal = Number(ageInput.value);
+        const waVal = String(waInput.value || '').trim();
 
         submitBtn.disabled = true;
         submitBtn.textContent = 'Creando tu cuenta…';
@@ -5878,51 +6502,6 @@ class CredoApp {
           errBox.hidden = false;
           submitBtn.disabled = false;
           submitBtn.textContent = 'Crear mi cuenta y entrar';
-        }
-      });
-
-      gate.querySelector('#preregGoogleBtn')?.addEventListener('click', async (ev) => {
-        const gBtn = ev.currentTarget;
-        errBox.hidden = true;
-        if (!termsInput.checked) {
-          errBox.textContent = 'Por favor marca la casilla de Términos y Privacidad.';
-          errBox.hidden = false;
-          termsInput.focus();
-          return;
-        }
-        gBtn.disabled = true;
-        const labelSpan = gBtn.querySelector('span');
-        const origTxt = labelSpan ? labelSpan.textContent : '';
-        if (labelSpan) labelSpan.textContent = 'Conectando con Google…';
-        try {
-          const res = await this.authenticateWithGoogle({ termsAccepted: true });
-          if (res?.cancelled) {
-            if (labelSpan) labelSpan.textContent = origTxt || 'Continuar con Google';
-            gBtn.disabled = false;
-            return;
-          }
-          if (res?.requires_2fa) {
-            dismissGate(true);
-            this.openAuthModal('login');
-            this.toast(res.message || 'Ingresa tu código A2F para continuar.');
-            return;
-          }
-          this._applySession(res);
-          if (lastSplashAdId) {
-            trackSplash(lastSplashAdId, 'impression');
-            try { localStorage.setItem(`credo-splash-seen-${lastSplashAdId}-u${res.user.id}`, String(Date.now())); } catch {}
-          }
-          if (res.is_new_user) {
-            renderWelcomeDone(res.user, { face_secured: false });
-          } else {
-            dismissGate(true);
-            this.toast('¡Bienvenido/a a Credo!');
-          }
-        } catch (err) {
-          errBox.textContent = this.formatSpanishError(err) || 'No se pudo iniciar sesión con Google.';
-          errBox.hidden = false;
-          if (labelSpan) labelSpan.textContent = origTxt || 'Continuar con Google';
-          gBtn.disabled = false;
         }
       });
 
@@ -6057,12 +6636,14 @@ class CredoApp {
 
       ctaBtn?.addEventListener('click', () => {
         trackSplash(ad.id, 'click');
-        const target = String(ad.cta_url || '').trim();
+        const rawTarget = String(ad.cta_url || '').trim();
+        const normalizedTarget = rawTarget.startsWith('/#') ? rawTarget.slice(1) : rawTarget;
+        const safeTarget = this.safeUrl(normalizedTarget, { allowHash: true, allowRelative: false });
         dismissGate(false);
-        if (target.startsWith('#') || target.startsWith('/#')) {
-          location.hash = target.replace(/^\/+/, '');
-        } else if (target) {
-          window.open(target, '_blank', 'noopener');
+        if (safeTarget.startsWith('#/')) {
+          location.hash = safeTarget;
+        } else if (safeTarget) {
+          window.open(safeTarget, '_blank', 'noopener,noreferrer');
         }
       });
 

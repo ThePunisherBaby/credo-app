@@ -2,9 +2,10 @@ package tech.credoapp.credo
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -17,10 +18,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executors
+import javax.net.ssl.HttpsURLConnection
 
 /**
  * Motor nativo de actualizaciones OTA basado en GitHub Releases API.
@@ -35,6 +38,7 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
         val title: String,
         val notes: String,
         val apkUrl: String,
+        val sha256Url: String,
         val apkName: String,
         val sizeBytes: Long
     )
@@ -48,7 +52,7 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
         executor.execute {
             try {
                 val apiUrl = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases/latest"
-                val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                val conn = (URL(apiUrl).openConnection() as HttpsURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 8000
                     readTimeout = 8000
@@ -71,11 +75,16 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
                 val json = JSONObject(body)
                 val tagName = json.optString("tag_name", "").trim()
                 val remoteVersion = tagName.removePrefix("v").removePrefix("V")
+                if (!STRICT_SEMVER_RE.matches(remoteVersion)) {
+                    if (!silent) postToast("Versión remota inválida ignorada.")
+                    return@execute
+                }
                 val releaseTitle = json.optString("name", "Credo $tagName").ifBlank { "Credo $tagName" }
                 val releaseNotes = json.optString("body", "Mejoras de rendimiento y estabilidad.")
                 val assets = json.optJSONArray("assets")
 
                 var apkUrl = ""
+                var sha256Url = ""
                 var apkName = "Credo-$tagName.apk"
                 var apkSize = 0L
 
@@ -83,16 +92,18 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
                     for (i in 0 until assets.length()) {
                         val a = assets.getJSONObject(i)
                         val name = a.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = a.optString("browser_download_url", "")
+                        val dlUrl = a.optString("browser_download_url", "")
+                        if (apkUrl.isBlank() && name.endsWith(".apk", ignoreCase = true) && isTrustedGithubUrl(dlUrl)) {
+                            apkUrl = dlUrl
                             apkName = name
                             apkSize = a.optLong("size", 0L)
-                            break
+                        } else if (sha256Url.isBlank() && name.endsWith(".apk.sha256", ignoreCase = true) && isTrustedGithubUrl(dlUrl)) {
+                            sha256Url = dlUrl
                         }
                     }
                 }
 
-                if (remoteVersion.isBlank() || apkUrl.isBlank()) {
+                if (remoteVersion.isBlank() || apkUrl.isBlank() || sha256Url.isBlank()) {
                     if (!silent) postToast("Ya tienes la última versión (v${BuildConfig.VERSION_NAME})")
                     return@execute
                 }
@@ -103,6 +114,7 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
                         title = releaseTitle,
                         notes = releaseNotes,
                         apkUrl = apkUrl,
+                        sha256Url = sha256Url,
                         apkName = apkName,
                         sizeBytes = apkSize
                     )
@@ -122,12 +134,15 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
         }
     }
 
-    // Autonomous OTA: downloads the new APK silently in background and opens Android's installer automatically.
+    private fun otaStagingDir(): File =
+        File(activity.filesDir, "ota_updates").apply { mkdirs() }
+
+    // Background OTA: downloads and cryptographically verifies the APK, then prompts the user before installing.
     private fun downloadApkInBackground(info: ReleaseInfo) {
         if (isDownloading) return
         isDownloading = true
         try {
-            val dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: activity.cacheDir
+            val dir = otaStagingDir()
             val outFile = File(dir, "credo-update-${info.version}.apk")
             val alreadyComplete = outFile.exists() && info.sizeBytes > 0 && outFile.length() == info.sizeBytes
             if (!alreadyComplete) {
@@ -135,12 +150,17 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
                 val tmpFile = File(dir, "credo-update-${info.version}.apk.part")
                 if (tmpFile.exists()) tmpFile.delete()
                 val conn = openFollowingRedirects(info.apkUrl)
+                var downloaded = 0L
                 conn.inputStream.use { input ->
                     FileOutputStream(tmpFile).use { output ->
                         val buf = ByteArray(16 * 1024)
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
+                            downloaded += n
+                            if (downloaded > MAX_OTA_APK_BYTES) {
+                                throw SecurityException("El APK supera el tamaño máximo permitido")
+                            }
                             output.write(buf, 0, n)
                         }
                         output.flush()
@@ -149,14 +169,23 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
                 conn.disconnect()
                 if (!tmpFile.renameTo(outFile)) throw IllegalStateException("No se pudo preparar el APK")
             }
+            verifyDownloadedApk(outFile, info)
             mainHandler.post {
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     pendingApkFile = outFile
-                    triggerApkInstall(outFile)
+                    AlertDialog.Builder(activity)
+                        .setTitle("Actualización lista (v${info.version})")
+                        .setMessage("Se descargó y verificó la firma oficial de Credo v${info.version}. ¿Deseas instalarla ahora?")
+                        .setCancelable(true)
+                        .setPositiveButton("Instalar ahora") { _, _ ->
+                            triggerApkInstall(outFile)
+                        }
+                        .setNegativeButton("Más tarde", null)
+                        .show()
                 }
             }
         } catch (_: Exception) {
-            // Silent: retried on next resume/launch
+            // Silent: invalid or interrupted OTA is discarded cleanly
         } finally {
             isDownloading = false
         }
@@ -217,23 +246,32 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
 
         executor.execute {
             try {
-                val dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: activity.cacheDir
+                val dir = otaStagingDir()
                 val outFile = File(dir, "credo-update-${info.version}.apk")
                 if (outFile.exists()) outFile.delete()
+                val tmpFile = File(dir, "credo-update-${info.version}.apk.part")
+                if (tmpFile.exists()) tmpFile.delete()
 
                 val conn = openFollowingRedirects(info.apkUrl)
                 val total = if (conn.contentLengthLong > 0) conn.contentLengthLong else info.sizeBytes
+                if (total > MAX_OTA_APK_BYTES) {
+                    conn.disconnect()
+                    throw SecurityException("El APK supera el tamaño máximo permitido")
+                }
 
                 conn.inputStream.use { input ->
-                    FileOutputStream(outFile).use { output ->
+                    FileOutputStream(tmpFile).use { output ->
                         val buf = ByteArray(16 * 1024)
                         var downloaded = 0L
                         var lastPct = -1
                         while (true) {
                             val read = input.read(buf)
                             if (read == -1) break
-                            output.write(buf, 0, read)
                             downloaded += read
+                            if (downloaded > MAX_OTA_APK_BYTES) {
+                                throw SecurityException("El APK supera el tamaño máximo permitido")
+                            }
+                            output.write(buf, 0, read)
                             if (total > 0) {
                                 val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
                                 if (pct != lastPct) {
@@ -251,6 +289,10 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
                     }
                 }
                 conn.disconnect()
+                if (!tmpFile.renameTo(outFile)) throw IllegalStateException("No se pudo guardar el APK")
+
+                mainHandler.post { statusText.text = "Verificando integridad SHA-256 y firma…" }
+                verifyDownloadedApk(outFile, info)
 
                 mainHandler.post {
                     progressDialog.dismiss()
@@ -270,10 +312,28 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
         }
     }
 
-    private fun openFollowingRedirects(startUrl: String): HttpURLConnection {
+    private fun isTrustedGithubUrl(rawUrl: String): Boolean {
+        return try {
+            val u = URL(rawUrl)
+            if (!u.protocol.equals("https", ignoreCase = true)) return false
+            val host = u.host.lowercase()
+            host == "github.com" ||
+                host == "api.github.com" ||
+                host == "objects.githubusercontent.com" ||
+                host == "release-assets.githubusercontent.com" ||
+                host.endsWith(".githubusercontent.com")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openFollowingRedirects(startUrl: String): HttpsURLConnection {
         var currentUrl = startUrl
         repeat(6) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            if (!isTrustedGithubUrl(currentUrl)) {
+                throw SecurityException("Origen no autorizado para actualización OTA")
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpsURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15000
                 readTimeout = 30000
@@ -284,15 +344,115 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (loc.isNullOrBlank()) throw IllegalStateException("Redirect sin destino")
-                currentUrl = loc
+                currentUrl = URL(URL(currentUrl), loc).toString()
             } else if (code == 200) {
                 return conn
             } else {
                 conn.disconnect()
-                throw IllegalStateException("Error HTTP $code descargando APK")
+                throw IllegalStateException("Error HTTP $code descargando actualización")
             }
         }
         throw IllegalStateException("Demasiadas redirecciones al descargar APK")
+    }
+
+    private fun verifyDownloadedApk(apkFile: File, info: ReleaseInfo) {
+        try {
+            // 1. Download and verify official SHA-256 digest
+            val shaConn = openFollowingRedirects(info.sha256Url)
+            val shaText = shaConn.inputStream.bufferedReader().use { it.readText() }.trim()
+            shaConn.disconnect()
+            val expectedHex = Regex("^[a-fA-F0-9]{64}").find(shaText)?.value?.lowercase()
+                ?: throw SecurityException("Checksum SHA-256 oficial inválido")
+
+            val md = MessageDigest.getInstance("SHA-256")
+            FileInputStream(apkFile).use { fis ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = fis.read(buf)
+                    if (n <= 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            val actualHex = md.digest().joinToString("") { "%02x".format(it) }
+            if (!MessageDigest.isEqual(expectedHex.toByteArray(), actualHex.toByteArray())) {
+                throw SecurityException("La verificación SHA-256 del APK falló")
+            }
+
+            // 2. Verify APK packageName, anti-downgrade versionCode, and exact signing certificate match
+            val pm = activity.packageManager
+            val archiveInfo = getArchivePackageInfo(pm, apkFile.absolutePath)
+                ?: throw SecurityException("No se pudo inspeccionar el paquete APK")
+            if (archiveInfo.packageName != activity.packageName) {
+                throw SecurityException("El APK no pertenece a ${activity.packageName}")
+            }
+            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                archiveInfo.versionCode.toLong()
+            }
+            if (archiveVersionCode <= BuildConfig.VERSION_CODE.toLong()) {
+                throw SecurityException("Actualización rechazada por protección anti-downgrade")
+            }
+
+            val installedInfo = getInstalledPackageInfo(pm, activity.packageName)
+                ?: throw SecurityException("No se pudo verificar la firma instalada")
+            val archiveDigests = extractSigningDigests(archiveInfo)
+            val installedDigests = extractSigningDigests(installedInfo)
+            if (archiveDigests.isEmpty() || installedDigests.isEmpty() || archiveDigests != installedDigests) {
+                throw SecurityException("La firma criptográfica del APK no coincide con la app instalada")
+            }
+        } catch (e: Exception) {
+            try { apkFile.delete() } catch (_: Exception) {}
+            throw e
+        }
+    }
+
+    private fun getArchivePackageInfo(pm: PackageManager, path: String): PackageInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(
+                path,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+        }
+    }
+
+    private fun getInstalledPackageInfo(pm: PackageManager, pkg: String): PackageInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(
+                pkg,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+        }
+    }
+
+    private fun extractSigningDigests(info: PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            if (signingInfo == null) emptyArray()
+            else if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
+            else signingInfo.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures ?: emptyArray()
+        }
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig ->
+            md.reset()
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     override fun resumePendingInstallIfPermitted() {
@@ -346,14 +506,23 @@ class GitHubUpdateEngine(private val activity: Activity) : AppUpdateManager {
     }
 
     companion object {
+        private val STRICT_SEMVER_RE = Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$")
+        private const val MAX_OTA_APK_BYTES = 200L * 1024L * 1024L
+
         fun compareSemVer(remote: String, local: String): Int {
-            val r = remote.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
-            val l = local.split(".", "-", "+").mapNotNull { it.toIntOrNull() }
-            val maxLen = maxOf(r.size, l.size, 3)
-            for (i in 0 until maxLen) {
+            val remoteCore = remote.substringBefore('+').substringBefore('-')
+            val localCore = local.substringBefore('+').substringBefore('-')
+            val r = remoteCore.split(".").mapNotNull { it.toIntOrNull() }
+            val l = localCore.split(".").mapNotNull { it.toIntOrNull() }
+            for (i in 0 until 3) {
                 val rv = r.getOrElse(i) { 0 }
                 val lv = l.getOrElse(i) { 0 }
                 if (rv != lv) return rv.compareTo(lv)
+            }
+            val remotePre = remote.substringBefore('+').contains('-')
+            val localPre = local.substringBefore('+').contains('-')
+            if (remotePre != localPre) {
+                return if (remotePre) -1 else 1
             }
             return 0
         }

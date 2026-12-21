@@ -15,9 +15,12 @@ function makeThumbUrl(it) {
 
 function makeEmbedUrl(it) {
   if (it.embed_url) {
-    return it.embed_url.includes('autoplay=1')
-      ? it.embed_url
-      : `${it.embed_url}${it.embed_url.includes('?') ? '&' : '?'}autoplay=1&playsinline=1&rel=0&modestbranding=1`;
+    const raw = String(it.embed_url).trim();
+    if (/^https:\/\//i.test(raw)) {
+      return raw.includes('autoplay=1')
+        ? raw
+        : `${raw}${raw.includes('?') ? '&' : '?'}autoplay=1&playsinline=1&rel=0&modestbranding=1`;
+    }
   }
   if (it.youtube_id) {
     return `https://www.youtube.com/embed/${encodeURIComponent(it.youtube_id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1`;
@@ -26,7 +29,10 @@ function makeEmbedUrl(it) {
 }
 
 function makeWatchUrl(it) {
-  if (it.watch_url) return it.watch_url;
+  if (it.watch_url) {
+    const raw = String(it.watch_url).trim();
+    if (/^https:\/\//i.test(raw)) return raw;
+  }
   if (it.youtube_id) return `https://www.youtube.com/watch?v=${encodeURIComponent(it.youtube_id)}`;
   return '';
 }
@@ -45,10 +51,23 @@ export async function mount({ root, app, signal }) {
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           </button>` : '<span></span>'}
       </div>
-      <div class="vids-stage" id="vidsStage">
-        <div class="vid-card" style="display:grid;place-items:center">
-          <div class="skeleton" style="width:86%;height:70%;border-radius:16px"></div>
+      <div class="vids-desktop-wrap">
+        <div class="vids-stage" id="vidsStage">
+          <div class="vid-card" style="display:grid;place-items:center">
+            <div class="skeleton" style="width:86%;height:70%;border-radius:16px"></div>
+          </div>
         </div>
+        <div class="vids-desktop-arrows" id="vidsDesktopArrows" aria-label="Cambiar de video">
+          <button type="button" class="vids-nav-circle" id="vidsPrevBtn" aria-label="Video anterior">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+          </button>
+          <button type="button" class="vids-nav-circle" id="vidsNextBtn" aria-label="Siguiente video">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+        </div>
+        <aside class="vids-cinema-panel" id="vidsCinemaPanel" aria-label="Detalles y comentarios del video">
+          <div class="skeleton" style="height:180px;border-radius:18px"></div>
+        </aside>
       </div>
     </div>
   `;
@@ -85,7 +104,9 @@ export async function mount({ root, app, signal }) {
   function playCard(card, item) {
     const offlineKey = `vid_${item.post_id || item.id}`;
     const localVideoUrl = app.getLocalMediaUrlFor?.(offlineKey) || '';
-    const directVideo = localVideoUrl || item.video_url || '';
+    const directVideo = app.safeUrl
+      ? app.safeUrl(localVideoUrl || item.video_url || '', { allowHash: false, allowRelative: true })
+      : (localVideoUrl || item.video_url || '');
     const embed = directVideo ? '' : makeEmbedUrl(item);
     if (!directVideo && !embed) {
       const watch = makeWatchUrl(item);
@@ -132,6 +153,8 @@ export async function mount({ root, app, signal }) {
       const iframe = document.createElement('iframe');
       iframe.src = embed;
       iframe.title = item.title || 'Credo Vid';
+      iframe.sandbox = 'allow-scripts allow-same-origin allow-presentation';
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
       iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
       iframe.allowFullscreen = true;
       media.appendChild(iframe);
@@ -194,7 +217,7 @@ export async function mount({ root, app, signal }) {
 
           <div class="vid-rail">
             <button type="button" class="vid-rail-btn" data-act="like">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.5-9.2-9.2C1.2 8.2 3.5 4.5 7.2 4.5c2 0 3.7 1 4.8 2.6 1.1-1.6 2.8-2.6 4.8-2.6 3.7 0 6 3.7 4.4 7.3C19 16.5 12 21 12 21z"/></svg>
+              <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M6.5 9h11"/></svg>
               <span data-like-count>${countAmen > 0 ? countAmen : 'Amén'}</span>
             </button>
             <button type="button" class="vid-rail-btn" data-act="comment">
@@ -332,15 +355,92 @@ export async function mount({ root, app, signal }) {
       });
     });
 
+    const cinemaPanel = root.querySelector('#vidsCinemaPanel');
+    let visibleIdx = 0;
+
+    const renderCinemaPanel = (idx) => {
+      if (!cinemaPanel || !items[idx]) return;
+      visibleIdx = idx;
+      const it = items[idx];
+      const isInternal = Boolean(it.post_id) && !it.is_external;
+      const av = isInternal && it.avatar_url
+        ? (/^https?:\/\/(aire96fm\.com\.do|reflexionandolapalabra\.com)/i.test(it.avatar_url)
+            ? `/api/v1/media/proxy?url=${encodeURIComponent(it.avatar_url)}`
+            : it.avatar_url)
+        : '/icons/credo-192.png?v=88';
+      const channelLabel = isInternal && (it.author_name || it.channel_name)
+        ? (it.author_name || it.channel_name)
+        : 'Credo';
+      const cleanDesc = String(it.description || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !/suscr[ií]b|youtube\.com|http|ewtn,\s*la\s*red/i.test(l))
+        .slice(0, 3)
+        .join(' ');
+      const countAmen = Number(it.amen_count || 0);
+      const countComments = Number(it.comments_count || 0);
+      cinemaPanel.innerHTML = `
+        <div class="vids-cp-head">
+          <img class="vids-cp-av" src="${app.esc(av)}" alt="" width="40" height="40" />
+          <div class="vids-cp-author">
+            <strong>${app.esc(channelLabel)}</strong>
+            <span>${it.is_live ? 'En vivo' : 'Credo Vids'}</span>
+          </div>
+          ${it.author_id ? `<a href="#/user/${it.author_id}" class="vids-cp-follow">Ver perfil</a>` : ''}
+        </div>
+        ${it.title ? `<h2 class="vids-cp-title">${app.esc(it.title)}</h2>` : ''}
+        ${cleanDesc ? `<p class="vids-cp-desc">${app.esc(cleanDesc)}</p>` : ''}
+        <div class="vids-cp-actions">
+          <button type="button" class="vids-cp-act" data-cp-act="like">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v18"/><path d="M6.5 9h11"/></svg>
+            <span>Amén${countAmen > 0 ? ` · ${countAmen}` : ''}</span>
+          </button>
+          <button type="button" class="vids-cp-act" data-cp-act="comment">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/></svg>
+            <span>${countComments}</span>
+          </button>
+          <button type="button" class="vids-cp-act" data-cp-act="share" aria-label="Compartir">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
+          </button>
+          <button type="button" class="vids-cp-act" data-cp-act="save" aria-label="Guardar">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          </button>
+        </div>
+        <div class="vids-cp-foot">
+          <button type="button" class="vids-cp-comment-trigger" data-cp-act="comment">
+            <span>Ver o escribir comentarios…</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
+          </button>
+        </div>
+      `;
+      const targetCard = stage.querySelector(`.vid-card[data-idx="${idx}"]`);
+      cinemaPanel.querySelectorAll('[data-cp-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          targetCard?.querySelector(`[data-act="${btn.dataset.cpAct}"]`)?.click();
+        });
+      });
+    };
+
+    const stepVid = (delta) => {
+      const next = Math.max(0, Math.min(items.length - 1, visibleIdx + delta));
+      const card = stage.querySelector(`.vid-card[data-idx="${next}"]`);
+      card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    root.querySelector('#vidsPrevBtn')?.addEventListener('click', () => stepVid(-1));
+    root.querySelector('#vidsNextBtn')?.addEventListener('click', () => stepVid(1));
+    renderCinemaPanel(0);
+
     observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (!entry.isIntersecting && activeCard === entry.target) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
+            renderCinemaPanel(Number(entry.target.dataset.idx) || 0);
+          } else if (!entry.isIntersecting && activeCard === entry.target) {
             stopCard(entry.target);
           }
         }
       },
-      { root: stage, threshold: 0.35 }
+      { root: stage, threshold: [0.35, 0.55] }
     );
     stage.querySelectorAll('.vid-card').forEach((card) => observer.observe(card));
 

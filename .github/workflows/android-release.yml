@@ -46,10 +46,16 @@ jobs:
           ./gradlew assembleDirectRelease bundlePlayRelease --no-daemon
 
       - name: Prepare APK and AAB artifacts
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
           TAG_NAME="${GITHUB_REF_NAME}"
-          if [ -n "${{ github.event.inputs.tag }}" ]; then
-            TAG_NAME="${{ github.event.inputs.tag }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG_NAME="$INPUT_TAG"
+          fi
+          if ! printf '%s' "$TAG_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'; then
+            echo "ERROR: Invalid release tag format: $TAG_NAME" >&2
+            exit 1
           fi
           APK_SRC=$(find android-app/app/build/outputs/apk -name '*.apk' | head -n 1)
           AAB_SRC=$(find android-app/app/build/outputs/bundle -name '*.aab' | head -n 1)

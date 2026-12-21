@@ -84,23 +84,38 @@ function buildOfflineRosaryPlaylist(mysteryKey) {
   const key = OFFLINE_ROSARY_NAMES[mysteryKey] ? mysteryKey : getTodayOfflineMysteryKey();
   const base = '/offline-rosary/';
   const tracks = [
-    { url: `${base}intro_${key}.mp3`, label: `${OFFLINE_ROSARY_NAMES[key]} · Inicio` },
-    { url: `${base}sign_credo.mp3`, label: 'Señal de la Cruz y Credo' },
-    { url: `${base}contrition_resp.mp3`, label: 'Acto de Contrición' },
+    { url: `${base}intro_${key}.mp3`, label: `${OFFLINE_ROSARY_NAMES[key]} · Inicio`, nodeId: 0 },
+    { url: `${base}sign_credo.mp3`, label: 'Señal de la Cruz y Credo', nodeId: 0 },
+    { url: `${base}contrition_resp.mp3`, label: 'Acto de Contrición', nodeId: 0 },
+    { url: `${base}intro_pn_lead.mp3`, label: 'Padre Nuestro Inicial', nodeId: 1 },
+    { url: `${base}pn_leader.mp3`, label: 'Padre Nuestro Inicial', nodeId: 1 },
+    { url: `${base}pn_resp.mp3`, label: 'Padre Nuestro Inicial', nodeId: 1 },
+    { url: `${base}intro_ave_fe.mp3`, label: '1.ª Avemaría · Fe', nodeId: 2 },
+    { url: `${base}ave_leader.mp3`, label: '1.ª Avemaría · Fe', nodeId: 2 },
+    { url: `${base}ave_resp.mp3`, label: '1.ª Avemaría · Fe', nodeId: 2 },
+    { url: `${base}intro_ave_esp.mp3`, label: '2.ª Avemaría · Esperanza', nodeId: 3 },
+    { url: `${base}ave_leader.mp3`, label: '2.ª Avemaría · Esperanza', nodeId: 3 },
+    { url: `${base}ave_resp.mp3`, label: '2.ª Avemaría · Esperanza', nodeId: 3 },
+    { url: `${base}intro_ave_car.mp3`, label: '3.ª Avemaría · Caridad', nodeId: 4 },
+    { url: `${base}ave_leader.mp3`, label: '3.ª Avemaría · Caridad', nodeId: 4 },
+    { url: `${base}ave_resp.mp3`, label: '3.ª Avemaría · Caridad', nodeId: 4 },
+    { url: `${base}gloria_leader.mp3`, label: 'Gloria al Padre', nodeId: 5 },
+    { url: `${base}gloria_resp.mp3`, label: 'Gloria al Padre', nodeId: 5 },
   ];
   for (let m = 1; m <= 5; m += 1) {
+    const baseNode = 6 + (m - 1) * 11;
     const mTitle = `${m}.º Misterio`;
-    tracks.push({ url: `${base}mystery_${key}_${m}.mp3`, label: `${mTitle} · Meditación` });
-    tracks.push({ url: `${base}pn_leader.mp3`, label: `${mTitle} · Padre Nuestro` });
-    tracks.push({ url: `${base}pn_resp.mp3`, label: `${mTitle} · Padre Nuestro` });
+    tracks.push({ url: `${base}mystery_${key}_${m}.mp3`, label: `${mTitle} · Meditación`, nodeId: baseNode });
+    tracks.push({ url: `${base}pn_leader.mp3`, label: `${mTitle} · Padre Nuestro`, nodeId: baseNode });
+    tracks.push({ url: `${base}pn_resp.mp3`, label: `${mTitle} · Padre Nuestro`, nodeId: baseNode });
     for (let a = 1; a <= 10; a += 1) {
-      tracks.push({ url: `${base}ave_leader.mp3`, label: `${mTitle} · Avemaría ${a}/10` });
-      tracks.push({ url: `${base}ave_resp.mp3`, label: `${mTitle} · Avemaría ${a}/10` });
+      tracks.push({ url: `${base}ave_leader.mp3`, label: `${mTitle} · Avemaría ${a}/10`, nodeId: baseNode + a });
+      tracks.push({ url: `${base}ave_resp.mp3`, label: `${mTitle} · Avemaría ${a}/10`, nodeId: baseNode + a });
     }
-    tracks.push({ url: `${base}gloria_leader.mp3`, label: `${mTitle} · Gloria` });
-    tracks.push({ url: `${base}gloria_resp.mp3`, label: `${mTitle} · Gloria y Fátima` });
+    tracks.push({ url: `${base}gloria_leader.mp3`, label: `${mTitle} · Gloria`, nodeId: baseNode + 10 });
+    tracks.push({ url: `${base}gloria_resp.mp3`, label: `${mTitle} · Gloria y Fátima`, nodeId: baseNode + 10 });
   }
-  tracks.push({ url: `${base}salve.mp3`, label: 'La Salve y Bendición Final' });
+  tracks.push({ url: `${base}salve.mp3`, label: 'La Salve y Bendición Final', nodeId: 61 });
   return { key, name: OFFLINE_ROSARY_NAMES[key], tracks };
 }
 
@@ -122,6 +137,7 @@ class CredoAudioEngine {
     this._playToken = 0;
     this._offlinePlaylist = null;
     this._offlineIndex = 0;
+    this._pendingSeekSec = null;
   }
 
   _ensureAudioEl() {
@@ -307,9 +323,29 @@ class CredoAudioEngine {
 
       this._clearStallTimer();
 
+      el.onloadedmetadata = () => {
+        if (token !== this._playToken) return;
+        if (this._pendingSeekSec !== null && Number.isFinite(this._pendingSeekSec)) {
+          const target = Math.max(0, this._pendingSeekSec);
+          const maxT = Number.isFinite(el.duration) && el.duration > 0.5 ? el.duration - 0.2 : target;
+          try {
+            el.currentTime = Math.min(target, maxT);
+          } catch {}
+          this._pendingSeekSec = null;
+        }
+      };
+
       el.onplaying = () => {
         if (token !== this._playToken) return;
         this._clearStallTimer();
+        if (this._pendingSeekSec !== null && Number.isFinite(this._pendingSeekSec)) {
+          const target = Math.max(0, this._pendingSeekSec);
+          const maxT = Number.isFinite(el.duration) && el.duration > 0.5 ? el.duration - 0.2 : target;
+          try {
+            el.currentTime = Math.min(target, maxT);
+          } catch {}
+          this._pendingSeekSec = null;
+        }
       };
 
       el.onerror = () => {
@@ -428,6 +464,68 @@ class CredoAudioEngine {
     this._emit();
   }
 
+  getPlaybackTime() {
+    const el = this._audioEl;
+    const offlineStep = this._offlinePlaylist?.tracks?.[this._offlineIndex] || null;
+    return {
+      currentTime: Number.isFinite(el?.currentTime) ? el.currentTime : 0,
+      duration: Number.isFinite(el?.duration) ? el.duration : 0,
+      paused: !el || el.paused,
+      readyState: el ? el.readyState : 0,
+      offlineNodeId: this.channel?.offline_rosary_key && offlineStep ? offlineStep.nodeId : null,
+    };
+  }
+
+  seekTo(seconds) {
+    const target = Math.max(0, Number(seconds) || 0);
+    const el = this._audioEl;
+    if (el && el.readyState >= 1) {
+      const maxT = Number.isFinite(el.duration) && el.duration > 0.5 ? el.duration - 0.2 : target;
+      try {
+        el.currentTime = Math.min(target, maxT);
+        this._pendingSeekSec = null;
+      } catch {
+        this._pendingSeekSec = target;
+      }
+    } else {
+      this._pendingSeekSec = target;
+    }
+    this._emit();
+  }
+
+  playRosaryAt(channel, startSec = 0) {
+    if (!channel) return;
+    const targetSec = Math.max(0, Number(startSec) || 0);
+    this.stopGospelSpeech();
+    this._externalMedia = null;
+
+    const sameChannel =
+      this.channel &&
+      this.channel.slug === channel.slug &&
+      this.channel.stream_url === channel.stream_url &&
+      this._audioEl &&
+      this._audioEl.src;
+
+    if (sameChannel) {
+      this.channel = channel;
+      this.seekTo(targetSec);
+      this.playing = true;
+      try {
+        this._audioEl.play().catch(() => {});
+      } catch {}
+      this._updateMediaSession(channel, true);
+      this._emit();
+      return;
+    }
+
+    this._pendingSeekSec = targetSec;
+    this.channel = channel;
+    this.playing = true;
+    this._startChannelAudio(channel);
+    this._updateMediaSession(channel, true);
+    this._emit();
+  }
+
   togglePlay() {
     if (!this.channel && this._gospelSpeaking) {
       this.stopGospelSpeech();
@@ -442,7 +540,21 @@ class CredoAudioEngine {
       this.stopGospelSpeech();
       this._externalMedia = null;
       this.playing = true;
-      this._startChannelAudio(this.channel);
+      const isOnDemand =
+        !this.channel.is_live &&
+        !this.channel.offline_rosary_key &&
+        String(this.channel.stream_url || '').includes('/api/v1/rosary/audio/');
+      if (isOnDemand && this._audioEl && this._audioEl.src && this._audioEl.readyState >= 1) {
+        try {
+          this._audioEl.play().catch(() => {
+            this._startChannelAudio(this.channel);
+          });
+        } catch {
+          this._startChannelAudio(this.channel);
+        }
+      } else {
+        this._startChannelAudio(this.channel);
+      }
       this._updateMediaSession(this.channel, true);
     }
     this._emit();

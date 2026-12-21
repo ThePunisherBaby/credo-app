@@ -14,8 +14,8 @@ import {
   choreographContainer,
   syncSheetDepthState,
   MOTION,
-} from './springs.mjs?v=100';
-import { mountWhopCheckoutElement } from './whop-elements-helper.js?v=100';
+} from './springs.mjs?v=114';
+import { mountWhopCheckoutElement } from './whop-elements-helper.js?v=114';
 
 // Zero critical prices or quotas hardcoded on the client:
 // All plan prices, quotas, and limits are served exclusively from the compiled F# 8 kernel via /api/v1/credo-one/plans.
@@ -39,14 +39,28 @@ function getPresentationCascade() {
   return ['auto', 'popup', 'modal', 'redirect'];
 }
 
+const ALLOWED_PAYPAL_SDK_ORIGINS = new Set(['https://www.paypal.com', 'https://www.sandbox.paypal.com']);
+
+function resolveTrustedPayPalV6Url(rawUrl) {
+  const fallback = 'https://www.paypal.com/web-sdk/v6/core';
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (ALLOWED_PAYPAL_SDK_ORIGINS.has(u.origin) && u.pathname.startsWith('/web-sdk/v6/')) {
+      return `${u.origin}${u.pathname}`;
+    }
+  } catch {}
+  return fallback;
+}
+
 function loadPayPalSdkV6Core(coreUrl = 'https://www.paypal.com/web-sdk/v6/core') {
-  if (window.paypal?.createInstance && v6CoreLoadedUrl === coreUrl) {
+  const safeCoreUrl = resolveTrustedPayPalV6Url(coreUrl);
+  if (window.paypal?.createInstance && v6CoreLoadedUrl === safeCoreUrl) {
     return Promise.resolve(window.paypal);
   }
-  if (v6CorePromise && v6CoreLoadedUrl === coreUrl) {
+  if (v6CorePromise && v6CoreLoadedUrl === safeCoreUrl) {
     return v6CorePromise;
   }
-  v6CoreLoadedUrl = coreUrl;
+  v6CoreLoadedUrl = safeCoreUrl;
   v6CorePromise = new Promise((resolve, reject) => {
     // Only remove legacy un-namespaced v5 script if present; namespaced paypal_pay/paypal_sub coexist cleanly
     const legacy = document.getElementById('credo-paypal-sdk-v5');
@@ -59,7 +73,7 @@ function loadPayPalSdkV6Core(coreUrl = 'https://www.paypal.com/web-sdk/v6/core')
 
     const s = document.createElement('script');
     s.id = 'credo-paypal-sdk-v6';
-    s.src = coreUrl;
+    s.src = safeCoreUrl;
     s.async = true;
     s.onload = () => {
       if (window.paypal?.createInstance) resolve(window.paypal);
@@ -571,7 +585,11 @@ export function createCredoOneController(app) {
           await finalizeActivationSuccess(plan, res.subscription);
         } else {
           await app.refreshSession?.();
-          await finalizeActivationSuccess(plan, null);
+          if (app.user?.active_plan_sku) {
+            await finalizeActivationSuccess(plan, null);
+          } else {
+            app.toast('Pago en verificación; recarga en unos segundos si tu plan aún no aparece activo.');
+          }
         }
       } catch (err) {
         app.toast(err?.message || 'Pago recibido; si no se refleja al instante, recarga en unos segundos.');
@@ -1284,10 +1302,11 @@ export function createCredoOneController(app) {
       // redirect directly to official hosted approval URL returned by our server!
       try {
         const resolved = await rawPromise;
-        if (resolved?.approve_url) {
+        const safeApprove = app.safeUrl(resolved?.approve_url, { allowHash: false, allowRelative: false });
+        if (safeApprove) {
           savePendingReturnMeta(plan, state.cycle, getOrgName(), flowTag);
           setStatus('Abriendo pasarela segura…');
-          window.location.href = resolved.approve_url;
+          window.location.href = safeApprove;
           return;
         }
       } catch (serverErr) {
@@ -1811,46 +1830,8 @@ export function createCredoOneController(app) {
         }
       };
     } else {
-      buttonCfg.createOrder = (_data, actions) =>
-        actions.order.create({
-          intent: 'CAPTURE',
-          application_context: {
-            brand_name: 'Credo One',
-            shipping_preference: 'NO_SHIPPING',
-            user_action: 'PAY_NOW',
-          },
-          purchase_units: [
-            {
-              description: `${plan.display_name} (${isAnnual ? 'Anual' : 'Mensual'})`,
-              custom_id: `${app.user?.id || 0}:${plan.sku}:${state.cycle}`,
-              amount: { currency_code: 'USD', value: amountUsd },
-            },
-          ],
-        });
-      buttonCfg.onApprove = async (data, actions) => {
-        try {
-          setStatus('Confirmando tu pago…');
-          const details = await actions.order.capture();
-          const cap = details?.purchase_units?.[0]?.payments?.captures?.[0];
-          const res = await app.api('/api/v1/credo-one/orders/confirm', {
-            method: 'POST',
-            body: {
-              order_id: details?.id || data.orderID,
-              capture_id: cap?.id || '',
-              status: details?.status || cap?.status || 'COMPLETED',
-              amount_value: cap?.amount?.value || amountUsd,
-              plan_sku: plan.sku,
-              billing_cycle: state.cycle,
-              organization_name: getOrgName(),
-            },
-          });
-          setStatus('');
-          await finalizeActivationSuccess(plan, res.subscription);
-        } catch (err) {
-          setStatus('');
-          setErr(err?.message || 'No se pudo confirmar tu pago con Credo.');
-        }
-      };
+      setErr('La pasarela de pago segura del servidor no está disponible temporalmente. Intenta con el botón de pago directo o más tarde.');
+      return;
     }
 
     const buttons = paypal.Buttons(buttonCfg);
@@ -2327,8 +2308,9 @@ export function createCredoOneController(app) {
         checkoutRes = res;
 
         savePendingReturnMeta(plan, state.cycle, orgName, 'whop');
-        if (fallbackLink && res.purchase_url) {
-          fallbackLink.href = res.purchase_url;
+        const safePurchase = app.safeUrl(res.purchase_url, { allowHash: false, allowRelative: false });
+        if (fallbackLink && safePurchase) {
+          fallbackLink.href = safePurchase;
           fallbackLink.hidden = false;
         }
 
@@ -2393,7 +2375,8 @@ export function createCredoOneController(app) {
         state.whopInstance = inst;
       } catch (err) {
         if (seq !== state.mountSeq) return;
-        if (checkoutRes?.purchase_url) {
+        const safeFallbackPurchase = app.safeUrl(checkoutRes?.purchase_url, { allowHash: false, allowRelative: false });
+        if (safeFallbackPurchase) {
           if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
           if (fallbackLink) fallbackLink.hidden = true;
           host.innerHTML = `
@@ -2402,7 +2385,7 @@ export function createCredoOneController(app) {
               <p style="margin:0;font-size:0.82rem;color:#94A3B8;line-height:1.45;max-width:420px">
                 Continúa en un toque con nuestra pasarela cifrada y regresarás automáticamente a Credo al finalizar.
               </p>
-              <a href="${app.esc(checkoutRes.purchase_url)}" target="_self" class="co-cta-btn co-cta-sapphire" style="max-width:360px;text-decoration:none">
+              <a href="${app.esc(safeFallbackPurchase)}" target="_self" class="co-cta-btn co-cta-sapphire" style="max-width:360px;text-decoration:none">
                 <span>Continuar al pago seguro →</span>
               </a>
             </div>
@@ -2478,11 +2461,12 @@ export function createCredoOneController(app) {
               ...(useSub ? {} : { payment_source: 'auto', vault: false }),
             },
           });
-          if (!res?.approve_url) {
+          const safeHostedApprove = app.safeUrl(res?.approve_url, { allowHash: false, allowRelative: false });
+          if (!safeHostedApprove) {
             throw new Error('No se pudo obtener el enlace directo de pago.');
           }
           savePendingReturnMeta(plan, state.cycle, orgName, useSub ? 'subscription' : 'order');
-          window.location.href = res.approve_url;
+          window.location.href = safeHostedApprove;
         } catch (err) {
           if (statusBox) { statusBox.hidden = true; statusBox.textContent = ''; }
           if (errBox) { errBox.textContent = String(err?.message || 'No se pudo abrir la sesión de pago.').replace(/paypal/gi, 'la pasarela'); errBox.hidden = false; }
@@ -2552,7 +2536,7 @@ export function createCredoOneController(app) {
           }
           if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.querySelector('span').textContent = 'Registrar Solicitud y Continuar por WhatsApp';
+            submitBtn.querySelector('span').textContent = 'Registrar Solicitud y Contactar';
           }
         }
       });

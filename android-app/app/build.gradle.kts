@@ -11,12 +11,31 @@ val versionProps = Properties().apply {
 val appVersionCode = (versionProps.getProperty("VERSION_CODE") ?: "1").trim().toInt()
 val appVersionName = (versionProps.getProperty("VERSION_NAME") ?: "1.0.0").trim()
 
-val keystorePath = System.getenv("CREDO_KEYSTORE_PATH")
-    ?: "${System.getProperty("user.home")}/.credo-keys/credo-release.jks"
+val keystoreProps = Properties().apply {
+    listOf(
+        rootProject.file("local.properties"),
+        file("${System.getProperty("user.home")}/.credo-keys/keystore.properties")
+    ).forEach { propFile ->
+        if (propFile.exists()) propFile.inputStream().use { load(it) }
+    }
+}
+val keystorePath = (System.getenv("CREDO_KEYSTORE_PATH")
+    ?: keystoreProps.getProperty("CREDO_KEYSTORE_PATH")
+    ?: "${System.getProperty("user.home")}/.credo-keys/credo-release.jks").trim()
 val keystoreFile = file(keystorePath)
-val keystorePasswordVal = System.getenv("CREDO_KEYSTORE_PASS") ?: "CredoRelease2026!"
-val keyAliasVal = System.getenv("CREDO_KEY_ALIAS") ?: "credo"
-val keyPasswordVal = System.getenv("CREDO_KEY_PASS") ?: "CredoRelease2026!"
+val keystorePasswordVal = (System.getenv("CREDO_KEYSTORE_PASS")
+    ?: keystoreProps.getProperty("CREDO_KEYSTORE_PASS")
+    ?: "").trim()
+val keyAliasVal = (System.getenv("CREDO_KEY_ALIAS")
+    ?: keystoreProps.getProperty("CREDO_KEY_ALIAS")
+    ?: "credo").trim()
+val keyPasswordVal = (System.getenv("CREDO_KEY_PASS")
+    ?: keystoreProps.getProperty("CREDO_KEY_PASS")
+    ?: "").trim()
+val hasReleaseSigning = keystoreFile.exists() &&
+    keystorePasswordVal.isNotBlank() &&
+    keyAliasVal.isNotBlank() &&
+    keyPasswordVal.isNotBlank()
 
 val generatedCredoAssetsDir = layout.buildDirectory.dir("generated/credoAssets").get().asFile
 
@@ -66,7 +85,7 @@ android {
     }
 
     signingConfigs {
-        if (keystoreFile.exists()) {
+        if (hasReleaseSigning) {
             create("release") {
                 storeFile = keystoreFile
                 storePassword = keystorePasswordVal
@@ -84,7 +103,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (keystoreFile.exists()) {
+            if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
