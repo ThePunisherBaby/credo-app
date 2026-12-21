@@ -58,6 +58,7 @@ android {
     productFlavors {
         create("play") {
             dimension = "distribution"
+            applicationId = "app.credo.do"
             buildConfigField("boolean", "IS_PLAY_STORE", "true")
             buildConfigField("boolean", "ENABLE_GITHUB_OTA", "false")
         }
