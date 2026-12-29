@@ -22,7 +22,8 @@ function esc(v) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function getInitialAction() {
@@ -420,6 +421,14 @@ el.modeDeleteBtn.addEventListener('click', () => setAction('delete'));
 wirePasswordToggle(el.portalLoginPass, el.portalLoginPassToggle);
 wirePasswordToggle(el.step2PassInput, el.step2PassToggle);
 
+// Clear pending Google 2FA token if user switches back to typing email/password
+el.portalLoginId.addEventListener('input', () => {
+  state.pendingGoogleIdToken = '';
+});
+el.portalLoginPass.addEventListener('input', () => {
+  state.pendingGoogleIdToken = '';
+});
+
 // Auth gate login form
 el.portalLoginForm.addEventListener('submit', async (ev) => {
   ev.preventDefault();
@@ -438,7 +447,7 @@ el.portalLoginForm.addEventListener('submit', async (ev) => {
     const res = state.pendingGoogleIdToken
       ? await api('/api/v1/auth/google', {
           method: 'POST',
-          body: { id_token: state.pendingGoogleIdToken, terms_accepted: true, totp_code: totpCode },
+          body: { id_token: state.pendingGoogleIdToken, terms_accepted: true, totp_code: totpCode, existing_only: true },
         })
       : await api('/api/v1/auth/login', {
           method: 'POST',
@@ -475,7 +484,7 @@ el.portalGoogleLoginBtn.addEventListener('click', async () => {
     if (fresh.cancelled) return;
     const res = await api('/api/v1/auth/google', {
       method: 'POST',
-      body: { id_token: fresh.idToken, terms_accepted: true },
+      body: { id_token: fresh.idToken, terms_accepted: true, existing_only: true },
     });
     if (res?.requires_2fa) {
       state.pendingGoogleIdToken = fresh.idToken;

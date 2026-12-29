@@ -83,7 +83,7 @@ class CredoOfflineEngine(
 
         private const val LOCAL_HTML_CSP =
             "default-src 'self'; " +
-            "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://accounts.google.com https://static.cloudflareinsights.com; " +
+            "script-src 'self' https://www.gstatic.com https://apis.google.com https://accounts.google.com https://static.cloudflareinsights.com; " +
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
             "font-src 'self' data: https://fonts.gstatic.com; " +
             "img-src 'self' data: blob: https:; " +
@@ -508,16 +508,21 @@ class CredoOfflineEngine(
             val dest = File(dir, fileName)
             try {
                 val conn = openHttp(candidate, null, 15000, 60000)
-                if (conn.responseCode !in 200..299) {
+                if (conn.responseCode !in 200..299 || conn.contentLengthLong > MAX_DOWNLOAD_BYTES) {
                     conn.disconnect()
                     continue
                 }
+                var copiedBytes = 0L
                 conn.inputStream.use { input ->
                     FileOutputStream(tmp).use { output ->
                         val buf = ByteArray(16 * 1024)
                         while (true) {
                             val r = input.read(buf)
                             if (r <= 0) break
+                            copiedBytes += r
+                            if (copiedBytes > MAX_DOWNLOAD_BYTES) {
+                                throw IllegalStateException("Archivo excede límite máximo permitido")
+                            }
                             output.write(buf, 0, r)
                         }
                     }
@@ -684,8 +689,11 @@ class CredoOfflineEngine(
     private fun handleCacheableApiRequest(uri: Uri, reqHeaders: Map<String, String>?): WebResourceResponse? {
         val rawPath = uri.path ?: "/"
         val authHeader = reqHeaders?.entries?.firstOrNull { it.key.equals("Authorization", ignoreCase = true) }?.value ?: ""
-        val authScope = if (authHeader.isNotBlank()) sha256Hex(authHeader).take(12) else "anon"
+        val cookieHeader = try { CookieManager.getInstance().getCookie(uri.toString()) ?: "" } catch (_: Exception) { "" }
+        val authMaterial = listOf(authHeader, cookieHeader).filter { it.isNotBlank() }.joinToString("|")
+        val authScope = if (authMaterial.isNotBlank()) sha256Hex(authMaterial).take(16) else "anon"
         val cacheKey = "$rawPath?${uri.encodedQuery ?: ""}|$authScope"
+        val skipAnonAuthCache = rawPath == "/api/v1/auth/me" && authScope == "anon"
 
         if (isOnline()) {
             try {
@@ -696,7 +704,7 @@ class CredoOfflineEngine(
                 val bytes = stream?.use { readBounded(it, MAX_API_BODY_BYTES) } ?: ByteArray(0)
                 conn.disconnect()
 
-                if (code == 200 && bytes.isNotEmpty() && mime.contains("json")) {
+                if (code == 200 && bytes.isNotEmpty() && mime.contains("json") && !skipAnonAuthCache) {
                     putApiCache(cacheKey, code, mime, bytes)
                 }
                 return buildSimpleResponse(code, mime, bytes, mapOf("Cache-Control" to "no-store"))
@@ -1240,7 +1248,9 @@ class CredoOfflineEngine(
                         "Accept-Ranges" to "bytes",
                         "Content-Range" to "bytes $start-$end/$total",
                         "Content-Length" to len.toString(),
-                        "Cache-Control" to "public, max-age=31536000"
+                        "Cache-Control" to "public, max-age=31536000",
+                        "Content-Security-Policy" to "default-src 'none'; sandbox",
+                        "X-Content-Type-Options" to "nosniff"
                     ),
                     stream
                 )
@@ -1253,7 +1263,9 @@ class CredoOfflineEngine(
                     mapOf(
                         "Accept-Ranges" to "bytes",
                         "Content-Length" to total.toString(),
-                        "Cache-Control" to "public, max-age=31536000"
+                        "Cache-Control" to "public, max-age=31536000",
+                        "Content-Security-Policy" to "default-src 'none'; sandbox",
+                        "X-Content-Type-Options" to "nosniff"
                     ),
                     FileInputStream(file)
                 )
@@ -1370,6 +1382,9 @@ class CredoOfflineEngine(
                 if (!nextUrl.protocol.equals("https", ignoreCase = true)) {
                     throw IllegalStateException("Redirección HTTP insegura bloqueada")
                 }
+                if (nextUrl.host.lowercase(Locale.US) !in TRUSTED_DOWNLOAD_HOSTS) {
+                    throw IllegalStateException("Redirección hacia host no confiable bloqueada")
+                }
                 current = nextUrl.toString()
                 redirects += 1
                 continue
@@ -1446,10 +1461,7 @@ class CredoOfflineEngine(
             m.contains("webp") -> "webp"
             m.contains("gif") -> "gif"
             m.contains("jpeg") || m.contains("jpg") -> "jpg"
-            else -> {
-                val fromUrl = url.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.US)
-                if (fromUrl.matches(Regex("[a-z0-9]{2,5}"))) fromUrl else "bin"
-            }
+            else -> "bin"
         }
     }
 

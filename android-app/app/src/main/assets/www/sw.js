@@ -1,28 +1,31 @@
-// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v114)
-const SHELL_CACHE = 'credo-shell-v114';
+// sw.js — Credo Offline-First Shell & Zero-Latency Local Image Cache (v131)
+const SHELL_CACHE = 'credo-shell-v131';
 const IMG_CACHE = 'credo-img-v2';
 const MAX_IMG_ENTRIES = 160;
 
 const SHELL_ASSETS = [
   '/',
-  '/styles.css?v=114',
-  '/credo-one.css?v=114',
-  '/app.js?v=114',
-  '/avatar-cropper.js?v=114',
-  '/credo-one-sheet.js?v=114',
-  '/whop-elements-helper.js?v=114',
-  '/springs.mjs?v=114',
+  '/theme-boot.js?v=131',
+  '/styles.css?v=130',
+  '/credo-one.css?v=124',
+  '/app.js?v=130',
+  '/avatar-cropper.js?v=124',
+  '/credo-one-sheet.js?v=130',
+  '/whop-elements-helper.js?v=124',
+  '/springs.mjs?v=124',
   '/glass.js?v=23',
-  '/audio-engine.js?v=114',
-  '/i18n.js?v=114',
-  '/views/feed.js?v=114',
-  '/views/explore.js?v=114',
-  '/views/prayer.js?v=114',
-  '/views/profile.js?v=114',
-  '/views/studio.js?v=114',
-  '/views/vids.js?v=114',
-  '/views/parishes.js?v=114',
-  '/views/settings.js?v=114',
+  '/audio-engine.js?v=124',
+  '/radar-map.js?v=124',
+  '/i18n.js?v=124',
+  '/views/feed.js?v=130',
+  '/views/explore.js?v=130',
+  '/views/organizer.js?v=130',
+  '/views/prayer.js?v=130',
+  '/views/profile.js?v=124',
+  '/views/studio.js?v=130',
+  '/views/vids.js?v=130',
+  '/views/parishes.js?v=124',
+  '/views/settings.js?v=124',
   '/icons/credo-192.png?v=88',
   '/icons/art_rosary.jpg',
   '/icons/art_music.jpg',
@@ -30,6 +33,9 @@ const SHELL_ASSETS = [
   '/icons/art_gospel.jpg',
   '/icons/art_sorrow.jpg',
   '/icons/art_glory.jpg',
+  '/icons/anfiteatro-luisito-marti-hero.jpg',
+  '/icons/credo-fest-2027-hero.jpg',
+  '/icons/credo-church-news.jpg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -72,41 +78,48 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept internal admin/vault paths, Whop Elements Mirror, Admin API, Legal pages, or robots.txt
+  const pathLower = url.pathname.toLowerCase();
+
+  // Never intercept internal admin/vault paths, Whop Elements Mirror, Admin API, Legal pages, or well-known files
   if (
-    url.pathname.startsWith('/_qvault-') ||
-    url.pathname.startsWith('/whop-elements/') ||
-    url.pathname === '/diosesmiguia' ||
-    url.pathname.startsWith('/diosesmiguia/') ||
-    url.pathname.startsWith('/api/admin') ||
-    url.pathname === '/admin' ||
-    url.pathname.startsWith('/admin/') ||
-    url.pathname === '/robots.txt' ||
-    url.pathname === '/delete-account.js' ||
-    /^\/(?:legal|privacidad|privacy|politica-de-privacidad|terminos|terms|terminos-y-condiciones|reembolsos|refunds|pagos|comunidad|normas|seguridad-infantil|csae|child-safety|eliminar-cuenta|desactivar-cuenta|delete-account|baja|eliminar-datos|solicitud-eliminacion-datos|data-deletion)\/?$/i.test(url.pathname)
+    pathLower.startsWith('/_qvault-') ||
+    pathLower.startsWith('/whop-elements/') ||
+    pathLower === '/diosesmiguia' ||
+    pathLower.startsWith('/diosesmiguia/') ||
+    pathLower.startsWith('/api/admin') ||
+    pathLower === '/admin' ||
+    pathLower.startsWith('/admin/') ||
+    pathLower.startsWith('/.well-known/') ||
+    pathLower === '/robots.txt' ||
+    pathLower === '/delete-account.js' ||
+    /^\/(?:legal|privacidad|privacy|politica-de-privacidad|terminos|terms|terminos-y-condiciones|reembolsos|refunds|pagos|comunidad|normas|seguridad-infantil|csae|child-safety|eliminar-cuenta|desactivar-cuenta|delete-account|baja|eliminar-datos|solicitud-eliminacion-datos|data-deletion)\/?$/i.test(pathLower)
   ) {
     return;
   }
 
   // Never touch live radio / audio / TTS streams
   if (
-    url.pathname.includes('/stream') ||
-    url.pathname.startsWith('/api/v1/rosary/audio') ||
-    url.pathname.startsWith('/api/v1/rosary/tts')
+    pathLower.includes('/stream') ||
+    pathLower.startsWith('/api/v1/rosary/audio') ||
+    pathLower.startsWith('/api/v1/rosary/tts')
   ) {
     return;
   }
 
-  // 1. Proxied & uploaded images -> Cache-First (skip private/no-store responses)
-  if (url.pathname.startsWith('/api/v1/media/')) {
+  // 1. Proxied & uploaded images -> Cache-First (skip authenticated, Vary:*, private/no-store, or SVG/HTML responses)
+  if (pathLower.startsWith('/api/v1/media/')) {
+    if (req.headers.has('Authorization')) return;
     event.respondWith(
       caches.open(IMG_CACHE).then(async (cache) => {
         const hit = await cache.match(req);
         if (hit) return hit;
         const net = await fetch(req);
         const cc = String(net?.headers?.get('Cache-Control') || '').toLowerCase();
-        const isPrivateOrNoStore = cc.includes('no-store') || cc.includes('private');
-        if (net && net.ok && net.status === 200 && !isPrivateOrNoStore) {
+        const vary = String(net?.headers?.get('Vary') || '');
+        const ct = String(net?.headers?.get('Content-Type') || '').toLowerCase();
+        const isPrivateOrNoStore = cc.includes('no-store') || cc.includes('private') || vary.includes('*');
+        const isSafeMediaMime = /^(?:image\/(?:jpeg|jpg|png|webp|gif|avif|x-icon)|video\/|audio\/)/.test(ct) && !ct.includes('svg') && !ct.includes('html');
+        if (net && net.ok && net.status === 200 && !isPrivateOrNoStore && isSafeMediaMime) {
           cache.put(req, net.clone()).then(() => trimImageCache(cache));
         }
         return net;
@@ -116,10 +129,10 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Never intercept JSON API calls (handled by app.js 2-tier Memory + localStorage SWR cache)
-  if (url.pathname.startsWith('/api/')) return;
+  if (pathLower.startsWith('/api/')) return;
 
   // 2. Navigation / HTML -> Network-First (ALWAYS fetch by URL string — fetch(navigateReq, init) throws TypeError in Chromium!)
-  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+  if (req.mode === 'navigate' || pathLower === '/' || pathLower === '/index.html') {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         try {
@@ -127,7 +140,7 @@ self.addEventListener('fetch', (event) => {
             cache: 'no-store',
             credentials: 'same-origin',
           });
-          if (net && net.ok && (url.pathname === '/' || url.pathname === '/index.html')) {
+          if (net && net.ok && (pathLower === '/' || pathLower === '/index.html')) {
             cache.put('/', net.clone());
           }
           return net;
@@ -139,13 +152,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Versioned static assets (JS, MJS, CSS, Icons) -> Cache-First (0ms!)
+  // 3. Versioned static assets (JS, MJS, CSS, Icons) -> Cache-First (0ms!) — strict static extension allowlist
+  if (
+    req.headers.has('Authorization') ||
+    !/\.(?:js|mjs|css|png|jpe?g|webp|gif|svg|ico|woff2?|json)$/i.test(pathLower)
+  ) {
+    return;
+  }
+
   event.respondWith(
     caches.open(SHELL_CACHE).then(async (cache) => {
       const cached = await cache.match(req);
       if (cached) return cached;
       const net = await fetch(req);
-      if (net && net.ok && net.status === 200) {
+      const cc = String(net?.headers?.get('Cache-Control') || '').toLowerCase();
+      const ct = String(net?.headers?.get('Content-Type') || '').toLowerCase();
+      if (
+        net &&
+        net.ok &&
+        net.status === 200 &&
+        !cc.includes('no-store') &&
+        !cc.includes('private') &&
+        !ct.includes('text/html')
+      ) {
         cache.put(req, net.clone());
       }
       return net;
@@ -154,6 +183,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('message', (event) => {
+  if (event?.origin && event.origin !== self.location.origin) return;
   if (event?.data?.type === 'CLEAR_AUTH_CACHE') {
     event.waitUntil(caches.delete(IMG_CACHE).catch(() => {}));
   }

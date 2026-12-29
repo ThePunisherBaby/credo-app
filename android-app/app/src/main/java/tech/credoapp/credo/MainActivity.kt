@@ -79,6 +79,30 @@ class MainActivity : AppCompatActivity() {
             pendingMediaJson = null
         }
 
+    private fun isCurrentWebOriginTrusted(): Boolean {
+        if (!::webView.isInitialized) return false
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            val cur = webView.url ?: return false
+            return isTrustedCredoUri(Uri.parse(cur))
+        }
+        var trusted = false
+        val latch = java.util.concurrent.CountDownLatch(1)
+        runOnUiThread {
+            try {
+                val cur = webView.url
+                trusted = !cur.isNullOrBlank() && isTrustedCredoUri(Uri.parse(cur))
+            } catch (_: Exception) {
+                trusted = false
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(350, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {}
+        return trusted
+    }
+
     inner class CredoJsBridge {
         @JavascriptInterface
         fun getVersionName(): String = BuildConfig.VERSION_NAME
@@ -105,28 +129,44 @@ class MainActivity : AppCompatActivity() {
         fun isOnline(): Boolean = offlineEngine.isOnline()
 
         @JavascriptInterface
-        fun downloadItem(json: String): Boolean = offlineEngine.startDownload(json)
+        fun downloadItem(json: String): Boolean {
+            if (!isCurrentWebOriginTrusted()) return false
+            return offlineEngine.startDownload(json)
+        }
 
         @JavascriptInterface
-        fun listDownloads(): String = offlineEngine.listDownloadsJson()
+        fun listDownloads(): String =
+            if (isCurrentWebOriginTrusted()) offlineEngine.listDownloadsJson() else "[]"
 
         @JavascriptInterface
-        fun isDownloaded(id: String): Boolean = offlineEngine.isDownloaded(id)
+        fun isDownloaded(id: String): Boolean =
+            if (isCurrentWebOriginTrusted()) offlineEngine.isDownloaded(id) else false
 
         @JavascriptInterface
-        fun deleteDownload(id: String): Boolean = offlineEngine.deleteDownload(id)
+        fun deleteDownload(id: String): Boolean {
+            if (!isCurrentWebOriginTrusted()) return false
+            return offlineEngine.deleteDownload(id)
+        }
 
         @JavascriptInterface
-        fun getStorageStats(): String = offlineEngine.getStorageStatsJson()
+        fun getStorageStats(): String =
+            if (isCurrentWebOriginTrusted()) offlineEngine.getStorageStatsJson() else "{}"
 
         @JavascriptInterface
-        fun getOfflinePackStatus(): String = offlineEngine.getOfflinePackStatusJson()
+        fun getOfflinePackStatus(): String =
+            if (isCurrentWebOriginTrusted()) offlineEngine.getOfflinePackStatusJson() else "{}"
 
         @JavascriptInterface
-        fun refreshOfflinePack(rotateNow: Boolean): Boolean = offlineEngine.triggerOfflinePackSync(rotateNow)
+        fun refreshOfflinePack(rotateNow: Boolean): Boolean {
+            if (!isCurrentWebOriginTrusted()) return false
+            return offlineEngine.triggerOfflinePackSync(rotateNow)
+        }
 
         @JavascriptInterface
-        fun clearOfflineCache(): Boolean = offlineEngine.clearCachesOnly()
+        fun clearOfflineCache(): Boolean {
+            if (!isCurrentWebOriginTrusted()) return false
+            return offlineEngine.clearCachesOnly()
+        }
 
         @JavascriptInterface
         fun getBundledRosaryManifest(): String = offlineEngine.getBundledRosaryManifestJson()
@@ -134,9 +174,15 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openExternalBrowser(url: String): Boolean {
             val clean = url.trim()
-            if (!clean.startsWith("https://") && !clean.startsWith("http://")) return false
+            val parsed = try { Uri.parse(clean) } catch (_: Exception) { null }
+            if (parsed == null || !parsed.scheme.equals("https", ignoreCase = true) || parsed.host.isNullOrBlank()) {
+                return false
+            }
+            if (!isCurrentWebOriginTrusted()) return false
             runOnUiThread {
-                openInExternalBrowser(Uri.parse(clean))
+                if (isCurrentWebOriginTrusted()) {
+                    openInExternalBrowser(parsed)
+                }
             }
             return true
         }
@@ -144,6 +190,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun checkForUpdates() {
             runOnUiThread {
+                if (!isCurrentWebOriginTrusted()) return@runOnUiThread
                 updateEngine.checkForUpdate(silent = false)
             }
         }
@@ -165,6 +212,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun updateMediaNotification(json: String) {
             runOnUiThread {
+                if (!isCurrentWebOriginTrusted()) return@runOnUiThread
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
                     android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -254,8 +302,9 @@ class MainActivity : AppCompatActivity() {
         registerConnectivityMonitor()
         mediaNotifier = CredoMediaNotifier(this) { action ->
             runOnUiThread {
-                if (::webView.isInitialized) {
-                    webView.evaluateJavascript("window.__CREDO_AUDIO__?.handleNativeMediaAction('$action')", null)
+                if (::webView.isInitialized && isCurrentWebOriginTrusted()) {
+                    val safeAction = JSONObject.quote(action)
+                    webView.evaluateJavascript("window.__CREDO_AUDIO__?.handleNativeMediaAction($safeAction)", null)
                 }
             }
         }
@@ -279,7 +328,7 @@ class MainActivity : AppCompatActivity() {
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 allowFileAccess = false
-                allowContentAccess = true
+                allowContentAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_DEFAULT
                 useWideViewPort = true
@@ -482,11 +531,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun dispatchOfflineEventToWeb(eventName: String, payloadJson: String) {
         runOnUiThread {
-            if (!::webView.isInitialized) return@runOnUiThread
-            val safeJson = payloadJson.trim().ifEmpty { "{}" }
+            if (!::webView.isInitialized || !isCurrentWebOriginTrusted()) return@runOnUiThread
+            val safeJsonStr = JSONObject.quote(payloadJson.trim().ifEmpty { "{}" })
             val safeEvent = JSONObject.quote(eventName)
             webView.evaluateJavascript(
-                "window.__CREDO_OFFLINE__?.[$safeEvent]?.($safeJson)",
+                "(function(){try{window.__CREDO_OFFLINE__?.[$safeEvent]?.(JSON.parse($safeJsonStr));}catch(_){}})()",
                 null
             )
         }

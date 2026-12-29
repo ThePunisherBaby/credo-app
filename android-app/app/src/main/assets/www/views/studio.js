@@ -901,7 +901,7 @@ export async function mount({ root, app, signal, params }) {
         <div class="studio-phone-notch" aria-hidden="true"></div>
         <div class="studio-preview-card">
           <div class="studio-preview-head">
-            <div class="studio-preview-av${isEnt ? ' studio-preview-av--square' : ''}" style="background:${app.esc(org.avatar_color || '#0A84FF')}">
+            <div class="studio-preview-av${isEnt ? ' studio-preview-av--square' : ''}" style="background:${app.esc(app.safeCssColor(org.avatar_color, '#0A84FF'))}">
               ${org.avatar_url ? `<img src="${app.esc(org.avatar_url)}" alt="" style="width:100%;height:100%;object-fit:cover" />` : app.initials(org.name)}
             </div>
             <div style="min-width:0;flex:1">
@@ -1650,7 +1650,8 @@ export async function mount({ root, app, signal, params }) {
         if (campUploadSub) campUploadSub.textContent = 'Optimizando y verificando formato seguro…';
         try {
           const up = await app.uploadMediaFast(file, {
-            onProgress: (pct) => {
+            onProgress: (p) => {
+              const pct = typeof p === 'object' ? Math.round(Number(p?.pct || 0)) : Math.round(Number(p || 0));
               if (campUploadTitle) campUploadTitle.textContent = `Subiendo ${file.name}… ${pct}%`;
             },
           });

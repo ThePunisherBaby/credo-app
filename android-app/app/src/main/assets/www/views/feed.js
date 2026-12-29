@@ -696,7 +696,7 @@ export async function mount({ root, app, signal }) {
       }
       const wasActive = speakBtn.classList.contains('is-active');
       try { window.speechSynthesis.cancel(); } catch {}
-      feedEl.querySelectorAll('[data-speak-post].is-active').forEach((b) => b.classList.remove('is-active'));
+      feedList.querySelectorAll('[data-speak-post].is-active').forEach((b) => b.classList.remove('is-active'));
       if (wasActive) return;
 
       const post = state.posts.find((x) => String(x.id) === String(pid));
@@ -1002,10 +1002,11 @@ function openPostDetailModal(post, app, d, onCountChange) {
   const imgUrl = post.image_url && /^https?:\/\/(aire96fm\.com\.do|reflexionandolapalabra\.com)/i.test(post.image_url)
     ? `/api/v1/media/proxy?url=${encodeURIComponent(post.image_url)}`
     : post.image_url;
+  const safeDetailSourceUrl = app.safeUrl(post.source_url, { allowHash: false, allowRelative: false });
   const body = `
     <article style="display:flex;flex-direction:column;gap:12px;">
       <div class="post-head" style="display:flex;align-items:center;gap:10px">
-        <span class="avatar" style="--av-bg:${app.esc(author.avatar_color || '#0F1E36')}">
+        <span class="avatar" style="--av-bg:${app.esc(app.safeCssColor(author.avatar_color, '#0F1E36'))}">
           ${avUrl ? `<img src="${app.esc(avUrl)}" alt="" />` : app.initials(author.full_name)}
         </span>
         <div>
@@ -1023,7 +1024,7 @@ function openPostDetailModal(post, app, d, onCountChange) {
       <p style="margin:0;font-size:0.92rem;line-height:1.58;white-space:pre-line">${app.esc(post.content)}</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px">
         <button type="button" class="btn btn-gold btn-sm" id="openIgCommentsFromDetail">Comentarios (${post.comments_count || 0})</button>
-        ${post.source_url ? `<a href="${app.esc(post.source_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-soft">Fuente oficial ↗</a>` : ''}
+        ${safeDetailSourceUrl ? `<a href="${app.esc(safeDetailSourceUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-soft">Fuente oficial ↗</a>` : ''}
       </div>
     </article>
   `;

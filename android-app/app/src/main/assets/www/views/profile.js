@@ -545,6 +545,16 @@ export async function mount({ root, app, signal }) {
             <a href="#/studio/overview" class="co-cta-btn ${profile.active_plan_sku === 'biz_one_enterprise' || profile.is_ceo ? 'co-cta-gold' : 'co-cta-glass'}" style="flex:1;min-height:40px;font-size:0.84rem">
               <span>Credo One Studio</span>
             </a>
+            ${app.isAdminUser?.() ? `
+              <a href="#/organizer" class="co-cta-btn co-cta-glass" style="flex:1;min-height:40px;font-size:0.84rem">
+                <span>Organizador · Boletería</span>
+              </a>
+            ` : ''}
+          </div>` : app.isAdminUser?.() ? `
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <a href="#/organizer" class="co-cta-btn co-cta-glass" style="flex:1;min-height:40px;font-size:0.84rem">
+              <span>Organizador · Boletería</span>
+            </a>
           </div>` : ''}
         ${app.hasNativeOffline?.() ? `
           <button type="button" class="prof-data-del-trigger" id="igOfflineDownloadsBtn">

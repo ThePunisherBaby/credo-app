@@ -5,45 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="color-scheme" content="light dark" />
-  <script>
-    try {
-      var savedScheme = localStorage.getItem('credo-color-scheme');
-      var metaScheme = document.querySelector('meta[name="color-scheme"]');
-      var metaTheme = document.querySelector('meta[name="theme-color"]');
-      var osDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var isDark = savedScheme === 'dark' ? true : savedScheme === 'light' ? false : osDark;
-      if (savedScheme === 'dark' || savedScheme === 'light') {
-        metaScheme.content = savedScheme;
-        document.documentElement.style.colorScheme = savedScheme;
-        document.documentElement.dataset.theme = savedScheme;
-      } else {
-        document.documentElement.style.colorScheme = 'light dark';
-      }
-      if (metaTheme) metaTheme.content = isDark ? '#000000' : '#FFFFFF';
-      if (window.CredoNative && window.CredoNative.setSystemTheme) {
-        window.CredoNative.setSystemTheme(isDark);
-      }
-    } catch (e) {}
-  </script>
+  <script src="/theme-boot.js?v=131"></script>
   <title>Credo — Fe, Comunión y Radio en Vivo</title>
   <meta name="description" content="Feed oficial católico, Aire 96 FM en vivo, Santo Rosario, Liturgia del Día de Reflexionando la Palabra y comunidad de oración." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#0C0C0C" />
   <link rel="preconnect" href="https://media.credoapp.tech" crossorigin />
   <link rel="dns-prefetch" href="https://media.credoapp.tech" />
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/credo-32.png?v=88" />
   <link rel="apple-touch-icon" href="/icons/credo-180.png?v=88" />
-  <link rel="manifest" href="/manifest.json?v=88" />
-  <link rel="stylesheet" href="/styles.css?v=114" />
-  <link rel="stylesheet" href="/credo-one.css?v=114" />
-  <link rel="modulepreload" href="/app.js?v=114" />
-  <link rel="modulepreload" href="/credo-one-sheet.js?v=114" />
-  <link rel="modulepreload" href="/whop-elements-helper.js?v=114" />
-  <link rel="modulepreload" href="/views/feed.js?v=114" />
-  <link rel="modulepreload" href="/springs.mjs?v=114" />
-  <link rel="modulepreload" href="/audio-engine.js?v=114" />
+  <link rel="manifest" href="/manifest.json?v=130" />
+  <link rel="stylesheet" href="/styles.css?v=130" />
+  <link rel="stylesheet" href="/credo-one.css?v=124" />
+  <link rel="modulepreload" href="/app.js?v=130" />
+  <link rel="modulepreload" href="/credo-one-sheet.js?v=130" />
+  <link rel="modulepreload" href="/whop-elements-helper.js?v=124" />
+  <link rel="modulepreload" href="/views/feed.js?v=130" />
+  <link rel="modulepreload" href="/springs.mjs?v=124" />
+  <link rel="modulepreload" href="/audio-engine.js?v=124" />
 </head>
 <body>
   <div class="app-shell">
@@ -214,6 +195,6 @@
   <audio id="credoLiveAudio" preload="none" playsinline style="display:none"></audio>
   <audio id="credoTtsAudio" preload="none" playsinline style="display:none"></audio>
 
-  <script type="module" src="/app.js?v=114"></script>
+  <script type="module" src="/app.js?v=130"></script>
 </body>
 </html>

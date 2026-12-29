@@ -13,14 +13,28 @@ function makeThumbUrl(it) {
   return '';
 }
 
+const ALLOWED_EMBED_HOSTS = new Set([
+  'www.youtube.com',
+  'youtube.com',
+  'www.youtube-nocookie.com',
+  'player.vimeo.com',
+]);
+
 function makeEmbedUrl(it) {
   if (it.embed_url) {
     const raw = String(it.embed_url).trim();
-    if (/^https:\/\//i.test(raw)) {
-      return raw.includes('autoplay=1')
-        ? raw
-        : `${raw}${raw.includes('?') ? '&' : '?'}autoplay=1&playsinline=1&rel=0&modestbranding=1`;
-    }
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' && ALLOWED_EMBED_HOSTS.has(parsed.hostname.toLowerCase())) {
+        if (!parsed.searchParams.has('autoplay')) parsed.searchParams.set('autoplay', '1');
+        if (!parsed.searchParams.has('playsinline')) parsed.searchParams.set('playsinline', '1');
+        if (parsed.hostname.toLowerCase().includes('youtube')) {
+          if (!parsed.searchParams.has('rel')) parsed.searchParams.set('rel', '0');
+          if (!parsed.searchParams.has('modestbranding')) parsed.searchParams.set('modestbranding', '1');
+        }
+        return parsed.toString();
+      }
+    } catch {}
   }
   if (it.youtube_id) {
     return `https://www.youtube.com/embed/${encodeURIComponent(it.youtube_id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1`;

@@ -1,7 +1,7 @@
 // app.js — Credo Apple-Grade Core Router, Persistent Player, Liquid Glass & On-Demand View Loader
 // STRICTLY mounts ONLY the active route's ES module and DOM into #appView.
 
-import { detectLocale, getDict } from './i18n.js?v=114';
+import { detectLocale, getDict } from './i18n.js?v=124';
 import {
   attachDismissableSheet,
   createSpringPill,
@@ -18,10 +18,10 @@ import {
   springPopElement,
   syncSheetDepthState,
   MOTION,
-} from './springs.mjs?v=114';
+} from './springs.mjs?v=124';
 import { enhanceLiquidGlass } from './glass.js?v=23';
-import { audioEngine } from './audio-engine.js?v=114';
-import { createCredoOneController } from './credo-one-sheet.js?v=114';
+import { audioEngine } from './audio-engine.js?v=124';
+import { createCredoOneController } from './credo-one-sheet.js?v=130';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -54,6 +54,12 @@ const NAV_TABS = [
     icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.8 3.6-6.5 8-6.5s8 2.7 8 6.5"/></svg>',
   },
 ];
+
+const EVENT_PRODUCER_TAB = {
+  id: 'organizer',
+  hash: '#/eventos',
+  icon: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/><path d="M8 14h4M8 17h2"/></svg>',
+};
 
 // Top-layer discrete display transition feature probe (per animate-to-from-top-layer guide)
 let _supportsDisplayTransition;
@@ -214,7 +220,8 @@ class CredoApp {
   }
 
   initials(name) {
-    const parts = String(name || 'C').trim().split(/\s+/).filter(Boolean);
+    const clean = String(name || 'C').replace(/[<>&"'`]/g, '').trim();
+    const parts = clean.split(/\s+/).filter(Boolean);
     return ((parts[0]?.[0] || 'C') + (parts[1]?.[0] || '')).toUpperCase();
   }
 
@@ -231,7 +238,15 @@ class CredoApp {
     try {
       let key = localStorage.getItem('credo-device-key');
       if (!key) {
-        key = 'dev_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        if (window.crypto?.randomUUID) {
+          key = 'dev_' + window.crypto.randomUUID().replace(/-/g, '');
+        } else if (window.crypto?.getRandomValues) {
+          const buf = new Uint8Array(16);
+          window.crypto.getRandomValues(buf);
+          key = 'dev_' + Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+        } else {
+          key = 'dev_' + Date.now().toString(36);
+        }
         localStorage.setItem('credo-device-key', key);
       }
       return key;
@@ -264,7 +279,7 @@ class CredoApp {
     const osDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     const isDark = mode === 'dark' ? true : mode === 'light' ? false : Boolean(osDark);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.content = isDark ? '#000000' : '#FFFFFF';
+    if (metaTheme) metaTheme.content = isDark ? '#0C0C0C' : '#FFFFFF';
     try { window.CredoNative?.setSystemTheme?.(isDark); } catch {}
   }
 
@@ -577,10 +592,13 @@ class CredoApp {
         }
       });
       // Preload core ES view modules silently so dock switching never waits for JS parsing
-      import('./views/explore.js?v=114').catch(() => {});
-      import('./views/prayer.js?v=114').catch(() => {});
-      import('./views/profile.js?v=114').catch(() => {});
-      import('./views/vids.js?v=114').catch(() => {});
+      import('./views/explore.js?v=130').catch(() => {});
+      import('./views/prayer.js?v=130').catch(() => {});
+      import('./views/profile.js?v=124').catch(() => {});
+      import('./views/vids.js?v=130').catch(() => {});
+      if (this.isEventProducerUser()) {
+        import('./views/organizer.js?v=130').catch(() => {});
+      }
     };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(warm, { timeout: 900 });
@@ -926,17 +944,30 @@ class CredoApp {
         method: 'POST',
         body: payload,
       });
-      const url = res?.url;
-      if (!url) throw new Error('No se pudo preparar el acceso seguro a la web.');
+      const rawUrl = String(res?.url || '').trim();
+      let safeWebUrl = '';
+      if (rawUrl) {
+        try {
+          const parsed = new URL(rawUrl, location.origin);
+          const host = parsed.hostname.toLowerCase();
+          if (
+            parsed.protocol === 'https:' &&
+            (host === location.hostname.toLowerCase() || host === 'credoapp.tech' || host.endsWith('.credoapp.tech'))
+          ) {
+            safeWebUrl = parsed.toString();
+          }
+        } catch {}
+      }
+      if (!safeWebUrl) throw new Error('No se pudo preparar el acceso seguro a la web.');
       if (window.CredoNative && typeof window.CredoNative.openExternalBrowser === 'function') {
-        const ok = window.CredoNative.openExternalBrowser(url);
+        const ok = window.CredoNative.openExternalBrowser(safeWebUrl);
         if (ok !== false) {
           this.toast('Abriendo Credo Web con tu sesión iniciada…');
           return true;
         }
       }
-      const opened = window.open(url, '_blank', 'noopener');
-      if (!opened) window.location.href = url;
+      const opened = window.open(safeWebUrl, '_blank', 'noopener');
+      if (!opened) window.location.href = safeWebUrl;
       return true;
     } catch (err) {
       this.toast(err?.message || 'No se pudo abrir la versión web en este momento.');
@@ -972,6 +1003,25 @@ class CredoApp {
       } catch (err) {
         this.toast(err?.message || 'El código de impersonación expiró o no es válido.');
       }
+    }
+
+    // Capture Paid Event Ticket checkout returns (?event_paypal_return=1 / ?event_whop_return=1)
+    if (bootParams.get('event_paypal_return') === '1' && bootParams.get('ticket_id')) {
+      window.__credoPendingEventReturn = {
+        provider: 'paypal',
+        ticketId: Number(bootParams.get('ticket_id')),
+        eventId: Number(bootParams.get('event_id') || 0),
+        orderId: String(bootParams.get('token') || '').trim(),
+      };
+      history.replaceState(null, '', '/#/explore?filter=events');
+    } else if (bootParams.get('event_whop_return') === '1' && bootParams.get('ticket_id')) {
+      window.__credoPendingEventReturn = {
+        provider: 'whop',
+        ticketId: Number(bootParams.get('ticket_id')),
+        eventId: Number(bootParams.get('event_id') || 0),
+        paymentId: String(bootParams.get('payment_id') || bootParams.get('receipt_id') || '').trim(),
+      };
+      history.replaceState(null, '', '/#/explore?filter=events');
     }
 
     // Support Secure One-Time Mobile App -> External Web Browser Session Handoff (?handoff=<64-hex>)
@@ -1153,6 +1203,7 @@ class CredoApp {
               localStorage.removeItem('credo-token');
               localStorage.removeItem('credo-user-cache');
               localStorage.removeItem('credo-user');
+              sessionStorage.removeItem('credo-admin-backup');
               sessionStorage.removeItem('credo-launch-dismissed');
             } catch {}
             this.clearLocalCache();
@@ -1187,6 +1238,8 @@ class CredoApp {
         location.hash = `#/publicidad?budget=${Number(p.budget || 25)}&days=${Number(p.days || 3)}`;
       } else if (p.next === 'studio_campaign' && p.campaign_id) {
         location.hash = `#/studio/campaigns?pay_campaign=${Number(p.campaign_id)}${p.org_id ? `&org_id=${Number(p.org_id)}` : ''}`;
+      } else if (p.next === 'event_checkout' && p.event_id) {
+        location.hash = `#/explore?filter=events&openEvent=${Number(p.event_id)}&qty=${Number(p.quantity || 1)}`;
       }
     } else if (initialClaimToken) {
       this.openClaimProfileModal(initialClaimToken);
@@ -1239,8 +1292,11 @@ class CredoApp {
       let ret = '/';
       try {
         const storedRet = String(sessionStorage.getItem('credo-vault-return') || '').trim();
-        if (storedRet.startsWith('/') && !storedRet.startsWith('//')) {
-          ret = storedRet;
+        if (storedRet.startsWith('/') && !/^\/[\\/]/.test(storedRet)) {
+          const parsedRet = new URL(storedRet, location.origin);
+          if (parsedRet.origin === location.origin) {
+            ret = parsedRet.pathname + parsedRet.search + parsedRet.hash;
+          }
         }
       } catch {}
       location.href = ret;
@@ -1382,30 +1438,32 @@ class CredoApp {
     const warmRoute = (navId) => {
       if (!navId) return;
       if (navId === 'feed') {
-        import('./views/feed.js?v=114').catch(() => {});
+        import('./views/feed.js?v=130').catch(() => {});
         if (!this._isFresh('/api/v1/posts?scope=global&limit=6&offset=0', 15_000)) {
           this.api('/api/v1/posts?scope=global&limit=6&offset=0', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'vids') {
-        import('./views/vids.js?v=114').catch(() => {});
+        import('./views/vids.js?v=130').catch(() => {});
         if (!this._isFresh('/api/v1/vids', 20_000)) {
           this.api('/api/v1/vids', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'explore') {
-        import('./views/explore.js?v=114').catch(() => {});
+        import('./views/explore.js?v=130').catch(() => {});
         if (!this._isFresh('/api/v1/live', 30_000)) {
           this.api('/api/v1/live', { ttlMs: 30_000 }).catch(() => {});
         }
         if (!this._isFresh('/api/v1/users?featured=true&limit=20', 25_000)) {
           this.api('/api/v1/users?featured=true&limit=20', { ttlMs: 25_000 }).catch(() => {});
         }
+      } else if (navId === 'organizer') {
+        import('./views/organizer.js?v=130').catch(() => {});
       } else if (navId === 'prayer') {
-        import('./views/prayer.js?v=114').catch(() => {});
+        import('./views/prayer.js?v=130').catch(() => {});
         if (!this._isFresh('/api/v1/prayers/intentions?filter=recent', 20_000)) {
           this.api('/api/v1/prayers/intentions?filter=recent', { ttlMs: 20_000 }).catch(() => {});
         }
       } else if (navId === 'profile') {
-        import('./views/profile.js?v=114').catch(() => {});
+        import('./views/profile.js?v=124').catch(() => {});
         if (this.user?.id) {
           const uPath = `/api/v1/posts?author_id=${this.user.id}&limit=24`;
           if (!this._isFresh(uPath, 20_000)) {
@@ -1425,7 +1483,7 @@ class CredoApp {
       const href = el.getAttribute('href') || '';
       const m = href.match(/^#\/user\/(\d+)/);
       if (m) {
-        import('./views/parishes.js?v=114').catch(() => {});
+        import('./views/parishes.js?v=124').catch(() => {});
         const p1 = `/api/v1/users/${m[1]}`;
         if (!this._isFresh(p1, 25_000)) this.api(p1, { ttlMs: 25_000 }).catch(() => {});
       }
@@ -1882,7 +1940,7 @@ class CredoApp {
     overlay.setAttribute('aria-label', name || 'Foto de perfil');
     overlay.innerHTML = `
       <div class="avatar-lightbox-inner">
-        <div class="avatar-lightbox-ring" style="background:${this.esc(bg || '#0F1E36')}">
+        <div class="avatar-lightbox-ring" style="background:${this.esc(this.safeCssColor(bg, '#0F1E36'))}">
           ${src ? `<img src="${this.esc(src)}" alt="${this.esc(name)}" />` : `<span>${this.esc(initials || '✝')}</span>`}
         </div>
         ${name ? `<div class="avatar-lightbox-name">${this.esc(name)}</div>` : ''}
@@ -1925,13 +1983,46 @@ class CredoApp {
     );
   }
 
+  isEventProducerUser(user = this.user) {
+    if (!user) return false;
+    const uname = String(user.username || '').trim().toLowerCase();
+    const email = String(user.email || '').trim().toLowerCase();
+    return Boolean(
+      user.is_admin ||
+      user.is_ceo ||
+      user.is_cto ||
+      user.is_platform_ceo ||
+      user.role === 'super_admin' ||
+      uname === 'paulino_s_studios_8058' ||
+      uname === 'paulinosstudios' ||
+      uname.startsWith('paulino_s_studios') ||
+      email === 'paulinosstudios@gmail.com'
+    );
+  }
+
+  isAdminUser(user = this.user) {
+    return this.isEventProducerUser(user);
+  }
+
+  getNavTabs() {
+    if (!this.isEventProducerUser()) return NAV_TABS;
+    return [NAV_TABS[0], NAV_TABS[1], NAV_TABS[2], EVENT_PRODUCER_TAB, NAV_TABS[3], NAV_TABS[4]];
+  }
+
   renderChrome(immediatePill = false) {
     const d = this.dict();
     const parsedRoute = this.parseRoute();
-    const cur = parsedRoute.tab;
+    const tabs = this.getNavTabs();
+    const navSig = tabs.map((t) => t.id).join(',');
+    const cur = parsedRoute.tab === 'organizer' && !this.isEventProducerUser() ? 'explore' : parsedRoute.tab;
     const desktopActiveNav = parsedRoute.route === 'settings' ? 'settings' : cur;
+    const labelFor = (id) => {
+      if (id === 'organizer') return d.nav.organizer || 'Eventos';
+      if (id === 'settings') return d.profile.settings || 'Configuración';
+      return d.nav[id] || id;
+    };
 
-    // Desktop Rail Nav with Vertical Sliding Liquid Glass Spring Pill
+    // Desktop Rail Nav — Tema 05 Carbon & Signal Blue (inverted monochrome active pill + #007AFF signal dot)
     const desktopNav = document.getElementById('desktopNav');
     if (desktopNav) {
       desktopNav.classList.add('has-spring-pill');
@@ -1943,23 +2034,29 @@ class CredoApp {
         railIndicator.setAttribute('aria-hidden', 'true');
         desktopNav.prepend(railIndicator);
       }
-      if (!desktopNav.querySelector('.rail-link')) {
+      if (desktopNav.dataset.navSig !== navSig || !desktopNav.querySelector('.rail-link')) {
+        desktopNav.querySelectorAll('.rail-link').forEach((n) => n.remove());
         const settingsGearSvg =
           '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
         const railHtml =
-          NAV_TABS.map(
-            (t) => `
+          tabs
+            .map(
+              (t) => `
           <a href="${t.hash}" class="rail-link" data-nav="${t.id}">
             ${t.icon}
-            <span class="rail-label">${this.esc(d.nav[t.id])}</span>
+            <span class="rail-label">${this.esc(labelFor(t.id))}</span>
+            <span class="nav-signal-dot" aria-hidden="true"></span>
           </a>`
-          ).join('') +
+            )
+            .join('') +
           `
           <a href="#/settings" class="rail-link" data-nav="settings">
             ${settingsGearSvg}
-            <span class="rail-label">${this.esc(d.profile.settings || 'Configuración')}</span>
+            <span class="rail-label">${this.esc(labelFor('settings'))}</span>
+            <span class="nav-signal-dot" aria-hidden="true"></span>
           </a>`;
         desktopNav.insertAdjacentHTML('beforeend', railHtml);
+        desktopNav.dataset.navSig = navSig;
         this._railPill = createVerticalSpringPill(desktopNav, railIndicator);
       }
       let activeRail = null;
@@ -1969,7 +2066,7 @@ class CredoApp {
         link.classList.toggle('is-active', isActive);
         link.setAttribute('aria-current', isActive ? 'page' : 'false');
         const lbl = link.querySelector('.rail-label');
-        if (lbl) lbl.textContent = id === 'settings' ? (d.profile.settings || 'Configuración') : d.nav[id];
+        if (lbl) lbl.textContent = labelFor(id);
         if (isActive) activeRail = link;
       });
       if (activeRail && this._railPill) {
@@ -1981,7 +2078,7 @@ class CredoApp {
       }
     }
 
-    // Mobile Floating Dynamic Island Dock (preserve sliding #dockIndicator for continuous Apple spring flight!)
+    // Mobile Floating Dynamic Island Dock — Tema 05 Carbon & Signal Blue (auto 5 or 6 cols for Producer)
     const mobileNav = document.getElementById('mobileNav');
     if (mobileNav) {
       let indicator = document.getElementById('dockIndicator');
@@ -1993,49 +2090,61 @@ class CredoApp {
         mobileNav.prepend(indicator);
       }
 
-      if (!mobileNav.querySelector('.dock-btn')) {
-        const linksHtml = NAV_TABS.map(
-          (t) => `
+      if (mobileNav.dataset.navSig !== navSig || !mobileNav.querySelector('.dock-btn')) {
+        mobileNav.querySelectorAll('.dock-btn').forEach((n) => n.remove());
+        mobileNav.style.setProperty('--dock-cols', String(tabs.length));
+        mobileNav.classList.toggle('has-producer-tab', tabs.length > 5);
+        const linksHtml = tabs
+          .map(
+            (t) => `
           <button type="button" class="dock-btn" data-nav="${t.id}" data-hash="${t.hash}">
             ${t.icon}
             ${t.livePip ? '<span class="live-pip" aria-hidden="true"></span>' : ''}
-            <span class="dock-label">${this.esc(d.nav[t.id])}</span>
+            <span class="dock-label">${this.esc(labelFor(t.id))}</span>
+            <span class="nav-signal-dot" aria-hidden="true"></span>
           </button>`
-        ).join('');
+          )
+          .join('');
         mobileNav.insertAdjacentHTML('beforeend', linksHtml);
+        mobileNav.dataset.navSig = navSig;
         this._dockPill = createSpringPill(mobileNav, indicator);
-        mobileNav.addEventListener('pointerdown', (e) => {
-          if (e.target.closest('.dock-btn')) this._dockPill?.setPressed(true);
-        }, { passive: true });
-        const releaseDock = () => this._dockPill?.setPressed(false);
-        mobileNav.addEventListener('pointerup', releaseDock, { passive: true });
-        mobileNav.addEventListener('pointercancel', releaseDock, { passive: true });
+        immediatePill = true;
 
-        mobileNav.addEventListener('click', (e) => {
-          const btn = e.target.closest('.dock-btn[data-nav]');
-          if (!btn || !this._dockPill) return;
-          const targetHash = btn.dataset.hash;
-          mobileNav.querySelectorAll('.dock-btn').forEach((b) => {
-            const on = b === btn;
-            b.classList.toggle('is-active', on);
-            b.setAttribute('aria-current', on ? 'page' : 'false');
-          });
-          this._dockPill.moveTo(btn, false);
-          if (targetHash && location.hash !== targetHash) {
-            location.hash = targetHash;
-          }
-        });
-        if (typeof ResizeObserver === 'function') {
-          let lastWidth = mobileNav.getBoundingClientRect().width;
-          new ResizeObserver(() => {
-            const wNow = mobileNav.getBoundingClientRect().width;
-            if (Math.abs(wNow - lastWidth) < 1) return;
-            lastWidth = wNow;
-            const curActive = mobileNav.querySelector('.dock-btn.is-active');
-            if (curActive && this._dockPill) {
-              this._dockPill.moveTo(curActive, true);
+        if (!mobileNav.dataset.bound) {
+          mobileNav.dataset.bound = '1';
+          mobileNav.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('.dock-btn')) this._dockPill?.setPressed(true);
+          }, { passive: true });
+          const releaseDock = () => this._dockPill?.setPressed(false);
+          mobileNav.addEventListener('pointerup', releaseDock, { passive: true });
+          mobileNav.addEventListener('pointercancel', releaseDock, { passive: true });
+
+          mobileNav.addEventListener('click', (e) => {
+            const btn = e.target.closest('.dock-btn[data-nav]');
+            if (!btn || !this._dockPill) return;
+            const targetHash = btn.dataset.hash;
+            mobileNav.querySelectorAll('.dock-btn').forEach((b) => {
+              const on = b === btn;
+              b.classList.toggle('is-active', on);
+              b.setAttribute('aria-current', on ? 'page' : 'false');
+            });
+            this._dockPill.moveTo(btn, false);
+            if (targetHash && location.hash !== targetHash) {
+              location.hash = targetHash;
             }
-          }).observe(mobileNav);
+          });
+          if (typeof ResizeObserver === 'function') {
+            let lastWidth = mobileNav.getBoundingClientRect().width;
+            new ResizeObserver(() => {
+              const wNow = mobileNav.getBoundingClientRect().width;
+              if (Math.abs(wNow - lastWidth) < 1) return;
+              lastWidth = wNow;
+              const curActive = mobileNav.querySelector('.dock-btn.is-active');
+              if (curActive && this._dockPill) {
+                this._dockPill.moveTo(curActive, true);
+              }
+            }).observe(mobileNav);
+          }
         }
       }
 
@@ -2046,14 +2155,14 @@ class CredoApp {
         btn.classList.toggle('is-active', isActive);
         btn.setAttribute('aria-current', isActive ? 'page' : 'false');
         const lbl = btn.querySelector('.dock-label');
-        if (lbl) lbl.textContent = d.nav[id];
+        if (lbl) lbl.textContent = labelFor(id);
         if (isActive) activeBtn = btn;
       });
 
       if (activeBtn && this._dockPill) {
         const snapNow = Boolean(immediatePill || !this._dockPill.isReady?.());
         this._dockPill.moveTo(activeBtn, snapNow);
-        if (!this._dockPill.isReady?.()) {
+        if (!this._dockPill.isReady?.() || immediatePill) {
           requestAnimationFrame(() => this._dockPill?.moveTo(activeBtn, true));
           setTimeout(() => this._dockPill?.moveTo(activeBtn, true), 60);
         }
@@ -2233,6 +2342,9 @@ class CredoApp {
       return { route: 'studio', tab: 'profile', params: { section: 'campaigns', newAd: true } };
     }
     if (seg === 'studio') return { route: 'studio', tab: 'profile', params: { section: arg || 'overview' } };
+    if (seg === 'eventos' || seg === 'events' || seg === 'organizer' || seg === 'organizador') {
+      return { route: 'organizer', tab: 'organizer', params: { eventId: arg || sp.get('event') || null } };
+    }
     if (seg === 'vids' || seg === 'reels') return { route: 'vids', tab: 'vids', params: {} };
     if (seg === 'explore') return { route: 'explore', tab: 'explore', params: { filter: arg || sp.get('filter') || 'all' } };
     if (seg === 'live') return { route: 'explore', tab: 'explore', params: { filter: 'live' } };
@@ -2259,7 +2371,7 @@ class CredoApp {
     }
 
     const { route, tab, params } = this.parseRoute();
-    const newIdx = NAV_TABS.findIndex((t) => t.id === tab);
+    const newIdx = this.getNavTabs().findIndex((t) => t.id === tab);
     const prevIdx = typeof this._prevTabIdx === 'number' ? this._prevTabIdx : newIdx;
     const dir = newIdx !== -1 && prevIdx !== -1 && newIdx !== prevIdx ? (newIdx > prevIdx ? 1 : -1) : 0;
     const prevRoute = this._prevRoute || '';
@@ -2306,15 +2418,16 @@ class CredoApp {
     // Lazy-import ONLY the required view module
     let mod;
     try {
-      if (route === 'feed') mod = await import('./views/feed.js?v=114');
-      else if (route === 'studio') mod = await import('./views/studio.js?v=114');
-      else if (route === 'vids') mod = await import('./views/vids.js?v=114');
-      else if (route === 'explore') mod = await import('./views/explore.js?v=114');
-      else if (route === 'prayer') mod = await import('./views/prayer.js?v=114');
-      else if (route === 'user') mod = await import('./views/parishes.js?v=114');
-      else if (route === 'settings') mod = await import('./views/settings.js?v=114');
-      else if (route === 'profile') mod = await import('./views/profile.js?v=114');
-      else mod = await import('./views/feed.js?v=114');
+      if (route === 'feed') mod = await import('./views/feed.js?v=130');
+      else if (route === 'studio') mod = await import('./views/studio.js?v=130');
+      else if (route === 'organizer') mod = await import('./views/organizer.js?v=130');
+      else if (route === 'vids') mod = await import('./views/vids.js?v=130');
+      else if (route === 'explore') mod = await import('./views/explore.js?v=130');
+      else if (route === 'prayer') mod = await import('./views/prayer.js?v=130');
+      else if (route === 'user') mod = await import('./views/parishes.js?v=124');
+      else if (route === 'settings') mod = await import('./views/settings.js?v=124');
+      else if (route === 'profile') mod = await import('./views/profile.js?v=124');
+      else mod = await import('./views/feed.js?v=130');
     } catch (err) {
       root.innerHTML = `<div class="empty-box">${this.esc(this.formatSpanishError(err))}</div>`;
       return;
@@ -3634,7 +3747,7 @@ class CredoApp {
                 </div>
 
                 <!-- Clean Obsidian Document Scanner Viewfinder -->
-                <div class="id-viewfinder auth-id-scanner" id="${uidPrefix}IdViewfinder" style="aspect-ratio:${tpl?.card_aspect_ratio || 1.586}">
+                <div class="id-viewfinder auth-id-scanner" id="${uidPrefix}IdViewfinder" style="aspect-ratio:${Number(tpl?.card_aspect_ratio) || 1.586}">
                   <div class="auth-id-silhouette" aria-hidden="true">
                     <div class="auth-id-sil-bar"></div>
                     <div class="auth-id-sil-row">
@@ -4649,7 +4762,7 @@ class CredoApp {
         selectedCountry = countrySel.value || 'DO';
         const curTpl = getSelectedTemplate();
         if (idViewfinder) {
-          idViewfinder.style.aspectRatio = String(curTpl?.card_aspect_ratio || 1.586);
+          idViewfinder.style.aspectRatio = String(Number(curTpl?.card_aspect_ratio) || 1.586);
         }
         if (docNumLabel) {
           docNumLabel.textContent = curTpl?.id_number?.label || 'Número de documento';
@@ -5493,6 +5606,7 @@ class CredoApp {
       localStorage.removeItem('credo-token');
       localStorage.removeItem('credo-user-cache');
       localStorage.removeItem('credo-user');
+      sessionStorage.removeItem('credo-admin-backup');
     } catch {}
     this.clearLocalCache();
     try { navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_AUTH_CACHE' }); } catch {}
@@ -6310,7 +6424,7 @@ class CredoApp {
         fileInput.value = '';
         if (!file) return;
         try {
-          const { openAvatarCropper } = await import('./avatar-cropper.js?v=114');
+          const { openAvatarCropper } = await import('./avatar-cropper.js?v=124');
           const cropped = await openAvatarCropper(file, {
             title: 'Encuadrar tu foto',
             outputSize: 640,

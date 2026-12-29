@@ -39,6 +39,25 @@ function getPresentationCascade() {
   return ['auto', 'popup', 'modal', 'redirect'];
 }
 
+function safePaymentGatewayUrl(rawUrl, app) {
+  const safe = app.safeUrl(rawUrl, { allowHash: false, allowRelative: false });
+  if (!safe) return '';
+  try {
+    const u = new URL(safe);
+    if (u.protocol !== 'https:') return '';
+    const h = u.hostname.toLowerCase();
+    const ok =
+      h === location.hostname.toLowerCase() ||
+      h === 'paypal.com' ||
+      h.endsWith('.paypal.com') ||
+      h === 'whop.com' ||
+      h.endsWith('.whop.com');
+    return ok ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
 const ALLOWED_PAYPAL_SDK_ORIGINS = new Set(['https://www.paypal.com', 'https://www.sandbox.paypal.com']);
 
 function resolveTrustedPayPalV6Url(rawUrl) {
@@ -1302,7 +1321,7 @@ export function createCredoOneController(app) {
       // redirect directly to official hosted approval URL returned by our server!
       try {
         const resolved = await rawPromise;
-        const safeApprove = app.safeUrl(resolved?.approve_url, { allowHash: false, allowRelative: false });
+        const safeApprove = safePaymentGatewayUrl(resolved?.approve_url, app);
         if (safeApprove) {
           savePendingReturnMeta(plan, state.cycle, getOrgName(), flowTag);
           setStatus('Abriendo pasarela segura…');
@@ -2308,7 +2327,7 @@ export function createCredoOneController(app) {
         checkoutRes = res;
 
         savePendingReturnMeta(plan, state.cycle, orgName, 'whop');
-        const safePurchase = app.safeUrl(res.purchase_url, { allowHash: false, allowRelative: false });
+        const safePurchase = safePaymentGatewayUrl(res.purchase_url, app);
         if (fallbackLink && safePurchase) {
           fallbackLink.href = safePurchase;
           fallbackLink.hidden = false;
@@ -2375,7 +2394,7 @@ export function createCredoOneController(app) {
         state.whopInstance = inst;
       } catch (err) {
         if (seq !== state.mountSeq) return;
-        const safeFallbackPurchase = app.safeUrl(checkoutRes?.purchase_url, { allowHash: false, allowRelative: false });
+        const safeFallbackPurchase = safePaymentGatewayUrl(checkoutRes?.purchase_url, app);
         if (safeFallbackPurchase) {
           if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
           if (fallbackLink) fallbackLink.hidden = true;
@@ -2461,7 +2480,7 @@ export function createCredoOneController(app) {
               ...(useSub ? {} : { payment_source: 'auto', vault: false }),
             },
           });
-          const safeHostedApprove = app.safeUrl(res?.approve_url, { allowHash: false, allowRelative: false });
+          const safeHostedApprove = safePaymentGatewayUrl(res?.approve_url, app);
           if (!safeHostedApprove) {
             throw new Error('No se pudo obtener el enlace directo de pago.');
           }

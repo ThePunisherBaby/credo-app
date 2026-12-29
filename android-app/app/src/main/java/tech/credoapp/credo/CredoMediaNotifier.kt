@@ -40,13 +40,13 @@ class CredoMediaNotifier(
     private val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val executor = Executors.newSingleThreadExecutor()
     private val mediaSession = MediaSession(context, "CredoMediaSession")
-    private var receiverRegistered = false
-    private var cachedCoverUrl = ""
-    private var cachedBitmap: Bitmap? = null
-    private var lastTitle = "Credo"
-    private var lastArtist = "Radio y Oración"
-    private var lastAlbum = "Credo Católica"
-    private var lastPlaying = false
+    @Volatile private var receiverRegistered = false
+    @Volatile private var cachedCoverUrl = ""
+    @Volatile private var cachedBitmap: Bitmap? = null
+    @Volatile private var lastTitle = "Credo"
+    @Volatile private var lastArtist = "Radio y Oración"
+    @Volatile private var lastAlbum = "Credo Católica"
+    @Volatile private var lastPlaying = false
 
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -170,8 +170,18 @@ class CredoMediaNotifier(
                     }
                 }
                 val bytes = out.toByteArray()
-                val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                raw?.let { Bitmap.createScaledBitmap(it, 256, 256, true) }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                var sample = 1
+                while ((bounds.outWidth / sample) > 512 || (bounds.outHeight / sample) > 512) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
+                val scaled = Bitmap.createScaledBitmap(raw, 256, 256, true)
+                if (scaled !== raw) raw.recycle()
+                scaled
             } finally {
                 conn.disconnect()
             }

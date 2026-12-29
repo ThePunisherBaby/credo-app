@@ -1317,14 +1317,15 @@ export async function mount({ root, app, signal }) {
         body: { device_key: app.getDeviceKey() },
       });
       const item = intentions.find((i) => i.id === id);
+      const safeCount = Number(res.prayers_count) || 0;
       if (item) {
-        item.prayers_count = res.prayers_count;
+        item.prayers_count = safeCount;
         item.i_prayed = true;
       }
       btn.setAttribute('aria-pressed', 'true');
       btn.innerHTML = `${PRAYER_CROSS_SVG}<span>${app.esc(d.prayer.prayedBtn)}</span>`;
       const tot = prayerList.querySelector(`[data-prayer-total="${id}"]`);
-      if (tot) tot.innerHTML = `${PRAYER_CROSS_SVG}<span>${d.prayer.prayersCount.replace('{n}', String(res.prayers_count))}</span>`;
+      if (tot) tot.innerHTML = `${PRAYER_CROSS_SVG}<span>${d.prayer.prayersCount.replace('{n}', String(safeCount))}</span>`;
       if (res.incremented) app.toast(d.prayer.candleLit);
     } catch (err) {
       app.toast(err.message);
